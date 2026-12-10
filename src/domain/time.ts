@@ -1,0 +1,84 @@
+/**
+ * Nepal Standard Time is UTC+05:45 all year (no daylight saving), so period
+ * boundaries can be computed with a fixed offset and no timezone database.
+ * Phase 1 reports by Gregorian month; Bikram Sambat periods are a later phase.
+ */
+export const NPT_OFFSET_MS = (5 * 60 + 45) * 60 * 1000;
+
+export interface Period {
+  /** Inclusive start, epoch ms. */
+  from: number;
+  /** Exclusive end, epoch ms. */
+  to: number;
+}
+
+/** The Gregorian calendar month (in Nepal time) that contains `at`. */
+export function monthPeriodNpt(at: number): Period {
+  const local = new Date(at + NPT_OFFSET_MS);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  return {
+    from: Date.UTC(y, m, 1) - NPT_OFFSET_MS,
+    to: Date.UTC(y, m + 1, 1) - NPT_OFFSET_MS,
+  };
+}
+
+/** Parses "YYYY-MM-DD" as midday Nepal time (midday avoids edge-of-day surprises). */
+export function parseLocalDate(input: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]) - 1;
+  const d = Number(m[3]);
+  const utc = Date.UTC(y, mo, d, 12, 0, 0);
+  const check = new Date(utc);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== mo || check.getUTCDate() !== d) {
+    return null;
+  }
+  return utc - NPT_OFFSET_MS;
+}
+
+export function formatLocalDate(at: number): string {
+  const local = new Date(at + NPT_OFFSET_MS);
+  const y = local.getUTCFullYear();
+  const m = String(local.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(local.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+
+/** The Nepal-time month `delta` months away from the month containing `at`. */
+export function shiftMonthNpt(at: number, delta: number): Period {
+  const local = new Date(at + NPT_OFFSET_MS);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth() + delta;
+  return {
+    from: Date.UTC(y, m, 1) - NPT_OFFSET_MS,
+    to: Date.UTC(y, m + 1, 1) - NPT_OFFSET_MS,
+  };
+}
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/** "November 2026" for the Nepal-time month starting at `period.from`. */
+export function monthLabel(period: Period): string {
+  const local = new Date(period.from + NPT_OFFSET_MS);
+  return `${MONTHS[local.getUTCMonth()]} ${local.getUTCFullYear()}`;
+}
+
+/** "15 Nov" (or "15 Nov 2025" outside the current year). */
+export function shortDate(at: number, now: number = Date.now()): string {
+  const d = new Date(at + NPT_OFFSET_MS);
+  const n = new Date(now + NPT_OFFSET_MS);
+  const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]!.slice(0, 3)}`;
+  return d.getUTCFullYear() === n.getUTCFullYear() ? base : `${base} ${d.getUTCFullYear()}`;
+}
+
+/** "14:05" in Nepal time. */
+export function clockTime(at: number): string {
+  const d = new Date(at + NPT_OFFSET_MS);
+  return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+}

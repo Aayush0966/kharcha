@@ -1,0 +1,141 @@
+package np.kharcha.smsparser.core
+
+/** Field extractors. Each returns already-sanitized values, never raw spans. */
+object Extractors {
+
+    // -- Direction ------------------------------------------------------------
+
+    private val STRONG_DEBIT = Regex(
+        "(?i)(\\bdebited\\b|\\bdeducted\\b|\\bwithdrawn\\b|\\bspent\\b|डेबिट|निकासी|झिकिएको|कट्टा)"
+    )
+    private val STRONG_CREDIT = Regex(
+        "(?i)(\\bcredited\\b|\\bdeposited\\b|क्रेडिट|जम्मा)"
+    )
+    /** Which of the user's accounts the money left or entered. */
+    private val OWN_DEBIT = Regex("(?i)(\\bfrom your\\b|बाट)")
+    private val OWN_CREDIT = Regex("(?i)(\\bto your\\b|\\bin your\\b|\\binto your\\b)")
+    private val WEAK_DEBIT = Regex(
+        "(?i)(\\bsent\\b|\\bpaid\\b|\\bpurchase\\b|\\bpayment of\\b|भुक्तानी)"
+    )
+    private val WEAK_CREDIT = Regex(
+        "(?i)(\\breceived\\b|\\bloaded\\b|\\badded to\\b|\\brefunded\\b|\\breversed\\b|प्राप्त)"
+    )
+
+    data class DirectionSignal(val direction: Direction, val strong: Boolean)
+
+    /**
+     * Earliest strong verb wins; then "from your"/"to your" ownership cues;
+     * then the earliest weak cue; otherwise null.
+     */
+    fun direction(text: String): DirectionSignal? {
+        fun earliest(debit: Regex, credit: Regex): Direction? {
+            val d = debit.find(text)?.range?.first
+            val c = credit.find(text)?.range?.first
+            return when {
+                d == null && c == null -> null
+                c == null -> Direction.DEBIT
+                d == null -> Direction.CREDIT
+                d <= c -> Direction.DEBIT
+                else -> Direction.CREDIT
+            }
+        }
+        earliest(STRONG_DEBIT, STRONG_CREDIT)?.let { return DirectionSignal(it, true) }
+        earliest(OWN_DEBIT, OWN_CREDIT)?.let { return DirectionSignal(it, false) }
+        earliest(WEAK_DEBIT, WEAK_CREDIT)?.let { return DirectionSignal(it, false) }
+        return null
+    }
+
+    // -- Reference ------------------------------------------------------------
+
+    private val REFERENCE = Regex(
+        "(?i)\\b(?:ref(?:erence)?|txn|transaction|trace|rrn|stan)\\s*(?:id|no|number|#)?\\s*\\.?\\s*[:#-]?\\s*([A-Z0-9][A-Z0-9-]{3,29})"
+    )
+
+    /** Upper-case alphanumeric reference containing at least one digit, or null. */
+    fun reference(text: String): String? {
+        for (m in REFERENCE.findAll(text)) {
+            val token = m.groupValues[1].uppercase().replace("-", "")
+            if (token.length >= 4 && token.any { it.isDigit() }) return token
+        }
+        return null
+    }
+
+    // -- Account hint ---------------------------------------------------------
+
+    private val ACCOUNT = Regex(
+        "(?i)(?:\\ba/?c\\b|\\bacct\\b|\\baccount\\b|\\bcard\\b|खाता)\\s*(?:no\\.?|number|ending(?: with| in)?|#)?\\s*[:.]?\\s*([X*#•\\d][X*#•\\d-]{1,24})"
+    )
+    private val YOUR = Regex("(?i)(\\byour\\b|तपाईंको)\\s*$")
+
+    /**
+     * Last 2-4 digits of the user's own account or card. Prefers a mention
+     * preceded by "your"; never returns more than four digits.
+     */
+    fun accountHint(text: String): String? {
+        val hits = ACCOUNT.findAll(text).mapNotNull { m ->
+            val digits = m.groupValues[1].takeLastWhile { it.isDigit() || it == '-' }.filter { it.isDigit() }
+            if (digits.length < 2) null else Pair(m.range.first, digits.takeLast(4))
+        }.toList()
+        if (hits.isEmpty()) return null
+        val preferred = hits.firstOrNull { (start, _) ->
+            YOUR.containsMatchIn(text.substring(maxOf(0, start - 12), start))
+        }
+        return (preferred ?: hits.first()).second
+    }
+
+    // -- Counterparty ---------------------------------------------------------
+
+    private const val STOP =
+        "(?=\\s+(?:on|via|ref|reference|txn|trace|from|is|has|was|were|with|dated|using|through|by|for|at|and|ending|NPR|\\d{1,2}[-/])\\b|\\s*[.,;:()!]|\\s*$)"
+    private val DEBIT_PARTY = Regex("(?i)\\b(?:at|to|towards)\\s+(.{2,48}?)$STOP")
+    private val PURPOSE_PARTY = Regex("(?i)\\bfor\\s+(.{2,48}?)$STOP")
+    private val CREDIT_PARTY = Regex("(?i)\\b(?:from|by)\\s+(.{2,48}?)$STOP")
+    private val LEADING_FILLER = Regex("(?i)^(?:your|the|a/?c|acct|account|merchant|m/s|mr\\.?|ms\\.?)\\s+")
+    private val GENERIC_ONLY = Regex("(?i)^(?:wallet|account|a/?c|acct|card|bank|you|your|self|mobile|number|npr)$")
+    private val DIGIT_RUN = Regex("\\d{3,}")
+    private val MASK_RUN = Regex("[X*#•]{2,}[\\dX*#•]*", RegexOption.IGNORE_CASE)
+    private val DISALLOWED = Regex("[^\\p{L}\\p{N} &.'-]")
+    private val ACCOUNT_WORD = Regex("(?i)(\\ba/?c\\b|\\baccount\\b|\\bacct\\b|\\bcard\\b|खाता)")
+
+    /** Cleans a candidate label: masks long digit runs, drops filler, caps length. */
+    fun sanitizeLabel(candidate: String): String? {
+        var s = candidate.trim()
+        repeat(3) { s = s.replace(LEADING_FILLER, "") }
+        s = s.replace(MASK_RUN, " ").replace(DIGIT_RUN, " ").replace(DISALLOWED, " ")
+        s = s.replace(Regex("\\s+"), " ").trim().trim('.', '-', '\'').trim()
+        if (s.isEmpty() || s.none { it.isLetter() }) return null
+        if (GENERIC_ONLY.matches(s)) return null
+        if (ACCOUNT_WORD.containsMatchIn(s)) return null
+        // A trailing generic word ("eSewa wallet") adds nothing.
+        s = s.replace(Regex("(?i)\\s+(?:wallet|account|a/?c)$"), "")
+        if (s.isEmpty() || GENERIC_ONLY.matches(s)) return null
+        return s.take(40).trim()
+    }
+
+    fun counterparty(text: String, direction: Direction): String? {
+        // Only patterns for this direction: falling back to the other direction
+        // would pick up the user's own account ("from your A/C ...").
+        val patterns = if (direction == Direction.DEBIT) listOf(DEBIT_PARTY, PURPOSE_PARTY) else listOf(CREDIT_PARTY)
+        for (pattern in patterns) {
+            for (m in pattern.findAll(text)) {
+                val raw = m.groupValues[1]
+                if (raw.trim().startsWith("NPR", ignoreCase = true) || raw.trim().first().isDigit()) continue
+                sanitizeLabel(raw)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    // -- Channel --------------------------------------------------------------
+
+    private val CHANNELS = listOf(
+        Channel.ATM to Regex("(?i)\\batm\\b"),
+        Channel.POS to Regex("(?i)\\bpos\\b"),
+        Channel.QR to Regex("(?i)\\b(qr|fonepay)\\b"),
+        Channel.INTERBANK to Regex("(?i)\\b(ips|connectips|nchl|interbank)\\b"),
+        Channel.WALLET to Regex("(?i)\\b(esewa|e-sewa|khalti|ime ?pay|wallet)\\b"),
+        Channel.ONLINE to Regex("(?i)\\b(online|e-?commerce|internet banking|e-?banking|mobile banking)\\b"),
+    )
+
+    fun channel(text: String): Channel? = CHANNELS.firstOrNull { it.second.containsMatchIn(text) }?.first
+}

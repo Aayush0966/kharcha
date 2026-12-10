@@ -1,0 +1,83 @@
+package np.kharcha.smsparser
+
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Telephony
+import java.util.concurrent.Executors
+
+/**
+ * Receives SMS_RECEIVED from the system (the manifest requires the sender to
+ * hold BROADCAST_SMS). Kept light: it checks the switches, joins multipart
+ * messages, then hands parsing to a single background thread with `goAsync`,
+ * so the main thread never parses or writes. The single thread keeps arrival
+ * order. Raw text lives only in memory until that thread has parsed it.
+ *
+ * Kharcha is not the default SMS app and never writes, deletes or blocks
+ * messages; the system delivers every message to the SMS app as usual.
+ */
+class SmsReceiver : BroadcastReceiver() {
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
+    if (!SmsSettingsStore(context).trackingEnabled) return
+    if (context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) return
+
+    val parts = try {
+      Telephony.Sms.Intents.getMessagesFromIntent(intent)
+    } catch (t: Throwable) {
+      SmsPipeline.logFailure("pdu", t)
+      null
+    } ?: return
+    if (parts.isEmpty()) return
+
+    // Parts of a multipart message arrive together, in order, from one address.
+    val grouped = LinkedHashMap<String, MutableList<android.telephony.SmsMessage>>()
+    for (p in parts) {
+      if (p == null) continue
+      grouped.getOrPut(p.displayOriginatingAddress ?: p.originatingAddress ?: "") { mutableListOf() }.add(p)
+    }
+    val subscriptionId = subscriptionOf(intent)
+    val messages = grouped.map { (address, ps) ->
+      Triple(address, ps.joinToString("") { it.displayMessageBody ?: it.messageBody ?: "" }, ps.first().timestampMillis)
+    }
+
+    val pending = goAsync()
+    val app = context.applicationContext
+    WORKER.execute {
+      try {
+        for ((address, body, sentAt) in messages) {
+          try {
+            SmsPipeline.process(app, address, body, sentAt, subscriptionId, "live")
+          } catch (t: Throwable) {
+            SmsPipeline.logFailure("receiver", t)
+          }
+        }
+        SmsPipeline.notifyPending()
+      } finally {
+        pending.finish()
+      }
+    }
+  }
+
+  private fun subscriptionOf(intent: Intent): Int? {
+    // Routing hint only. Read from the broadcast; no phone permission involved.
+    for (key in SUBSCRIPTION_EXTRAS) {
+      @Suppress("DEPRECATION")
+      val value = intent.extras?.get(key)
+      val id = when (value) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> continue
+      }
+      if (id in 0..Int.MAX_VALUE.toLong()) return id.toInt()
+    }
+    return null
+  }
+
+  private companion object {
+    val WORKER = Executors.newSingleThreadExecutor { r -> Thread(r, "kharcha-sms-receiver") }
+    val SUBSCRIPTION_EXTRAS = listOf("android.telephony.extra.SUBSCRIPTION_INDEX", "subscription")
+  }
+}

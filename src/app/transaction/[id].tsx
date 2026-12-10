@@ -1,0 +1,387 @@
+import { router, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+import { formatMinor, parseAmountToMinor } from '../../domain/money';
+import { clockTime, shortDate } from '../../domain/time';
+import { loadRefundCandidates, loadTransaction } from '../../features/loaders';
+import {
+  accountLabel,
+  categoryName,
+  displayAmount,
+  FLOW_LABEL,
+  KIND_LABEL,
+  money,
+  SOURCE_LABEL,
+  statusLabel,
+  titleFor,
+} from '../../features/present';
+import {
+  confirmTransfer,
+  correctCategory,
+  deleteTransaction,
+  markAsTransfer,
+  setExcluded,
+  unlinkOffset,
+  unlinkTransfer,
+} from '../../services/ledger';
+import { confirmTransaction, correctAmount, linkRefund } from '../../services/manage';
+import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
+import { useMotion } from '../../theme/motion';
+import { useTheme } from '../../theme/ThemeProvider';
+import { space } from '../../theme/tokens';
+import { Button } from '../../ui/Button';
+import { Fact } from '../../ui/Facts';
+import { Field } from '../../ui/Field';
+import { Highlight } from '../../ui/Highlight';
+import { Illustration } from '../../ui/Illustration';
+import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
+import { Rule, SectionHead } from '../../ui/Rule';
+import { Screen, TopBar } from '../../ui/Screen';
+import { useSnack } from '../../ui/Snackbar';
+import { EmptyState, ErrorState, LoadingRows, ReviewTag } from '../../ui/States';
+import { haptic } from '../../ui/Tap';
+import { Txt } from '../../ui/Text';
+import { TransactionRow } from '../../ui/TransactionRow';
+import { TransferLink } from '../../ui/TransferLink';
+
+type Editing = null | 'category' | 'amount' | 'transfer' | 'refund';
+
+export default function TransactionScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { palette } = useTheme();
+  const m = useMotion();
+  const snack = useSnack();
+  const act = useLedgerAction();
+  const [now] = useState(() => Date.now());
+  const [editing, setEditing] = useState<Editing>(null);
+  const [amountText, setAmountText] = useState('');
+  const [amountError, setAmountError] = useState<string | null>(null);
+  const [transferTo, setTransferTo] = useState<string | null>(null);
+  const q = useLedgerQuery((ctx) => loadTransaction(ctx, id), [id]);
+  const candidates = useLedgerQuery(
+    async (ctx) => (editing === 'refund' && q.data ? loadRefundCandidates(ctx, q.data.tx) : []),
+    [editing, q.data?.tx.id],
+  );
+
+  if (q.status === 'error') {
+    return (
+      <Screen header={<TopBar title="Transaction" />}>
+        <ErrorState message={q.error} onRetry={q.reload} />
+      </Screen>
+    );
+  }
+  if (q.status === 'loading') {
+    return (
+      <Screen header={<TopBar title="Transaction" />}>
+        <LoadingRows />
+      </Screen>
+    );
+  }
+  if (q.data === null) {
+    return (
+      <Screen header={<TopBar title="Transaction" />}>
+        <EmptyState art="noResults" title="Not found" body="This transaction no longer exists." />
+      </Screen>
+    );
+  }
+
+  const d = q.data;
+  const { tx, lookups: l } = d;
+  const status = statusLabel(tx.confidence);
+  const account = l.accounts.get(tx.accountId);
+  const isTransfer = tx.flow === 'internal_transfer' && d.transfer;
+  const isOffset = tx.flow === 'refund' || tx.flow === 'reversal';
+  const amountColor =
+    tx.flow === 'internal_transfer' ? palette.transfer : tx.direction === 'credit' ? palette.income : tx.flow === 'excluded' ? palette.inkMuted : palette.ink;
+
+  const run = async (fn: Parameters<typeof act>[0], done: string, hapticKind: 'light' | 'confirm' = 'light') => {
+    const r = await act(fn);
+    if (r.ok) {
+      haptic(hapticKind);
+      snack(done);
+      setEditing(null);
+    } else {
+      snack(r.error);
+    }
+    return r.ok;
+  };
+
+  const saveAmount = async () => {
+    const minorValue = parseAmountToMinor(amountText);
+    if (minorValue === null || minorValue <= 0) {
+      setAmountError('Enter an amount like 1,250 or 1250.50');
+      return;
+    }
+    setAmountError(null);
+    await run((ctx) => correctAmount(ctx, tx.id, minorValue), 'Amount corrected');
+  };
+
+  const confirmDelete = () =>
+    Alert.alert('Delete this transaction?', tx.transferId ? 'Both sides of the transfer are removed.' : 'It is removed from every total.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          if (await run((ctx) => deleteTransaction(ctx, tx.id), 'Transaction deleted')) router.back();
+        },
+      },
+    ]);
+
+  const otherAccount = d.otherLeg ? l.accounts.get(d.otherLeg.accountId) : undefined;
+  const fromAccount = tx.direction === 'debit' ? account : otherAccount;
+  const toAccount = tx.direction === 'debit' ? otherAccount : account;
+
+  return (
+    <Screen header={<TopBar title="Transaction" />} testID="transaction-screen">
+      <View style={styles.head}>
+        <Txt variant="caption" tone="inkMuted">
+          {FLOW_LABEL[tx.flow]}
+        </Txt>
+        <Txt variant="headline" numberOfLines={2}>
+          {titleFor(tx, l)}
+        </Txt>
+        <Highlight watch={tx.amountMinor} style={styles.amountRow}>
+          <Txt variant="display" color={amountColor} testID="tx-amount" style={tx.flow === 'excluded' ? styles.struck : undefined}>
+            {displayAmount(tx)}
+          </Txt>
+        </Highlight>
+        {status.needsReview ? <ReviewTag label={status.label} /> : null}
+      </View>
+
+      {d.reviews.map((r) => (
+        <View key={r.id} style={[styles.notice, { borderColor: palette.review }]}>
+          <Txt variant="body" tone="inkSoft">
+            {r.message}
+          </Txt>
+        </View>
+      ))}
+
+      {isTransfer && d.transfer ? (
+        <>
+          <SectionHead title="Transfer" />
+          <TransferLink
+            fromLabel={accountLabel(fromAccount, l.institutions)}
+            toLabel={accountLabel(toAccount, l.institutions)}
+            amount={money(d.transfer.amountMinor)}
+            fee={d.transfer.feeMinor > 0 ? money(d.transfer.feeMinor) : null}
+            confirmed={d.transfer.status === 'user_confirmed'}
+          />
+          {d.transfer.status === 'user_confirmed' ? (
+            <View style={styles.reconciled}>
+              <Illustration name="reconciled" width={180} testID="transfer-reconciled" />
+              <Txt variant="caption" tone="inkSoft" align="center">
+                Both sides matched and confirmed.
+              </Txt>
+            </View>
+          ) : null}
+          <Txt variant="caption" tone="inkMuted">
+            Money moved between your own accounts is not spending. {d.transfer.status === 'inferred_counterpart' ? 'Kharcha inferred the other side; confirm it if it is right.' : ''}
+          </Txt>
+          <View style={styles.actions}>
+            {d.transfer.status !== 'user_confirmed' ? (
+              <Button
+                label="Confirm transfer"
+                icon="check"
+                haptics="none"
+                onPress={() => run((ctx) => confirmTransfer(ctx, d.transfer!.id), 'Transfer confirmed', 'confirm')}
+                testID="confirm-transfer"
+              />
+            ) : null}
+            <Button
+              kind="secondary"
+              icon="unlink"
+              label="Not a transfer"
+              onPress={() => run((ctx) => unlinkTransfer(ctx, d.transfer!.id), 'Transfer unlinked; both sides count normally again')}
+              testID="unlink-transfer"
+            />
+          </View>
+        </>
+      ) : null}
+
+      <SectionHead title="Details" />
+      <Fact term="Date" value={`${shortDate(tx.occurredAt, now)}, ${clockTime(tx.occurredAt)}`} mono />
+      <Fact term="Account" value={accountLabel(account, l.institutions)} />
+      {tx.flow === 'expense' || isOffset ? (
+        <Highlight watch={tx.categoryId}>
+          <Fact term="Category" value={categoryName(tx.categoryId, l)} />
+        </Highlight>
+      ) : null}
+      <Fact term="Type" value={KIND_LABEL[tx.kind]} />
+      <Fact term="Recorded" value={SOURCE_LABEL[tx.source]} />
+      <Fact term="Status" value={status.label} />
+      {d.observation?.referenceTail ? <Fact term="Reference" value={`····${d.observation.referenceTail}`} mono /> : null}
+      {d.observation ? <Fact term="Sender" value={d.observation.sender} mono /> : null}
+      {d.observation ? (
+        <Fact term="Read by" value={`${d.observation.templateId} v${d.observation.templateVersion}, ${Math.round(d.observation.parseConfidence * 100)}% sure`} mono />
+      ) : null}
+      {tx.note ? <Fact term="Note" value={tx.note} /> : null}
+      {d.corrections > 0 ? <Fact term="Corrections" value={`${d.corrections} by you`} mono /> : null}
+      {d.merchant ? (
+        <Button kind="quiet" icon="chevron" label={`About ${d.merchant.name}`} onPress={() => router.push(`/merchant/${d.merchant!.id}`)} />
+      ) : null}
+
+      {isOffset ? (
+        <>
+          <SectionHead title="Refund of" />
+          {d.linkedExpense ? (
+            <>
+              <TransactionRow tx={d.linkedExpense} lookups={l} now={now} />
+              <Button kind="secondary" icon="unlink" label="Unlink from this purchase" onPress={() => run((ctx) => unlinkOffset(ctx, tx.id), 'Refund unlinked')} />
+            </>
+          ) : (
+            <>
+              <Txt variant="body" tone="inkSoft">
+                Not linked to a purchase. It reduces this month’s spending in its category.
+              </Txt>
+              <Button kind="secondary" icon="link" label="Link to a purchase" onPress={() => setEditing(editing === 'refund' ? null : 'refund')} testID="link-refund" />
+              {editing === 'refund' ? (
+                <Animated.View entering={m.enter}>
+                  {candidates.status === 'ready' ? (
+                    candidates.data.length ? (
+                      candidates.data.map((c) => (
+                        <TransactionRow key={c.id} tx={c} lookups={l} now={now} onPress={() => run((ctx) => linkRefund(ctx, tx.id, c.id), 'Refund linked to the purchase')} />
+                      ))
+                    ) : (
+                      <Txt variant="body" tone="inkSoft">
+                        No earlier purchases on this account.
+                      </Txt>
+                    )
+                  ) : (
+                    <LoadingRows rows={2} />
+                  )}
+                </Animated.View>
+              ) : null}
+            </>
+          )}
+        </>
+      ) : null}
+
+      {d.refunds.length > 0 ? (
+        <>
+          <SectionHead title="Refunds" />
+          {d.refunds.map((r) => (
+            <TransactionRow key={r.id} tx={r} lookups={l} now={now} />
+          ))}
+        </>
+      ) : null}
+
+      <SectionHead title="Correct" />
+      {status.needsReview ? (
+        <Button kind="secondary" icon="check" label="It’s right as recorded" onPress={() => run((ctx) => confirmTransaction(ctx, tx.id), 'Marked as checked', 'confirm')} testID="confirm-tx" />
+      ) : null}
+
+      {tx.flow === 'expense' || tx.flow === 'income' ? (
+        <>
+          <Button
+            kind="quiet"
+            icon="edit"
+            label={editing === 'category' ? 'Close categories' : 'Change category'}
+            onPress={() => setEditing(editing === 'category' ? null : 'category')}
+            testID="edit-category"
+          />
+          {editing === 'category' ? (
+            <CategoryPicker
+              categories={[...l.categories.values()]}
+              kind={tx.flow === 'income' ? 'income' : 'expense'}
+              value={tx.categoryId}
+              onChange={(cid) =>
+                run(
+                  (ctx) => correctCategory(ctx, tx.id, cid),
+                  d.merchant ? `Category changed; future ${d.merchant.name} payments will use it` : 'Category changed',
+                )
+              }
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      <Button
+        kind="quiet"
+        icon="edit"
+        label={editing === 'amount' ? 'Cancel amount change' : 'Correct the amount'}
+        onPress={() => {
+          setAmountText(formatMinor(tx.amountMinor, { currency: false }));
+          setAmountError(null);
+          setEditing(editing === 'amount' ? null : 'amount');
+        }}
+        testID="edit-amount"
+      />
+      {editing === 'amount' ? (
+        <Animated.View entering={m.enter} style={styles.inline}>
+          <Field
+            label="Amount (NPR)"
+            value={amountText}
+            onChangeText={setAmountText}
+            keyboardType="decimal-pad"
+            mono
+            error={amountError}
+            hint={tx.transferId ? 'Both sides of the transfer are updated; any fee stays the same.' : undefined}
+            testID="amount-input"
+            autoFocus
+          />
+          <Button label="Save amount" onPress={saveAmount} testID="save-amount" />
+        </Animated.View>
+      ) : null}
+
+      {(tx.flow === 'expense' || tx.flow === 'income') && !tx.transferId ? (
+        <>
+          <Button
+            kind="quiet"
+            icon="transfer"
+            label="This moved money between my accounts"
+            onPress={() => setEditing(editing === 'transfer' ? null : 'transfer')}
+            testID="mark-transfer"
+          />
+          {editing === 'transfer' ? (
+            <Animated.View entering={m.enter} style={styles.inline}>
+              <Txt variant="body" tone="inkSoft">
+                {tx.direction === 'debit' ? 'Which account received it?' : 'Which account sent it?'}
+              </Txt>
+              <AccountPicker
+                label="Other account"
+                accounts={[...l.accounts.values()]}
+                institutions={l.institutions}
+                exclude={tx.accountId}
+                value={transferTo}
+                onChange={setTransferTo}
+              />
+              <Button
+                label="Make it a transfer"
+                disabled={!transferTo}
+                onPress={() => run((ctx) => markAsTransfer(ctx, tx.id, transferTo!), 'Recorded as a transfer; it no longer counts as spending', 'confirm')}
+              />
+            </Animated.View>
+          ) : null}
+        </>
+      ) : null}
+
+      {!tx.transferId && tx.flow !== 'refund' && tx.flow !== 'reversal' ? (
+        <Button
+          kind="quiet"
+          icon={tx.flow === 'excluded' ? 'check' : 'minus'}
+          label={tx.flow === 'excluded' ? 'Count it again' : 'Leave out of totals'}
+          onPress={() =>
+            run((ctx) => setExcluded(ctx, tx.id, tx.flow !== 'excluded'), tx.flow === 'excluded' ? 'Counted again' : 'Left out of totals')
+          }
+        />
+      ) : null}
+
+      <Rule style={styles.gap} />
+      <Button kind="danger" icon="trash" label="Delete" onPress={confirmDelete} testID="delete-tx" />
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  head: { gap: space.xs, paddingTop: space.sm },
+  amountRow: { alignSelf: 'flex-start', marginHorizontal: -space.xs, paddingHorizontal: space.xs },
+  struck: { textDecorationLine: 'line-through' },
+  notice: { borderTopWidth: 1, borderBottomWidth: 1, paddingVertical: space.md, marginTop: space.lg },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
+  inline: { gap: space.sm, paddingBottom: space.md },
+  gap: { marginVertical: space.lg },
+  reconciled: { alignItems: 'center', gap: space.xs, marginVertical: space.sm },
+});

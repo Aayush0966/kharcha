@@ -1,0 +1,22 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    The SMS permissions (READ_SMS, RECEIVE_SMS) are added by
+    plugins/withSmsIntake.js. SEND_SMS, MMS/WAP push, contacts and phone state
+    stay in app.config.ts blockedPermissions.
+
+    The receiver starts disabled. SmsSettingsStore enables it only while the
+    user has SMS tracking switched on. android:permission makes sure only the
+    system (which holds BROADCAST_SMS) can deliver to it.
+  -->
+  <application android:dataExtractionRules="@xml/kharcha_no_backup">
+    <receiver
+      android:name="np.kharcha.smsparser.SmsReceiver"
+      android:enabled="false"
+      android:exported="true"
+      android:permission="android.permission.BROADCAST_SMS">
+      <intent-filter>
+        <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+      </intent-filter>
+    </receiver>
+  </application>
+</manifest>

@@ -1,0 +1,294 @@
+import { BUILTIN_CATEGORIES } from '../domain/categories';
+import { ALL_PROFILES } from '../institutions/profiles';
+import type { SqlDriver, SqlExecutor } from './driver';
+
+/**
+ * Append-only list of schema migrations. Never edit a migration that has
+ * shipped; add a new one. Each runs in its own transaction and is recorded in
+ * `schema_migrations`.
+ *
+ * Money columns are INTEGER minor units. Booleans are 0/1. Times are epoch ms.
+ * No table has a column for message text: the schema itself cannot hold a raw SMS.
+ */
+export interface Migration {
+  version: number;
+  name: string;
+  up(tx: SqlExecutor): Promise<void>;
+}
+
+const V1_SCHEMA = `
+CREATE TABLE institutions (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('bank','wallet','payment_network','cash','other')),
+  aliases TEXT NOT NULL DEFAULT '[]',
+  is_builtin INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE institution_senders (
+  sender TEXT PRIMARY KEY,
+  institution_id TEXT NOT NULL REFERENCES institutions(id),
+  confirmed_at INTEGER NOT NULL
+);
+
+CREATE TABLE accounts (
+  id TEXT PRIMARY KEY,
+  institution_id TEXT REFERENCES institutions(id),
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('bank_account','wallet','card','cash','other')),
+  currency TEXT NOT NULL DEFAULT 'NPR',
+  number_hint TEXT CHECK (number_hint IS NULL OR (length(number_hint) BETWEEN 2 AND 4)),
+  opening_balance_minor INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_accounts_institution ON accounts(institution_id);
+
+CREATE TABLE categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('expense','income','system')),
+  is_builtin INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE merchants (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  default_category_id TEXT REFERENCES categories(id),
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE merchant_aliases (
+  alias TEXT PRIMARY KEY,
+  merchant_id TEXT NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+  source TEXT NOT NULL CHECK (source IN ('observed','user'))
+);
+
+CREATE TABLE transfers (
+  id TEXT PRIMARY KEY,
+  from_account_id TEXT NOT NULL REFERENCES accounts(id),
+  to_account_id TEXT NOT NULL REFERENCES accounts(id),
+  debit_transaction_id TEXT NOT NULL,
+  credit_transaction_id TEXT NOT NULL,
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  fee_minor INTEGER NOT NULL DEFAULT 0 CHECK (fee_minor >= 0),
+  status TEXT NOT NULL CHECK (status IN ('matched','inferred_counterpart','user_confirmed')),
+  created_at INTEGER NOT NULL,
+  CHECK (from_account_id <> to_account_id)
+);
+
+CREATE TABLE transactions (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id),
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  currency TEXT NOT NULL DEFAULT 'NPR',
+  occurred_at INTEGER NOT NULL,
+  flow TEXT NOT NULL CHECK (flow IN ('expense','income','internal_transfer','refund','reversal','excluded')),
+  kind TEXT NOT NULL,
+  category_id TEXT REFERENCES categories(id),
+  merchant_id TEXT REFERENCES merchants(id),
+  counterparty TEXT CHECK (counterparty IS NULL OR length(counterparty) <= 60),
+  note TEXT CHECK (note IS NULL OR length(note) <= 500),
+  source TEXT NOT NULL CHECK (source IN ('manual','sms','inferred')),
+  confidence TEXT NOT NULL CHECK (confidence IN ('confirmed','probable','needs_review','user_verified')),
+  linked_transaction_id TEXT REFERENCES transactions(id),
+  transfer_id TEXT REFERENCES transfers(id),
+  deleted INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  -- direction and flow must agree
+  CHECK (NOT (flow = 'expense' AND direction <> 'debit')),
+  CHECK (NOT (flow IN ('income','refund','reversal') AND direction <> 'credit'))
+);
+CREATE INDEX idx_tx_account_time ON transactions(account_id, occurred_at);
+CREATE INDEX idx_tx_time ON transactions(occurred_at);
+CREATE INDEX idx_tx_linked ON transactions(linked_transaction_id);
+
+CREATE TABLE sms_observations (
+  id TEXT PRIMARY KEY,
+  content_fingerprint TEXT NOT NULL,
+  sender TEXT NOT NULL,
+  received_at INTEGER NOT NULL,
+  institution_id TEXT REFERENCES institutions(id),
+  account_id TEXT REFERENCES accounts(id),
+  kind TEXT NOT NULL,
+  direction TEXT NOT NULL CHECK (direction IN ('debit','credit')),
+  amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+  currency TEXT NOT NULL DEFAULT 'NPR',
+  fee_minor INTEGER,
+  balance_minor INTEGER,
+  account_hint TEXT CHECK (account_hint IS NULL OR length(account_hint) <= 4),
+  reference_fingerprint TEXT,
+  reference_tail TEXT CHECK (reference_tail IS NULL OR length(reference_tail) <= 4),
+  counterparty TEXT CHECK (counterparty IS NULL OR length(counterparty) <= 40),
+  channel TEXT,
+  template_id TEXT NOT NULL,
+  template_version INTEGER NOT NULL,
+  parser_version TEXT NOT NULL,
+  parse_confidence INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('linked','duplicate','unresolved_account','ignored')),
+  transaction_id TEXT REFERENCES transactions(id),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_obs_fingerprint ON sms_observations(content_fingerprint);
+CREATE INDEX idx_obs_reference ON sms_observations(reference_fingerprint);
+
+CREATE TABLE reconciliation_groups (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('transfer','refund','reversal','duplicate','manual_sms_merge')),
+  status TEXT NOT NULL CHECK (status IN ('auto','user_confirmed','user_rejected')),
+  reason TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE reconciliation_members (
+  group_id TEXT NOT NULL REFERENCES reconciliation_groups(id) ON DELETE CASCADE,
+  transaction_id TEXT REFERENCES transactions(id),
+  observation_id TEXT REFERENCES sms_observations(id),
+  role TEXT NOT NULL,
+  CHECK (transaction_id IS NOT NULL OR observation_id IS NOT NULL)
+);
+CREATE INDEX idx_recon_member_tx ON reconciliation_members(transaction_id);
+
+CREATE TABLE user_corrections (
+  id TEXT PRIMARY KEY,
+  transaction_id TEXT REFERENCES transactions(id),
+  field TEXT NOT NULL,
+  previous_value TEXT,
+  new_value TEXT,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE review_items (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('open','resolved','dismissed')),
+  transaction_id TEXT REFERENCES transactions(id),
+  observation_id TEXT REFERENCES sms_observations(id),
+  related_transaction_id TEXT REFERENCES transactions(id),
+  message TEXT NOT NULL CHECK (length(message) <= 200),
+  created_at INTEGER NOT NULL,
+  resolved_at INTEGER
+);
+CREATE INDEX idx_review_status ON review_items(status);
+`;
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: 'initial_schema',
+    async up(tx) {
+      await tx.exec(V1_SCHEMA);
+    },
+  },
+  {
+    version: 2,
+    name: 'seed_builtin_reference_data',
+    async up(tx) {
+      for (const c of BUILTIN_CATEGORIES) {
+        await tx.run('INSERT INTO categories (id, name, kind, is_builtin) VALUES (?, ?, ?, 1)', [
+          c.id,
+          c.name,
+          c.kind,
+        ]);
+      }
+      for (const p of ALL_PROFILES) {
+        await tx.run(
+          'INSERT INTO institutions (id, name, kind, aliases, is_builtin) VALUES (?, ?, ?, ?, 1)',
+          [p.id, p.name, p.kind, JSON.stringify(p.aliases)],
+        );
+      }
+    },
+  },
+  {
+    version: 3,
+    name: 'phones_and_settings',
+    async up(tx) {
+      // Phone numbers / SIMs the user carries. Only the last 2-4 digits are
+      // stored. A link between a phone and an account is a hint for the user
+      // (and for Phase 3 sender routing); it is NEVER evidence that the user
+      // owns an account, and the ingest engine does not read these tables.
+      await tx.exec(`
+        CREATE TABLE phone_numbers (
+          id TEXT PRIMARY KEY,
+          label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 40),
+          carrier TEXT NOT NULL CHECK (carrier IN ('ntc','ncell','other')),
+          sim_slot INTEGER CHECK (sim_slot IS NULL OR sim_slot IN (1, 2)),
+          number_hint TEXT CHECK (number_hint IS NULL OR length(number_hint) BETWEEN 2 AND 4),
+          created_at INTEGER NOT NULL
+        );
+        CREATE TABLE account_phone_links (
+          account_id TEXT NOT NULL REFERENCES accounts(id),
+          phone_id TEXT NOT NULL REFERENCES phone_numbers(id) ON DELETE CASCADE,
+          relation TEXT NOT NULL CHECK (relation IN ('receives_alerts','wallet_login')),
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (account_id, phone_id, relation)
+        );
+        CREATE TABLE app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL CHECK (length(value) <= 200),
+          updated_at INTEGER NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    version: 4,
+    name: 'sms_intake',
+    async up(tx) {
+      // Phase 3. Android subscription ids are routing hints only: they change
+      // when a SIM is swapped and never make an account "owned". Still no
+      // column anywhere can hold message text.
+      await tx.exec(`
+        ALTER TABLE sms_observations ADD COLUMN sim_subscription_id INTEGER;
+        ALTER TABLE phone_numbers ADD COLUMN subscription_id INTEGER;
+        CREATE INDEX idx_obs_status ON sms_observations(status);
+        CREATE INDEX idx_obs_received ON sms_observations(received_at);
+      `);
+    },
+  },
+];
+
+export class MigrationError extends Error {
+  override name = 'MigrationError';
+}
+
+/** Applies pending migrations. Returns the versions applied in this call. */
+export async function migrate(
+  db: SqlDriver,
+  migrations: readonly Migration[] = MIGRATIONS,
+  now: () => number = Date.now,
+): Promise<number[]> {
+  migrations.forEach((m, i) => {
+    if (m.version !== i + 1) throw new MigrationError(`Migration versions must be contiguous from 1 (at ${m.name})`);
+  });
+
+  await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    applied_at INTEGER NOT NULL
+  )`);
+  const rows = await db.all<{ version: number }>('SELECT version FROM schema_migrations ORDER BY version');
+  const current = rows.length === 0 ? 0 : (rows[rows.length - 1]?.version ?? 0);
+  if (current > migrations.length) {
+    throw new MigrationError(
+      `Database schema v${current} is newer than this app (v${migrations.length}). Refusing to open.`,
+    );
+  }
+
+  const applied: number[] = [];
+  for (const m of migrations.slice(current)) {
+    await db.transaction(async (tx) => {
+      await m.up(tx);
+      await tx.run('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)', [
+        m.version,
+        m.name,
+        now(),
+      ]);
+    });
+    applied.push(m.version);
+  }
+  return applied;
+}

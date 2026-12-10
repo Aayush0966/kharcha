@@ -1,0 +1,305 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
+
+import { shortDate } from '../domain/time';
+import { loadMessages, type SourceProvider } from '../features/loaders';
+import { SmsDisclosure } from '../features/sms/SmsDisclosure';
+import { forgetSender } from '../services/manage';
+import { useSms } from '../state/SmsProvider';
+import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
+import { useTheme } from '../theme/ThemeProvider';
+import { space } from '../theme/tokens';
+import { Button } from '../ui/Button';
+import { Chip } from '../ui/Chip';
+import { Fact } from '../ui/Facts';
+import { Rule, SectionHead } from '../ui/Rule';
+import { Screen, TopBar } from '../ui/Screen';
+import { useSnack } from '../ui/Snackbar';
+import { LoadingRows } from '../ui/States';
+import { Txt } from '../ui/Text';
+
+const RANGES = [
+  { days: 30, label: '30 days' },
+  { days: 90, label: '3 months' },
+  { days: 180, label: '6 months' },
+  { days: 365, label: '1 year' },
+];
+
+const VERIFICATION_LABEL: Record<SourceProvider['verification'], string> = {
+  verified: 'Verified formats',
+  provisional: 'Provisional',
+  unsupported: 'Not supported',
+};
+
+function ImportPanel() {
+  const { palette } = useTheme();
+  const snack = useSnack();
+  const { access, importState, startImport, resumeImport, cancelImport, syncing } = useSms();
+  const [days, setDays] = useState(90);
+  const [dateReference] = useState(Date.now);
+  const canImport = access.kind === 'granted' || (access.kind === 'partial' && access.canImport);
+  const s = importState;
+  const running = s?.state === 'running';
+  const share = s && s.total > 0 ? Math.min(1, s.scanned / s.total) : 0;
+
+  const begin = async () => {
+    try {
+      const ok = await startImport(days);
+      snack(ok ? 'Reading past messages in the background' : 'An import is already running');
+    } catch (e) {
+      snack(e instanceof Error ? e.message : 'Could not start the import');
+    }
+  };
+
+  return (
+    <View style={styles.block}>
+      {s ? (
+        <View style={styles.block} accessible accessibilityLabel={`Last import ${s.state}. ${s.scanned} of ${s.total} messages checked, ${s.accepted} financial.`}>
+          <Txt variant="body">
+            {running
+              ? `Checking messages: ${s.scanned} of ${s.total}`
+              : s.state === 'done'
+                ? `Last import finished ${shortDate(s.updatedAt, dateReference)}`
+                : s.state === 'cancelled'
+                  ? 'Last import was cancelled'
+                  : s.state === 'interrupted'
+                    ? 'Last import was interrupted'
+                    : s.failure === 'permission'
+                      ? 'Last import stopped: SMS permission was removed'
+                      : 'Last import stopped because of an error'}
+          </Txt>
+          {running ? (
+            <View style={[styles.track, { backgroundColor: palette.chartTrack }]}>
+              <View style={[styles.fill, { width: `${share * 100}%`, backgroundColor: palette.accent }]} />
+            </View>
+          ) : null}
+          <Txt variant="caption" tone="inkMuted">
+            {`${s.accepted} financial alerts found · ${s.ignored} other messages skipped (not kept)`}
+            {syncing ? ' · recording…' : ''}
+          </Txt>
+          <View style={styles.actions}>
+            {running ? <Button kind="secondary" label="Cancel" onPress={() => void cancelImport()} testID="import-cancel" /> : null}
+            {!running && (s.state === 'interrupted' || s.state === 'cancelled' || s.state === 'failed') && canImport ? (
+              <Button kind="secondary" label="Resume" onPress={() => void resumeImport()} testID="import-resume" />
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+      {!running ? (
+        <>
+          <Txt variant="caption" tone="inkMuted">
+            {s ? 'Rescan a period. Messages already recorded are recognised and not counted twice.' : 'Read alerts you already received. You can keep using Kharcha while it runs.'}
+          </Txt>
+          <View style={styles.chips}>
+            {RANGES.map((r) => (
+              <Chip key={r.days} label={r.label} selected={days === r.days} onPress={() => setDays(r.days)} />
+            ))}
+          </View>
+          <Button label={s ? 'Rescan messages' : 'Import past messages'} icon="sms" disabled={!canImport} onPress={begin} testID="import-start" />
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+export default function MessagesScreen() {
+  const { palette } = useTheme();
+  const snack = useSnack();
+  const act = useLedgerAction();
+  const sms = useSms();
+  const q = useLedgerQuery(loadMessages, []);
+  const [dateReference] = useState(Date.now);
+  const { access } = sms;
+
+  const allow = async () => {
+    const result = await sms.requestPermission();
+    if (result === 'blocked') {
+      Alert.alert('Allow SMS in Android settings', 'Android will not show the prompt again. Open Kharcha’s app settings, then Permissions, then SMS.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Open settings', onPress: () => void Linking.openSettings() },
+      ]);
+    } else if (result === 'denied') {
+      snack('SMS access not allowed. Kharcha keeps working with entries you add.');
+    } else {
+      try {
+        await sms.setTracking(true);
+        snack('Message tracking is on');
+      } catch {
+        snack('Allowed reading past messages only. New alerts need the receive permission.');
+      }
+    }
+  };
+
+  const toggle = async (on: boolean) => {
+    try {
+      await sms.setTracking(on);
+      snack(on ? 'Message tracking is on' : 'Tracking off. Everything already recorded stays.');
+    } catch (e) {
+      snack(e instanceof Error ? e.message : 'Could not change tracking');
+    }
+  };
+
+  const statusText =
+    access.kind === 'unavailable'
+      ? 'This build cannot read messages (it needs the Kharcha development or release build, not Expo Go).'
+      : access.kind === 'not_declared'
+        ? 'This build does not declare SMS permissions.'
+        : access.kind === 'deferred'
+          ? 'Not part of this release.'
+          : access.kind === 'needs_disclosure'
+            ? 'Not set up. Read how it works first.'
+            : access.kind === 'needs_permission'
+              ? 'SMS permission not granted.'
+              : access.kind === 'partial'
+                ? access.canReceive
+                  ? 'New alerts allowed; reading past messages is not.'
+                  : 'Past messages allowed; new alerts are not.'
+                : 'Allowed.';
+
+  return (
+    <Screen header={<TopBar title="Bank messages" />} testID="messages-screen">
+      <SectionHead title="Status" />
+      <Txt variant="body" tone="inkSoft">
+        {statusText}
+      </Txt>
+      {sms.pausedByRevocation ? (
+        <Txt variant="caption" tone="review" style={styles.note}>
+          Tracking was paused because SMS permission was removed. Nothing already recorded was changed.
+        </Txt>
+      ) : null}
+
+      {access.kind === 'needs_disclosure' ? (
+        <>
+          <SmsDisclosure />
+          <Button
+            label="I understand, continue"
+            onPress={async () => {
+              await sms.acceptDisclosure();
+              await allow();
+            }}
+            stretch
+            testID="sms-accept"
+          />
+        </>
+      ) : null}
+
+      {access.kind === 'needs_permission' || (access.kind === 'partial' && (!access.canImport || !access.canReceive)) ? (
+        <View style={styles.actions}>
+          <Button label="Allow SMS access" icon="sms" onPress={allow} testID="sms-allow" />
+        </View>
+      ) : null}
+
+      {access.kind === 'granted' || access.kind === 'partial' ? (
+        <>
+          <View style={styles.switchRow}>
+            <View style={styles.flex}>
+              <Txt variant="body">Track new alerts</Txt>
+              <Txt variant="caption" tone="inkMuted">
+                Records payments as alerts arrive, even when Kharcha is closed.
+              </Txt>
+            </View>
+            <Switch
+              value={sms.tracking}
+              disabled={access.kind === 'partial' && !access.canReceive}
+              onValueChange={(v) => void toggle(v)}
+              accessibilityLabel="Track new bank and wallet alerts"
+              trackColor={{ true: palette.accent, false: palette.ruleStrong }}
+              thumbColor={palette.raised}
+              testID="sms-tracking"
+            />
+          </View>
+          <Rule />
+          <SectionHead title="Past messages" />
+          <ImportPanel />
+        </>
+      ) : null}
+
+      {q.status !== 'ready' ? (
+        <LoadingRows rows={3} />
+      ) : (
+        <>
+          <SectionHead title="Recorded" />
+          <Fact term="From messages" value={String(q.data.counts.linked ?? 0)} mono />
+          <Fact term="Duplicates skipped" value={String(q.data.counts.duplicate ?? 0)} mono />
+          <Fact term="Waiting for an account" value={String(q.data.counts.unresolved_account ?? 0)} mono />
+          <Fact term="Latest alert" value={q.data.lastMessageAt ? shortDate(q.data.lastMessageAt, dateReference) : 'None yet'} />
+          {(q.data.counts.unresolved_account ?? 0) > 0 ? (
+            <Button kind="quiet" label="Assign them in Review" onPress={() => router.push('/review')} />
+          ) : null}
+
+          <SectionHead title="Financial sources" />
+          <Txt variant="caption" tone="inkMuted">
+            Kharcha recognises these first. Other banks still work: confirm their sender once in Review.
+          </Txt>
+          {q.data.providers.map((p) => (
+            <View key={p.id} style={styles.provider} accessible accessibilityLabel={`${p.name}, ${p.type}. ${VERIFICATION_LABEL[p.verification]}. ${p.note}`}>
+              <View style={styles.providerTop}>
+                <Txt variant="bodyStrong" style={styles.flex}>
+                  {p.name}
+                </Txt>
+                <Txt variant="meta" tone={p.verification === 'verified' ? 'income' : 'review'}>
+                  {VERIFICATION_LABEL[p.verification].toUpperCase()}
+                </Txt>
+              </View>
+              <Txt variant="caption" tone="inkMuted">
+                {`${p.type === 'bank' ? 'Bank' : 'Wallet'} · ${p.accountCount ? `${p.accountCount} of your accounts` : 'no account added'}${p.parserVersion ? ` · rules v${p.parserVersion}` : ''}`}
+              </Txt>
+              <Txt variant="caption" tone="inkSoft">
+                {p.note}
+              </Txt>
+              <Rule />
+            </View>
+          ))}
+
+          <SectionHead title="Senders you confirmed" />
+          {q.data.senders.length === 0 ? (
+            <Txt variant="body" tone="inkSoft">
+              None yet. When a message comes from a sender Kharcha does not know, Review asks which account it belongs to.
+            </Txt>
+          ) : (
+            q.data.senders.map((s) => (
+              <View key={s.sender} style={styles.senderRow}>
+                <View style={styles.flex}>
+                  <Txt variant="amount">{s.sender}</Txt>
+                  <Txt variant="caption" tone="inkMuted">
+                    {s.institutionName}
+                  </Txt>
+                </View>
+                <Button
+                  kind="quiet"
+                  label="Forget"
+                  onPress={async () => {
+                    const r = await act((ctx) => forgetSender(ctx, s.sender));
+                    snack(r.ok ? `${s.sender} forgotten. New messages from it will ask again.` : r.error);
+                  }}
+                />
+              </View>
+            ))
+          )}
+
+          <SectionHead title="Privacy" />
+          <Txt variant="body" tone="inkSoft">
+            Message text, OTPs, PINs, personal conversations and promotions are never stored, logged or uploaded. Only sanitized fields reach the app, encrypted on this phone.
+          </Txt>
+          <Button kind="quiet" icon="shield" label="How your data is kept" onPress={() => router.push('/privacy')} />
+          <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />
+        </>
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  block: { gap: space.sm },
+  note: { marginTop: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  track: { height: 4, overflow: 'hidden' },
+  fill: { height: 4 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64 },
+  provider: { paddingTop: space.md, gap: 2 },
+  providerTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
+  senderRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
+});

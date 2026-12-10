@@ -1,0 +1,163 @@
+import { router } from 'expo-router';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
+import { FlatList, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+
+import type { Id, Transaction } from '../../domain/models';
+import { loadActivity, type ActivityKind } from '../../features/loaders';
+import { accountLabel } from '../../features/present';
+import { useLedgerQuery } from '../../state/useLedgerQuery';
+import { useMonth } from '../../state/useMonth';
+import { fontFor } from '../../theme/fonts';
+import { useTheme } from '../../theme/ThemeProvider';
+import { space } from '../../theme/tokens';
+import { Chip } from '../../ui/Chip';
+import { Icon } from '../../ui/Icon';
+import { MonthSwitcher } from '../../ui/MonthSwitcher';
+import { Rule } from '../../ui/Rule';
+import { PageTitle, Screen } from '../../ui/Screen';
+import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
+import { Tap } from '../../ui/Tap';
+import { Txt } from '../../ui/Text';
+import { TransactionRow } from '../../ui/TransactionRow';
+
+const KINDS: { kind: ActivityKind; label: string }[] = [
+  { kind: 'all', label: 'All' },
+  { kind: 'spending', label: 'Spending' },
+  { kind: 'income', label: 'Income' },
+  { kind: 'transfers', label: 'Transfers' },
+  { kind: 'refunds', label: 'Refunds' },
+  { kind: 'review', label: 'Needs review' },
+];
+
+export default function ActivityScreen() {
+  const { palette, look } = useTheme();
+  const month = useMonth();
+  const [allTime, setAllTime] = useState(false);
+  const [kind, setKind] = useState<ActivityKind>('all');
+  const [search, setSearch] = useState('');
+  const [accountId, setAccountId] = useState<Id | null>(null);
+  const deferredSearch = useDeferredValue(search);
+  const filter = useMemo(
+    () => ({ kind, search: deferredSearch, accountId, categoryId: null, period: allTime ? null : month.period }),
+    [kind, deferredSearch, accountId, allTime, month.period],
+  );
+  const q = useLedgerQuery((ctx) => loadActivity(ctx, filter), [filter]);
+  const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
+  const lookups = q.data?.lookups;
+  const renderItem = useCallback(
+    ({ item }: { item: Transaction }) => (lookups ? <TransactionRow tx={item} lookups={lookups} now={month.now} /> : null),
+    [lookups, month.now],
+  );
+
+  const header = (
+    <View style={styles.headerWrap}>
+      <PageTitle title="Activity" />
+      <View style={[styles.search, { borderColor: palette.ruleStrong, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
+        <Icon name="search" size={20} color={palette.inkMuted} />
+        <TextInput
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search payee or note"
+          placeholderTextColor={palette.inkMuted}
+          accessibilityLabel="Search payee or note"
+          style={[styles.searchInput, { color: palette.ink, fontFamily: fontFor('ui', 'regular', search) }]}
+          returnKeyType="search"
+          testID="activity-search"
+          maxFontSizeMultiplier={1.6}
+        />
+        {search ? (
+          <Tap accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setSearch('')} style={styles.clear}>
+            <Icon name="close" size={18} color={palette.inkMuted} />
+          </Tap>
+        ) : null}
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {KINDS.map((k) => (
+          <Chip key={k.kind} label={k.label} selected={kind === k.kind} onPress={() => setKind(k.kind)} testID={`kind-${k.kind}`} />
+        ))}
+      </ScrollView>
+      {accounts.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+          <Chip label="Every account" selected={accountId === null} onPress={() => setAccountId(null)} />
+          {accounts.map((a) => (
+            <Chip key={a.id} label={accountLabel(a)} selected={accountId === a.id} onPress={() => setAccountId(accountId === a.id ? null : a.id)} />
+          ))}
+        </ScrollView>
+      ) : null}
+      <View style={styles.monthRow}>
+        {allTime ? (
+          <Txt variant="label" style={styles.flex}>
+            All time
+          </Txt>
+        ) : (
+          <View style={styles.flex}>
+            <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
+          </View>
+        )}
+        <Chip label="All time" selected={allTime} onPress={() => setAllTime((v) => !v)} testID="all-time" />
+      </View>
+      <Rule />
+    </View>
+  );
+
+  return (
+    <Screen scroll={false} padded={false} testID="activity-screen">
+      <View style={styles.pad}>{header}</View>
+      {q.status === 'error' ? (
+        <View style={styles.pad}>
+          <ErrorState message={q.error} onRetry={q.reload} />
+        </View>
+      ) : q.status === 'loading' ? (
+        <View style={styles.pad}>
+          <LoadingRows rows={6} />
+        </View>
+      ) : (
+        <FlatList
+          data={q.data.items}
+          keyExtractor={(t) => t.id}
+          contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
+          ItemSeparatorComponent={Rule}
+          renderItem={renderItem}
+          initialNumToRender={12}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          removeClippedSubviews
+          ListEmptyComponent={
+            <EmptyState
+              testID="activity-empty"
+              art={search ? 'noResults' : kind === 'review' ? 'reviewClear' : 'noTransactions'}
+              title={search ? 'No matches' : 'Nothing here'}
+              body={
+                search
+                  ? `Nothing matches “${search}” with these filters. Try a shorter word or another month.`
+                  : kind === 'review'
+                    ? 'Nothing is waiting for a check.'
+                    : 'Transactions you add, and later ones read from bank messages, appear here.'
+              }
+              action={
+                search
+                  ? { label: 'Clear search', onPress: () => setSearch('') }
+                  : kind !== 'all'
+                    ? { label: 'Show everything', onPress: () => setKind('all') }
+                    : { label: 'Add a transaction', onPress: () => router.push('/add') }
+              }
+            />
+          }
+        />
+      )}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  pad: { paddingHorizontal: space.xl },
+  headerWrap: { gap: space.xs },
+  search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, borderWidth: 1, paddingLeft: space.md, minHeight: 48 },
+  searchInput: { flex: 1, fontSize: 16, paddingVertical: space.sm },
+  clear: { width: 44, alignItems: 'center', justifyContent: 'center' },
+  chips: { gap: space.sm, paddingVertical: 2 },
+  monthRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  list: { paddingHorizontal: space.xl, paddingBottom: space.xxxl },
+});

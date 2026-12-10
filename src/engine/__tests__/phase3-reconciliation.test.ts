@@ -1,0 +1,96 @@
+import { minor } from '../../domain/money';
+import { HOUR, MINUTE } from '../../domain/time';
+import { assignObservationAccount, createAccount } from '../../services/ledger';
+import { addPhone, linkPhone } from '../../services/manage';
+import { migrate } from '../../storage/migrations';
+import { repos } from '../../storage/repositories';
+import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
+import { bankAndWallet, ingest } from '../../test-support/seed';
+import { spendingWithCertainty } from '../certainty';
+import type { EngineContext } from '../context';
+import { ingestEvent } from '../ingest';
+
+const start = Date.UTC(2026, 0, 15, 12);
+const period = { from: start, to: start + HOUR };
+let ctx: EngineContext;
+
+beforeEach(async () => {
+  let id = 0;
+  ctx = { db: NodeSqliteDriver.open(), now: () => start, newId: () => `qa-${++id}` };
+  await migrate(ctx.db);
+  await bankAndWallet(ctx);
+});
+
+afterEach(async () => ctx.db.close());
+
+test('keeps an uncertain debit out of confirmed spending and reconciles a late matching credit', async () => {
+  const debit = await ingest(ctx, {
+    sender: 'TEST-GIBL', receivedAt: start, kind: 'transfer_out', direction: 'debit',
+    amountMinor: minor(500_000), counterparty: 'eSewa',
+  });
+  expect(debit).toMatchObject({ status: 'linked', flow: 'expense' });
+  expect(await spendingWithCertainty(ctx.db, period)).toMatchObject({
+    confirmedMinor: 0, unconfirmedMinor: 500_000, unconfirmedCount: 1,
+  });
+  expect(await repos(ctx.db).reviews.listOpen()).toEqual([expect.objectContaining({ kind: 'possible_wallet_topup' })]);
+
+  const credit = await ingest(ctx, {
+    sender: 'TEST-ESEWA', receivedAt: start + 30 * MINUTE, kind: 'transfer_in', direction: 'credit',
+    amountMinor: minor(500_000), counterparty: 'Global IME',
+  });
+  expect(credit).toMatchObject({ status: 'linked', flow: 'internal_transfer' });
+  expect(await spendingWithCertainty(ctx.db, period)).toMatchObject({
+    confirmedMinor: 0, unconfirmedMinor: 0, unconfirmedCount: 0,
+  });
+  expect(await repos(ctx.db).reviews.listOpen()).toEqual([]);
+});
+
+test('counts external and merchant payments once and applies refunds and reversals in paisa', async () => {
+  const merchant = {
+    sender: 'TEST-ESEWA', receivedAt: start, kind: 'payment', direction: 'debit',
+    amountMinor: minor(80_025), counterparty: 'Example Shop', contentFingerprint: 'a'.repeat(64),
+  } as const;
+  await ingest(ctx, merchant);
+  expect(await ingest(ctx, merchant)).toEqual({ status: 'replay' });
+  expect(await ingest(ctx, { ...merchant, receivedAt: start + MINUTE })).toMatchObject({ status: 'duplicate' });
+  await ingest(ctx, {
+    sender: 'TEST-GIBL', receivedAt: start + 2 * MINUTE, kind: 'payment', direction: 'debit',
+    amountMinor: minor(20_010), counterparty: 'Outside Shop',
+  });
+  expect(await spendingWithCertainty(ctx.db, period)).toMatchObject({
+    confirmedMinor: 100_035, summary: { expenseCount: 2, totalMinor: 100_035 },
+  });
+  await ingest(ctx, {
+    sender: 'TEST-ESEWA', receivedAt: start + 3 * MINUTE, kind: 'refund', direction: 'credit',
+    amountMinor: minor(10_005), counterparty: 'Example Shop',
+  });
+  await ingest(ctx, {
+    sender: 'TEST-GIBL', receivedAt: start + 4 * MINUTE, kind: 'reversal', direction: 'credit',
+    amountMinor: minor(20_010), counterparty: 'Outside Shop',
+  });
+  expect(await spendingWithCertainty(ctx.db, period)).toMatchObject({
+    confirmedMinor: 70_020, unconfirmedMinor: 0,
+    summary: { grossMinor: 100_035, offsetsMinor: 30_015, totalMinor: 70_020, expenseCount: 2 },
+  });
+});
+
+test('uses a learned SIM only to choose among owned accounts at a confirmed institution', async () => {
+  const account = await createAccount(ctx, { name: 'Second Global IME', kind: 'bank_account', institutionId: 'gibl' });
+  const phone = await addPhone(ctx, { label: 'Test SIM', carrier: 'other', simSlot: 2, numberHint: null });
+  await linkPhone(ctx, { accountId: account.id, phoneId: phone.id, relation: 'receives_alerts' }, true);
+  const event = {
+    schemaVersion: 1, parserVersion: 'test', templateId: 'test', templateVersion: 1, currency: 'NPR',
+    contentFingerprint: 'b'.repeat(64), receivedAt: start, sender: 'TEST-GIBL', kind: 'payment',
+    direction: 'debit', amountMinor: 1_075, counterparty: 'Example Shop', confidence: 100,
+  };
+  const first = await ingestEvent(ctx, event, { subscriptionId: 42 });
+  if (first.status !== 'unresolved_account') throw new Error('An unlearned SIM must not choose an account');
+  await assignObservationAccount(ctx, first.observationId, account.id, false);
+
+  const next = await ingestEvent(ctx, { ...event, contentFingerprint: 'c'.repeat(64) }, { subscriptionId: 42 });
+  if (next.status !== 'linked') throw new Error('Expected the learned SIM to resolve the owned account');
+  expect(await repos(ctx.db).transactions.get(next.transactionId)).toMatchObject({ accountId: account.id });
+  expect(await ingestEvent(ctx, { ...event, sender: 'UNKNOWN-TEST', contentFingerprint: 'd'.repeat(64) }, {
+    subscriptionId: 42,
+  })).toMatchObject({ status: 'unresolved_account' });
+});

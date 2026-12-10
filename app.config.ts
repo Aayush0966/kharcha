@@ -1,0 +1,84 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+/**
+ * KHARCHA app config.
+ *
+ * Privacy posture (see docs/PRIVACY.md):
+ * - Phase 3 declares READ_SMS (history import) and RECEIVE_SMS (new alerts)
+ *   through `plugins/withSmsIntake.js`. Nothing is requested at install: the
+ *   app shows its own disclosure first, then Android's prompt. SEND_SMS,
+ *   MMS/WAP push, contacts and phone state stay blocked so that no dependency
+ *   can add them through manifest merging. Kharcha never becomes the default
+ *   SMS app.
+ * - Google Play restricts SMS permissions. Distribution there needs an
+ *   approved Permissions Declaration ("SMS-based money management"); that is a
+ *   separate step from this build and is not implied by it.
+ * - Android Auto Backup is off: the database is encrypted with a key that lives
+ *   in the Android Keystore and never leaves the device, so a backed-up copy
+ *   would be unreadable anyway, and financial data must not go to cloud backup.
+ * - Production builds (APP_VARIANT=production) also block INTERNET. The app is
+ *   offline-only; development builds keep INTERNET for Metro and the dev client.
+ */
+
+const IS_PRODUCTION = process.env.APP_VARIANT === 'production';
+
+/** SMS-group permissions Kharcha does not need. READ_SMS/RECEIVE_SMS come from withSmsIntake. */
+const SMS_PERMISSIONS_NOT_NEEDED = [
+  'android.permission.RECEIVE_MMS',
+  'android.permission.RECEIVE_WAP_PUSH',
+  'android.permission.SEND_SMS',
+  'android.permission.WRITE_SMS',
+];
+
+const NEVER_NEEDED = [
+  'android.permission.READ_CONTACTS',
+  'android.permission.READ_PHONE_STATE',
+  'android.permission.READ_CALL_LOG',
+  'android.permission.ACCESS_FINE_LOCATION',
+  'android.permission.ACCESS_COARSE_LOCATION',
+  'android.permission.RECORD_AUDIO',
+  'android.permission.CAMERA',
+  'android.permission.SYSTEM_ALERT_WINDOW',
+];
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: IS_PRODUCTION ? 'Kharcha' : 'Kharcha (dev)',
+  slug: 'kharcha',
+  scheme: 'kharcha',
+  version: '0.1.0',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'light',
+  platforms: ['android'],
+  android: {
+    package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
+    allowBackup: false,
+    adaptiveIcon: {
+      backgroundColor: '#E6F4FE',
+      foregroundImage: './assets/android-icon-foreground.png',
+      backgroundImage: './assets/android-icon-background.png',
+      monochromeImage: './assets/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+    permissions: [],
+    blockedPermissions: [
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      ...SMS_PERMISSIONS_NOT_NEEDED,
+      ...NEVER_NEEDED,
+      ...(IS_PRODUCTION ? ['android.permission.INTERNET'] : []),
+    ],
+  },
+  plugins: [
+    'expo-router',
+    ['expo-sqlite', { useSQLCipher: true }],
+    // Backup is disabled entirely (allowBackup: false), so SecureStore's own
+    // backup-exclusion rules are not needed.
+    ['expo-secure-store', { configureAndroidBackup: false }],
+    './plugins/withSmsIntake',
+  ],
+  experiments: {
+    typedRoutes: true,
+  },
+});
