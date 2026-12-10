@@ -84,3 +84,39 @@ functionality, and prominent disclosure and consent. Play review decides.
 **Kharcha has not been approved.** Distribution through Play is a separate
 decision from this code. Without approval, the Play build must remove these
 permissions.
+
+## 10. App notifications (Phase 3.5)
+
+The same rules apply to notifications, with these additions.
+
+- **Access.** Reading notifications needs Android's "Notification access",
+  granted by the user in system settings. It is not the `POST_NOTIFICATIONS`
+  runtime permission and no `uses-permission` is added. Android grants it for
+  every app's notifications; it cannot be limited to chosen apps, and Kharcha
+  never claims otherwise.
+- **Narrowing.** The listener returns before reading any field unless
+  tracking is on, the package is allowlisted in the provider registry, the
+  user selected that app, and the notification belongs to the user's own
+  profile. On the worker thread the package must also be installed and signed
+  by the certificate pinned when the user selected it.
+- **Fields read.** Title, text, expanded text, inbox lines and sub text,
+  copied as strings. Ongoing, foreground-service, group-summary and
+  conversation (MessagingStyle) notifications are skipped without reading
+  text. Pictures, actions, people, conversation messages and other extras are
+  never touched. Notifications are never cancelled, snoozed or changed.
+- **Same gates.** OTP/PIN, failed, pending and promotional text is dropped by
+  the shared parser. Text that cannot be parsed safely is discarded, never
+  kept for later. Notifications Android redacts (for example OTPs on newer
+  versions) are not worked around.
+- **Kept.** The same sanitized event as an SMS, plus the package name,
+  provider id and a keyed source fingerprint. Raw notification text never
+  reaches JavaScript, the queue, the database or logs.
+- **Repeats.** A small no-backup preference set holds keyed fingerprints of
+  recently queued notifications (3 days, at most 300) and outcome counters.
+- **No extra surfaces.** No accessibility service, screen capture, VPN or
+  network interception, polling, or permanent foreground service.
+- **Control.** Switching notification tracking off disables the listener
+  component; anything already recorded stays. Erase-all also clears
+  selections, pins and counters. Notification access itself can only be
+  removed by the user in Android settings, and the app says so.
+

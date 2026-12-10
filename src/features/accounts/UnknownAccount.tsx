@@ -31,34 +31,38 @@ export function UnknownAccount({ obs, lookups, now }: { obs: SmsObservation; loo
   const [accountId, setAccountId] = useState<Id | null>(null);
   const [remember, setRemember] = useState(true);
   const inst = obs.institutionId ? lookups.institutions.get(obs.institutionId) : undefined;
+  // Notifications are tied to a provider by their app, not by a sender ID, so there is nothing to remember.
+  const isNotification = obs.sourceType === 'notification';
   return (
     <View style={styles.wrap} testID={`unknown-${obs.id}`}>
       <Txt variant="bodyStrong">
         {obs.direction === 'debit' ? 'Paid' : 'Received'} {formatMinor(obs.amountMinor)}
       </Txt>
       <Txt variant="meta" tone="inkMuted">
-        {[obs.sender, inst?.name, obs.accountHint ? `account ··${obs.accountHint}` : null, shortDate(obs.receivedAt, now)].filter(Boolean).join(' · ')}
+        {[isNotification ? 'App notification' : obs.sender, inst?.name, obs.accountHint ? `account ··${obs.accountHint}` : null, shortDate(obs.receivedAt, now)].filter(Boolean).join(' · ')}
       </Txt>
       {open ? (
         <Animated.View entering={m.enter}>
           <AccountPicker label="Your account" accounts={[...lookups.accounts.values()]} institutions={lookups.institutions} value={accountId} onChange={setAccountId} />
-          <View style={styles.remember}>
-            <Txt variant="body" style={styles.flex}>
-              Remember {obs.sender} for this bank or wallet
-            </Txt>
-            <Switch
-              value={remember}
-              onValueChange={setRemember}
-              accessibilityLabel={`Remember ${obs.sender}`}
-              trackColor={{ true: palette.accent, false: palette.ruleStrong }}
-              thumbColor={palette.raised}
-            />
-          </View>
+          {isNotification ? null : (
+            <View style={styles.remember}>
+              <Txt variant="body" style={styles.flex}>
+                Remember {obs.sender} for this bank or wallet
+              </Txt>
+              <Switch
+                value={remember}
+                onValueChange={setRemember}
+                accessibilityLabel={`Remember ${obs.sender}`}
+                trackColor={{ true: palette.accent, false: palette.ruleStrong }}
+                thumbColor={palette.raised}
+              />
+            </View>
+          )}
           <Button
             label="Assign"
             disabled={!accountId}
             onPress={async () => {
-              const r = await act((ctx) => assignObservationAccount(ctx, obs.id, accountId!, remember));
+              const r = await act((ctx) => assignObservationAccount(ctx, obs.id, accountId!, remember && !isNotification));
               if (r.ok) {
                 haptic('confirm');
                 snack('Assigned to your account');

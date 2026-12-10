@@ -65,7 +65,8 @@ parsing, so messages from people are never read for amounts.
 
 ## 6. Permissions
 
-Phase 3 declares `READ_SMS` and `RECEIVE_SMS` only. `SEND_SMS`, `WRITE_SMS`,
+Phase 3 declares `READ_SMS` and `RECEIVE_SMS` only. Phase 3.5 adds no
+permission: notification access is a system setting the user grants (§7). `SEND_SMS`, `WRITE_SMS`,
 MMS, contacts, phone state, call log, location, microphone, camera and overlay
 permissions stay in `blockedPermissions`. Full rules:
 [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md).
@@ -82,3 +83,19 @@ approved. The original checklist:
    before the system permission prompt.
 4. Complete Google Play's SMS permission declaration. SMS permissions are
    restricted on Play and need an approved use case.
+
+## 7. App notifications (Phase 3.5)
+
+- Notification tracking is off by default and every supported app is off
+  until the user switches it on. The user then grants Android's
+  "Notification access" in system settings.
+- Android's access covers all apps' notifications. Kharcha's listener ignores,
+  without reading any field, every notification that is not from an
+  allowlisted, user-selected, signer-pinned bank or wallet app.
+- From approved notifications only title, text, expanded text, inbox lines
+  and sub text are read, in memory, and reduced to the same sanitized fields
+  as an SMS. Notification text is never stored, logged, sent to JavaScript or
+  uploaded. The package name and a keyed fingerprint are stored.
+- No new runtime permission, accessibility service, VPN, screen capture or
+  network access is involved. Rules: [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md) §10.
+

@@ -4,6 +4,7 @@ import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 
 import { shortDate } from '../domain/time';
 import { loadMessages, type SourceProvider } from '../features/loaders';
+import { NotificationPanel } from '../features/notifications/NotificationPanel';
 import { SmsDisclosure } from '../features/sms/SmsDisclosure';
 import { forgetSender } from '../services/manage';
 import { useSms } from '../state/SmsProvider';
@@ -158,8 +159,11 @@ export default function MessagesScreen() {
                 : 'Allowed.';
 
   return (
-    <Screen header={<TopBar title="Bank messages" />} testID="messages-screen">
-      <SectionHead title="Status" />
+    <Screen header={<TopBar title="Automatic tracking" />} testID="messages-screen">
+      <Txt variant="body" tone="inkSoft">
+        SMS alerts and bank or wallet app notifications are separate sources. Use either, both, or neither: manual entry always works. When both report one payment, it is counted once.
+      </Txt>
+      <SectionHead title="SMS tracking" />
       <Txt variant="body" tone="inkSoft">
         {statusText}
       </Txt>
@@ -215,17 +219,43 @@ export default function MessagesScreen() {
         </>
       ) : null}
 
+      <Rule />
+      <SectionHead title="Notification tracking" />
+      <NotificationPanel reviewCount={q.status === 'ready' ? q.data.notificationReviewCount : 0} />
+
       {q.status !== 'ready' ? (
         <LoadingRows rows={3} />
       ) : (
         <>
           <SectionHead title="Recorded" />
-          <Fact term="From messages" value={String(q.data.counts.linked ?? 0)} mono />
-          <Fact term="Duplicates skipped" value={String(q.data.counts.duplicate ?? 0)} mono />
-          <Fact term="Waiting for an account" value={String(q.data.counts.unresolved_account ?? 0)} mono />
-          <Fact term="Latest alert" value={q.data.lastMessageAt ? shortDate(q.data.lastMessageAt, dateReference) : 'None yet'} />
-          {(q.data.counts.unresolved_account ?? 0) > 0 ? (
+          <Fact term="From SMS" value={String(q.data.counts.linked ?? 0)} mono />
+          <Fact term="From app notifications" value={String(q.data.notificationCounts.linked ?? 0)} mono />
+          <Fact
+            term="Also seen in another source"
+            value={String((q.data.counts.duplicate ?? 0) + (q.data.notificationCounts.duplicate ?? 0))}
+            mono
+          />
+          <Fact
+            term="Waiting for an account"
+            value={String((q.data.counts.unresolved_account ?? 0) + (q.data.notificationCounts.unresolved_account ?? 0))}
+            mono
+          />
+          <Fact term="Latest SMS alert" value={q.data.lastMessageAt ? shortDate(q.data.lastMessageAt, dateReference) : 'None yet'} />
+          <Fact
+            term="Latest app notification"
+            value={q.data.lastNotificationAt ? shortDate(q.data.lastNotificationAt, dateReference) : 'None yet'}
+          />
+          {(q.data.counts.unresolved_account ?? 0) + (q.data.notificationCounts.unresolved_account ?? 0) > 0 ? (
             <Button kind="quiet" label="Assign them in Review" onPress={() => router.push('/review')} />
+          ) : null}
+
+          {q.data.coverage.length ? (
+            <>
+              <SectionHead title="Source coverage" />
+              {q.data.coverage.map((c) => (
+                <Fact key={c.institutionId} term={c.name} value={`${c.sms} SMS · ${c.notifications} app`} mono />
+              ))}
+            </>
           ) : null}
 
           <SectionHead title="Financial sources" />
@@ -280,7 +310,7 @@ export default function MessagesScreen() {
 
           <SectionHead title="Privacy" />
           <Txt variant="body" tone="inkSoft">
-            Message text, OTPs, PINs, personal conversations and promotions are never stored, logged or uploaded. Only sanitized fields reach the app, encrypted on this phone.
+            Message and notification text, OTPs, PINs, personal conversations and promotions are never stored, logged or uploaded. Only sanitized fields reach the app, encrypted on this phone.
           </Txt>
           <Button kind="quiet" icon="shield" label="How your data is kept" onPress={() => router.push('/privacy')} />
           <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />

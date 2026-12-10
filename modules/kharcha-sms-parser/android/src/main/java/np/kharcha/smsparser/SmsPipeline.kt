@@ -34,19 +34,27 @@ internal object SmsPipeline {
     PendingEventQueue.clear(context)
   }
 
-  private val parser: SmsParser by lazy {
-    SmsParser(registry = Providers.REGISTRY.templateRegistry, fingerprinter = KeystoreFingerprinter())
+  /** Shared with [NotificationPipeline]: one parser, one keyed fingerprinter for both sources. */
+  internal val fingerprinter: KeystoreFingerprinter by lazy { KeystoreFingerprinter() }
+
+  internal val parser: SmsParser by lazy {
+    SmsParser(registry = Providers.REGISTRY.templateRegistry, fingerprinter = fingerprinter)
   }
 
   private val pendingListeners = CopyOnWriteArraySet<() -> Unit>()
   private val progressListeners = CopyOnWriteArraySet<(Map<String, Any?>) -> Unit>()
+  private val listenerStateListeners = CopyOnWriteArraySet<() -> Unit>()
 
   fun addPendingListener(l: () -> Unit) = pendingListeners.add(l)
   fun removePendingListener(l: () -> Unit) = pendingListeners.remove(l)
   fun addProgressListener(l: (Map<String, Any?>) -> Unit) = progressListeners.add(l)
   fun removeProgressListener(l: (Map<String, Any?>) -> Unit) = progressListeners.remove(l)
 
+  fun addListenerStateListener(l: () -> Unit) = listenerStateListeners.add(l)
+  fun removeListenerStateListener(l: () -> Unit) = listenerStateListeners.remove(l)
+
   fun notifyPending() = pendingListeners.forEach { runCatching(it) }
+  fun notifyListenerState() = listenerStateListeners.forEach { runCatching(it) }
   fun notifyProgress(p: Map<String, Any?>) = progressListeners.forEach { l -> runCatching { l(p) } }
 
   /**

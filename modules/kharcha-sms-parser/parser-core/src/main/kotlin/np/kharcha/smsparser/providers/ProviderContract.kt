@@ -56,6 +56,35 @@ data class TemplateEvidence(
 data class ProviderTemplate(val template: SmsTemplate, val evidence: TemplateEvidence)
 
 /**
+ * How far Kharcha trusts that an installed Android package really is the
+ * provider's app. Recognising the package says nothing about whether its
+ * notification FORMAT is understood; that is [ProviderProfile.notificationTemplates].
+ *
+ * - SIGNATURE_PINNED: the package name AND the SHA-256 of its signing
+ *   certificate were taken from the provider or a verified APK. A package with
+ *   that name but another signer is rejected.
+ * - STORE_LISTED: the package name matches the provider's public store
+ *   listing, but no signing certificate is pinned in the source. The app pins
+ *   the signer it sees when the user selects the app (trust on first use) and
+ *   rejects a later signer change. Never enabled without the user's explicit
+ *   choice.
+ */
+enum class PackageIdentity(val wire: String) {
+    SIGNATURE_PINNED("signature_pinned"),
+    STORE_LISTED("store_listed"),
+}
+
+/** One Android app whose notifications may be read for a provider. */
+data class NotificationApp(
+    val packageName: String,
+    val identity: PackageIdentity,
+    /** Upper-case hex SHA-256 of signing certificates. Required for SIGNATURE_PINNED. */
+    val signingCertSha256: Set<String> = emptySet(),
+    /** Where the package name was established, e.g. "Google Play listing, checked 2026-12-12". */
+    val evidence: String,
+)
+
+/**
  * Everything Kharcha knows about one bank or wallet's messages.
  *
  * Contract for contributors (see docs/ADDING_A_BANK.md):
@@ -81,4 +110,20 @@ interface ProviderProfile {
     val rails: Set<Rail>
     /** One line for the app's Sources screen: what is and is not supported. */
     val supportNote: String
+
+    /**
+     * Android apps whose notifications may be read for this provider. Empty
+     * means notifications from this provider are never inspected. Adding an
+     * app here also needs a `<queries>` entry in the module AndroidManifest.xml
+     * so Kharcha can see whether it is installed.
+     */
+    val notificationApps: List<NotificationApp> get() = emptyList()
+
+    /**
+     * Notification-specific templates, from real, consented, sanitized
+     * notifications only. Their `senders` must be exactly
+     * `setOf(notificationSender(id))`. Empty means the generic keyword parser
+     * reads the notification and every result stays provisional.
+     */
+    val notificationTemplates: List<ProviderTemplate> get() = emptyList()
 }

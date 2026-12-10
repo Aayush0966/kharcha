@@ -6,6 +6,8 @@ export type KharchaSmsParserModuleEvents = {
   /** Sanitized events are waiting in the native queue. Carries no data. */
   onPendingSmsEvents: () => void;
   onImportProgress: (state: NativeImportState) => void;
+  /** Notification listener connected, disconnected, or processed something. Carries no data. */
+  onNotificationListenerState: () => void;
 };
 
 export type ProviderVerification = 'verified' | 'provisional' | 'unsupported';
@@ -21,7 +23,16 @@ export interface NativeProviderInfo {
   accountIdentifier: 'account_number' | 'wallet_id' | 'card_number';
   rails: string[];
   supportNote: string;
+  /** Absent in builds older than Phase 3.5. */
+  notificationApps?: { packageName: string; identity: PackageIdentity }[];
+  notificationTemplateCount?: number;
 }
+
+/**
+ * - signature_pinned: package name and signing certificate are published in the registry.
+ * - store_listed: package name from the public store listing only; the signer is pinned when the user selects the app.
+ */
+export type PackageIdentity = 'signature_pinned' | 'store_listed';
 
 export interface ParserInfo {
   parserVersion: string;
@@ -59,4 +70,44 @@ export interface NativeImportState {
 export interface NativeQueuedEvent {
   id: string;
   json: string;
+}
+
+// ---------------------------------------------------------------------------
+// App notifications (Phase 3.5)
+// ---------------------------------------------------------------------------
+
+export type NotificationOutcome =
+  | 'processed'
+  | 'duplicate'
+  | 'ignored'
+  | 'unsupported_format'
+  | 'redacted'
+  | 'rejected_source';
+
+export interface NativeNotificationApp {
+  providerId: string;
+  displayName: string;
+  packageName: string;
+  identity: PackageIdentity;
+  installed: boolean;
+  selected: boolean;
+  /** Null until the app is selected and its signer pinned. False means the installed app's signer changed. */
+  signerMatches: boolean | null;
+  /** True only when the provider ships a notification template verified from real samples. */
+  formatVerified: boolean;
+}
+
+/** Flags, dates, counts and package names only. Never notification text. */
+export interface NativeNotificationStatus {
+  supported: boolean;
+  accessGranted: boolean;
+  listenerConnected: boolean;
+  trackingEnabled: boolean;
+  lastProcessedAt: number | null;
+  lastOutcome: NotificationOutcome | null;
+  lastOutcomeAt: number | null;
+  lastConnectedAt: number | null;
+  lastDisconnectedAt: number | null;
+  counts: Record<NotificationOutcome, number>;
+  apps: NativeNotificationApp[];
 }

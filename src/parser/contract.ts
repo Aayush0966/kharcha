@@ -155,23 +155,35 @@ export function parseSanitizedEvent(input: unknown): SanitizedSmsEvent {
 
 /**
  * What the native queue stores around one sanitized event. Built by
- * SmsPipeline.kt. Validated as strictly as the event: unknown keys reject it.
+ * SmsPipeline.kt (SMS) and NotificationPipeline.kt (app notifications).
+ * Validated as strictly as the event: unknown keys reject it.
  */
+export type QueuedSource = 'live' | 'import' | 'notification';
+
 export interface QueuedSmsEnvelope {
-  /** 'live' from the receiver, 'import' from the inbox importer. */
-  source: 'live' | 'import';
+  /** 'live' from the SMS receiver, 'import' from the inbox importer, 'notification' from the listener. */
+  source: QueuedSource;
   /**
    * Android subscription id of the SIM that received the message. A routing
    * hint only: it changes when SIMs are swapped and proves nothing about
-   * account ownership.
+   * account ownership. Always null for notifications.
    */
   subscriptionId: number | null;
-  /** Set only when the sender matched a VERIFIED provider sender alias. */
+  /**
+   * SMS: set only when the sender matched a VERIFIED provider sender alias.
+   * Notification: always set; the provider whose allowlisted, user-selected,
+   * signer-pinned app posted it.
+   */
   providerId: string | null;
+  /** Android package that posted the notification. Null for SMS. */
+  packageName: string | null;
+  /** Keyed hash of (package, notification key, event time, text). Null for SMS. */
+  sourceFingerprint: string | null;
   event: SanitizedSmsEvent;
 }
 
-const ENVELOPE_KEYS = new Set(['source', 'subscriptionId', 'providerId', 'event']);
+const ENVELOPE_KEYS = new Set(['source', 'subscriptionId', 'providerId', 'packageName', 'sourceFingerprint', 'event']);
+const PACKAGE = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/;
 
 /** Validates a queue entry's JSON. Throws ContractError. */
 export function parseQueuedEnvelope(json: string): QueuedSmsEnvelope {
@@ -186,11 +198,19 @@ export function parseQueuedEnvelope(json: string): QueuedSmsEnvelope {
   for (const key of Object.keys(o)) {
     if (!ENVELOPE_KEYS.has(key)) throw new ContractError(`unexpected key ${key}`);
   }
+  const source = oneOf(o, 'source', ['live', 'import', 'notification'] as const);
   const subscriptionId = o.subscriptionId === null || o.subscriptionId === undefined ? null : int(o, 'subscriptionId', 0, 1_000_000);
-  return {
-    source: oneOf(o, 'source', ['live', 'import'] as const),
-    subscriptionId,
-    providerId: optStr(o, 'providerId', 32, /^[a-z0-9][a-z0-9-]*$/),
-    event: parseSanitizedEvent(o.event),
-  };
+  const providerId = optStr(o, 'providerId', 32, /^[a-z0-9][a-z0-9-]*$/);
+  const packageName = optStr(o, 'packageName', 100, PACKAGE);
+  const sourceFingerprint = optStr(o, 'sourceFingerprint', 64, HEX64);
+  const event = parseSanitizedEvent(o.event);
+  if (source === 'notification') {
+    if (subscriptionId !== null) throw new ContractError('notification with subscriptionId');
+    if (!providerId || !packageName || !sourceFingerprint) throw new ContractError('notification without source metadata');
+    if (!event.sender.startsWith('APP.')) throw new ContractError('notification with SMS sender');
+  } else {
+    if (packageName !== null || sourceFingerprint !== null) throw new ContractError('SMS with notification metadata');
+    if (event.sender.toUpperCase().startsWith('APP.')) throw new ContractError('SMS with reserved sender');
+  }
+  return { source, subscriptionId, providerId, packageName, sourceFingerprint, event };
 }

@@ -4,6 +4,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { SnackbarProvider } from '../ui/Snackbar';
 import { AppStateProvider, useAppState } from './AppState';
 import { LedgerProvider, type LedgerBackend } from './LedgerProvider';
+import { NotificationProvider } from './NotificationProvider';
 import { SmsProvider } from './SmsProvider';
 
 function Navigator() {
@@ -47,9 +48,11 @@ export function AppShell({ backend }: { backend: LedgerBackend }) {
     <LedgerProvider backend={backend}>
       <AppStateProvider>
         <SmsProvider>
-          <SnackbarProvider>
-            <Navigator />
-          </SnackbarProvider>
+          <NotificationProvider>
+            <SnackbarProvider>
+              <Navigator />
+            </SnackbarProvider>
+          </NotificationProvider>
         </SmsProvider>
       </AppStateProvider>
     </LedgerProvider>

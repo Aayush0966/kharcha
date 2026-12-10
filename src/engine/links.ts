@@ -13,7 +13,7 @@ export interface Ops {
   now: () => number;
 }
 
-function shortAmount(m: number): string {
+export function shortAmount(m: number): string {
   return `Rs ${(m / 100).toFixed(m % 100 === 0 ? 0 : 2)}`;
 }
 

@@ -124,6 +124,8 @@ export interface TransactionDetail {
   refunds: Transaction[];
   /** Sanitised parser output only; the original message is never stored. */
   observation: SmsObservation | null;
+  /** Every SMS or notification observation supporting this transaction, linked one first. */
+  observations: SmsObservation[];
   reviews: ReviewItem[];
   corrections: number;
 }
@@ -134,7 +136,7 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
   if (!tx) return null;
   const transfer = tx.transferId ? await r.transfers.get(tx.transferId) : null;
   const otherId = transfer ? (transfer.debitTransactionId === tx.id ? transfer.creditTransactionId : transfer.debitTransactionId) : null;
-  const [lookups, merchant, otherLeg, linkedExpense, refunds, observation, open, corrections] = await Promise.all([
+  const [lookups, merchant, otherLeg, linkedExpense, refunds, observation, open, corrections, observations] = await Promise.all([
     loadLookups(ctx),
     tx.merchantId ? r.merchants.get(tx.merchantId) : Promise.resolve(null),
     otherId ? r.transactions.get(otherId) : Promise.resolve(null),
@@ -143,6 +145,7 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     r.insights.observationForTransaction(tx.id),
     r.reviews.listOpen(),
     r.insights.correctionCount(tx.id),
+    r.observations.forTransaction(tx.id),
   ]);
   return {
     lookups,
@@ -153,6 +156,7 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     linkedExpense,
     refunds,
     observation,
+    observations,
     reviews: open.filter((i) => i.transactionId === tx.id || i.relatedTransactionId === tx.id),
     corrections,
   };
@@ -321,25 +325,44 @@ export interface SourceProvider {
   accountCount: number;
 }
 
+export interface SourceCoverage {
+  institutionId: string;
+  name: string;
+  /** Observations stored from SMS and from app notifications. */
+  sms: number;
+  notifications: number;
+}
+
 export interface MessagesData {
   providers: SourceProvider[];
   senders: { sender: string; institutionName: string }[];
-  /** Stored observations by status (linked, duplicate, unresolved_account). */
+  /** Stored SMS observations by status (linked, duplicate, unresolved_account). */
   counts: Record<string, number>;
   lastMessageAt: number | null;
+  /** Stored notification observations by status. */
+  notificationCounts: Record<string, number>;
+  lastNotificationAt: number | null;
+  /** Open review items raised by app notifications. */
+  notificationReviewCount: number;
+  coverage: SourceCoverage[];
   parserVersion: string | null;
 }
 
 /** Counts and names only: no observation details. */
 export async function loadMessages(ctx: EngineContext): Promise<MessagesData> {
   const r = repos(ctx.db);
-  const [institutions, accounts, senders, counts, lastMessageAt] = await Promise.all([
-    r.institutions.list(),
-    r.accounts.listActive(),
-    r.institutions.listSenders(),
-    r.observations.countByStatus(),
-    r.observations.lastReceivedAt(),
-  ]);
+  const [institutions, accounts, senders, counts, lastMessageAt, notificationCounts, lastNotificationAt, notificationReviewCount, rawCoverage] =
+    await Promise.all([
+      r.institutions.list(),
+      r.accounts.listActive(),
+      r.institutions.listSenders(),
+      r.observations.countByStatus('sms'),
+      r.observations.lastReceivedAt('sms'),
+      r.observations.countByStatus('notification'),
+      r.observations.lastReceivedAt('notification'),
+      r.observations.openNotificationReviewCount(),
+      r.observations.coverage(),
+    ]);
   const info = getNativeParserInfo();
   const names = new Map(institutions.map((i) => [i.id, i.name]));
   const providers = SUPPORTED_SMS_PROVIDERS.map((p): SourceProvider => {
@@ -359,8 +382,27 @@ export async function loadMessages(ctx: EngineContext): Promise<MessagesData> {
     senders: senders.map((s) => ({ sender: s.sender, institutionName: names.get(s.institutionId) ?? s.institutionId })),
     counts,
     lastMessageAt,
+    notificationCounts,
+    lastNotificationAt,
+    notificationReviewCount,
+    coverage: coverageByInstitution(rawCoverage, names),
     parserVersion: info?.parserVersion ?? null,
   };
+}
+
+function coverageByInstitution(
+  rows: { sourceType: 'sms' | 'notification'; institutionId: string | null; count: number }[],
+  names: Map<string, string>,
+): SourceCoverage[] {
+  const byId = new Map<string, SourceCoverage>();
+  for (const row of rows) {
+    if (!row.institutionId) continue;
+    const c = byId.get(row.institutionId) ?? { institutionId: row.institutionId, name: names.get(row.institutionId) ?? row.institutionId, sms: 0, notifications: 0 };
+    if (row.sourceType === 'notification') c.notifications += row.count;
+    else c.sms += row.count;
+    byId.set(row.institutionId, c);
+  }
+  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // -- Money stacks ---------------------------------------------------------------------

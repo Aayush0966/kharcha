@@ -16,8 +16,11 @@ are welcome, especially support for more banks and wallets.
 
 1. **No real personal data in git.** Use synthetic examples, or fully redacted
    ones. No OTPs, account numbers, phone numbers, names or private messages.
-2. **No invented formats.** Sender IDs and message templates come only from
-   consented, redacted evidence. Without it, a provider stays provisional.
+2. **No invented formats.** Sender IDs, app package names and message or
+   notification templates come only from consented, redacted evidence or the
+   provider's official listing. Without it, a provider stays provisional.
+   Recognising an app's package never makes its notification format verified
+   (docs/ADDING_A_BANK.md, "Adding app notifications").
 3. **No network.** No analytics, crash reporting, remote config, AI APIs or
    downloaded parser rules.
 4. **Integer money.** Amounts are paisa (`Minor`). No floating point.

@@ -1,5 +1,10 @@
 import KharchaSmsParser from '../../modules/kharcha-sms-parser';
-import type { NativeImportState, NativeQueuedEvent, ParserInfo } from '../../modules/kharcha-sms-parser';
+import type {
+  NativeImportState,
+  NativeNotificationStatus,
+  NativeQueuedEvent,
+  ParserInfo,
+} from '../../modules/kharcha-sms-parser';
 import type { PermissionSnapshot } from '../permissions/smsAccess';
 
 /**
@@ -64,6 +69,33 @@ export function onNativePending(listener: () => void): () => void {
 
 export function onNativeImportProgress(listener: (s: NativeImportState) => void): () => void {
   const sub = KharchaSmsParser?.addListener?.('onImportProgress', listener);
+  if (!sub) return () => undefined;
+  return () => sub.remove();
+}
+
+// -- App notifications (Phase 3.5) -------------------------------------------
+
+/** Null without the native module or in builds older than Phase 3.5. */
+export async function getNativeNotificationStatus(): Promise<NativeNotificationStatus | null> {
+  return (await KharchaSmsParser?.getNotificationStatus?.()) ?? null;
+}
+
+export async function setNativeNotificationTracking(enabled: boolean): Promise<void> {
+  await KharchaSmsParser?.setNotificationTrackingEnabled?.(enabled);
+}
+
+/** False when the app is missing or its signer does not qualify. */
+export async function setNativeNotificationApp(packageName: string, selected: boolean): Promise<boolean> {
+  return (await KharchaSmsParser?.setNotificationAppSelected?.(packageName, selected)) ?? false;
+}
+
+export async function openNativeNotificationAccess(): Promise<boolean> {
+  return (await KharchaSmsParser?.openNotificationAccessSettings?.()) ?? false;
+}
+
+/** Listener connected/disconnected or handled a notification. Carries no data. */
+export function onNativeListenerState(listener: () => void): () => void {
+  const sub = KharchaSmsParser?.addListener?.('onNotificationListenerState', listener);
   if (!sub) return () => undefined;
   return () => sub.remove();
 }
