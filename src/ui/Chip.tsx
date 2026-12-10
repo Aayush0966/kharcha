@@ -9,8 +9,8 @@ import { Tap } from './Tap';
 import { Txt } from './Text';
 
 /**
- * Filter chip. Selected chips are inked solid; unselected are outlined. The
- * ink fills in over 220ms when selected (instant with reduced motion).
+ * Filter pill. Selected pills fill with the accent; unselected sit on the
+ * raised surface. The fill changes over 220ms (instant with reduced motion).
  */
 export function Chip({
   label,
@@ -32,8 +32,8 @@ export function Chip({
     on.set(withTiming(selected ? 1 : 0, m.state));
   }, [selected, on, m.state]);
   const fill = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(on.get(), [0, 1], [`${palette.ink}00`, palette.ink]),
-    borderColor: interpolateColor(on.get(), [0, 1], [palette.ruleStrong, palette.ink]),
+    backgroundColor: interpolateColor(on.get(), [0, 1], [palette.raised, palette.accent]),
+    borderColor: interpolateColor(on.get(), [0, 1], [palette.rule, palette.accent]),
   }));
   return (
     <Tap
@@ -47,7 +47,7 @@ export function Chip({
       style={styles.tap}
     >
       <Animated.View style={[styles.chip, fill]}>
-        <Txt variant="label" color={selected ? palette.paper : palette.inkSoft}>
+        <Txt variant="label" color={selected ? palette.onAccent : palette.inkSoft}>
           {label}
           {count !== undefined ? `  ${count}` : ''}
         </Txt>

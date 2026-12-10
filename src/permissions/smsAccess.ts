@@ -23,6 +23,7 @@ export interface PermissionSnapshot {
   receiveSmsDeclared: boolean;
   readSmsGranted: boolean;
   receiveSmsGranted: boolean;
+  restrictedSettings?: 'not_applicable' | 'allowed' | 'restricted' | 'unknown';
 }
 
 export type SmsAccessState =
@@ -47,7 +48,8 @@ export function deriveSmsAccessState(input: {
   if (input.phase === 'deferred') return { kind: 'deferred' };
   const s = input.snapshot;
   if (!s) return { kind: 'unavailable' };
-  if (!s.readSmsDeclared || !s.receiveSmsDeclared) return { kind: 'not_declared' };
+  // A runtime grant is also evidence of a declaration when package metadata is unavailable.
+  if ((!s.readSmsDeclared && !s.readSmsGranted) || (!s.receiveSmsDeclared && !s.receiveSmsGranted)) return { kind: 'not_declared' };
   if (!input.disclosureAccepted) return { kind: 'needs_disclosure' };
   if (!s.readSmsGranted && !s.receiveSmsGranted) return { kind: 'needs_permission' };
   if (!s.readSmsGranted || !s.receiveSmsGranted) {

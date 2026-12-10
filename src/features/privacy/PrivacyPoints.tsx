@@ -24,7 +24,7 @@ export const PRIVACY_POINTS: { icon: IconName; title: string; body: string }[] =
   {
     icon: 'shield',
     title: 'Notifications: only the apps you pick',
-    body: 'Android’s notification access covers every app and cannot be narrowed. Kharcha narrows it itself: it ignores, without reading, all notifications except those from the bank and wallet apps you switch on, and keeps only payment fields from those. Notification text is never stored.',
+    body: 'Android’s notification access covers every app and cannot be narrowed. Kharcha narrows it itself: it ignores, without reading, all notifications except those from the apps of banks and wallets you added as accounts, and keeps only payment fields from those. Notification text is never stored.',
   },
   {
     icon: 'trash',

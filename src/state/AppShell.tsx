@@ -32,8 +32,10 @@ function Navigator() {
         <Stack.Screen name="merchant/[id]" />
         <Stack.Screen name="phones" />
         <Stack.Screen name="privacy" />
-        <Stack.Screen name="themes" />
         <Stack.Screen name="messages" />
+        <Stack.Screen name="themes" />
+        <Stack.Screen name="analytics" />
+        <Stack.Screen name="data" />
       </Stack.Protected>
       <Stack.Protected guard={!onboarded}>
         <Stack.Screen name="onboarding" />

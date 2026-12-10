@@ -1,29 +1,34 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AccessibilityInfo, useColorScheme } from 'react-native';
 
-import { resolveMode, resolveScheme, type AppearancePreference } from './scheme';
-import { DEFAULT_FAMILY, family as familyOf, variantOf, type FamilyId, type Look, type Mode } from './themes';
+import { resolveMode, type AppearancePreference } from './scheme';
+import { DEFAULT_ACCENT, family as familyOf, variantOf, withAccent, type AccentId, type Look, type Mode } from './themes';
 import { palettes, type Palette, type SchemeName } from './tokens';
 
 export type { AppearancePreference } from './scheme';
 
+/**
+ * The app uses the Kharcha family only: a light and a dark variant, chosen by
+ * the user or following the system. The other families in themes.ts are kept,
+ * unused, so a theme picker can return.
+ */
+const FAMILY = 'kharcha';
+const LOOK: Look = familyOf(FAMILY).look;
+
 export interface Theme {
-  /** The palette in use (one of ten variants). */
   scheme: SchemeName;
-  family: FamilyId;
   mode: Mode;
   palette: Palette;
   look: Look;
   preference: AppearancePreference;
   setPreference: (p: AppearancePreference) => void;
-  setFamily: (f: FamilyId) => void;
+  accent: AccentId;
+  setAccent: (a: AccentId) => void;
   /** True when the system asks for reduced motion. Animations must honour it. */
   reducedMotion: boolean;
 }
 
 const ThemeContext = createContext<Theme | null>(null);
-
-export { resolveScheme };
 
 /** Tracks the system "Remove animations" / reduce-motion setting, live. */
 export function useSystemReducedMotion(): boolean {
@@ -45,48 +50,26 @@ export function useSystemReducedMotion(): boolean {
 export function ThemeProvider({
   children,
   initialPreference = 'system',
-  initialFamily = DEFAULT_FAMILY,
+  initialAccent = DEFAULT_ACCENT,
   forceReducedMotion,
 }: {
   children: ReactNode;
   initialPreference?: AppearancePreference;
-  initialFamily?: FamilyId;
+  initialAccent?: AccentId;
   /** Tests only. */
   forceReducedMotion?: boolean;
 }) {
   const system = useColorScheme();
   const [preference, setPreference] = useState<AppearancePreference>(initialPreference);
-  const [familyId, setFamily] = useState<FamilyId>(initialFamily);
+  const [accent, setAccent] = useState<AccentId>(initialAccent);
   const systemReduced = useSystemReducedMotion();
   const reducedMotion = forceReducedMotion ?? systemReduced;
   const value = useMemo<Theme>(() => {
     const mode = resolveMode(preference, system);
-    const scheme = variantOf(familyId, mode);
-    return {
-      scheme,
-      family: familyId,
-      mode,
-      palette: palettes[scheme],
-      look: familyOf(familyId).look,
-      preference,
-      setPreference,
-      setFamily,
-      reducedMotion,
-    };
-  }, [preference, system, familyId, reducedMotion]);
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
-}
-
-/**
- * Renders its children in another family and mode without changing the app's
- * theme. Used by the Themes page so previews are drawn by the real components.
- */
-export function ThemeScope({ family: familyId, mode, children }: { family: FamilyId; mode: Mode; children: ReactNode }) {
-  const parent = useTheme();
-  const value = useMemo<Theme>(() => {
-    const scheme = variantOf(familyId, mode);
-    return { ...parent, scheme, family: familyId, mode, palette: palettes[scheme], look: familyOf(familyId).look };
-  }, [parent, familyId, mode]);
+    const scheme = variantOf(FAMILY, mode);
+    const palette = withAccent(palettes[scheme], accent, mode);
+    return { scheme, mode, palette, look: LOOK, preference, setPreference, accent, setAccent, reducedMotion };
+  }, [preference, system, accent, reducedMotion]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

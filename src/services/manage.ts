@@ -227,24 +227,51 @@ export async function removeManualTwin(ctx: EngineContext, reviewId: Id): Promis
 
 /**
  * Forgets a confirmed sender. Messages already recorded stay as they are;
- * new ones from this sender wait in Review until the user confirms again.
+ * new ones from it are ignored unless it is a sender alias of one of the
+ * user's banks.
  */
 export async function forgetSender(ctx: EngineContext, sender: string): Promise<void> {
   await inTx(ctx, (r) => r.institutions.forgetSender(sender));
 }
 
+/**
+ * What automatic intake may read: the institutions of the user's active
+ * accounts (their SMS sender aliases and notification apps, resolved natively
+ * from the provider registry) and the SMS senders the user explicitly mapped
+ * to one of those institutions. Wallets report by app notification only, so
+ * no sender is ever allowed for one. Nothing is learned automatically.
+ */
+export async function loadIntakeSources(ctx: EngineContext): Promise<{ providerIds: string[]; smsSenders: string[] }> {
+  const r = repos(ctx.db);
+  const [accounts, institutions, senders] = await Promise.all([
+    r.accounts.listActive(),
+    r.institutions.list(),
+    r.institutions.listSenders(),
+  ]);
+  const ids = new Set(accounts.map((a) => a.institutionId).filter((id): id is Id => id !== null));
+  const wallets = new Set(institutions.filter((i) => i.kind === 'wallet').map((i) => i.id));
+  return {
+    providerIds: [...ids].sort(),
+    smsSenders: senders
+      .filter((x) => ids.has(x.institutionId) && !wallets.has(x.institutionId))
+      .map((x) => x.sender)
+      .sort(),
+  };
+}
+
 // -- Settings ----------------------------------------------------------------
 
-export type Appearance = 'system' | 'light' | 'dark';
 /** 'later' is kept for installs onboarded before Phase 3. */
 export type SmsChoice = 'undecided' | 'automatic' | 'later' | 'without_sms';
+export type Appearance = 'system' | 'light' | 'dark';
 
 export const SETTING = {
-  appearance: 'appearance',
-  /** Theme family id (see src/theme/themes.ts); light/dark is `appearance`. */
-  themeFamily: 'theme_family',
   onboardedAt: 'onboarded_at',
   smsChoice: 'sms_choice',
+  /** 'system' | 'light' | 'dark'. */
+  appearance: 'appearance',
+  /** Accent colour theme id (src/theme/themes.ts ACCENTS). */
+  themeAccent: 'theme_accent',
   /** When the user accepted Kharcha's own SMS disclosure (before Android's prompt). */
   smsDisclosureAt: 'sms_disclosure_at',
   /** When the user turned on app-notification tracking after reading how it works. */

@@ -30,7 +30,7 @@ const KINDS: { kind: AccountKind; label: string; inst: Institution['kind'] | nul
 export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
   const { palette, look } = useTheme();
   const act = useLedgerAction();
-  const q = useLedgerQuery(loadLookups, []);
+  const q = useLedgerQuery(loadLookups, [], 'lookups');
   const [kind, setKind] = useState<AccountKind>('bank_account');
   const [institutionId, setInstitutionId] = useState<Id | null>(null);
   const [filter, setFilter] = useState('');

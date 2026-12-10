@@ -15,7 +15,7 @@ test('roles map to the three families', () => {
   expect(fontFor('display', 'semibold')).toBe('Fraunces-SemiBold');
   expect(fontFor('ui', 'regular')).toBe('Jakarta-Regular');
   expect(fontFor('mono', 'medium')).toBe('PlexMono-Medium');
-  expect(type.amount.role).toBe('mono');
+  expect(type.amount.role).toBe('ui');
   expect(type.display.role).toBe('display');
   expect(type.body.role).toBe('ui');
 });
@@ -29,8 +29,8 @@ test('Devanagari text always uses Noto Sans Devanagari', () => {
 });
 
 describe.each([
-  ['light', 'ivory'],
-  ['dark', 'graphite'],
+  ['light', 'day'],
+  ['dark', 'night'],
 ] as const)('Txt in %s appearance', (pref, scheme) => {
   test('renders Latin and Nepali text with the right family and theme ink', async () => {
     await render(
@@ -49,9 +49,10 @@ describe.each([
     const latin = StyleSheet.flatten(screen.getByTestId('latin').props.style);
     const nepali = StyleSheet.flatten(screen.getByTestId('nepali').props.style);
     const amount = StyleSheet.flatten(screen.getByTestId('amount').props.style);
-    expect(latin.fontFamily).toBe('Fraunces-SemiBold');
+    // The Kharcha family sets display roles in the sans, one weight heavier.
+    expect(latin.fontFamily).toBe('Jakarta-Bold');
     expect(nepali.fontFamily).toBe('NotoDeva-SemiBold');
-    expect(amount.fontFamily).toBe('PlexMono-Medium');
+    expect(amount.fontFamily).toBe('Jakarta-SemiBold');
     expect(amount.fontVariant).toContain('tabular-nums');
     expect(latin.color).toBe(palettes[scheme].ink);
     expect(amount.color).toBe(palettes[scheme].income);

@@ -50,9 +50,9 @@ export function useLedgerQuery<T>(load: (ctx: EngineContext) => Promise<T>, deps
       : { key: cacheKey, data: null, error: null, loaded: false };
   });
   if (state.key !== cacheKey) {
-    // The key changed (another month, say): show its cached result at once, else keep the old one while loading.
+    // The key changed (another month, say): show its cached result at once, otherwise wait for the requested data.
     const hit = cacheKey ? cache.get(cacheKey) : undefined;
-    setState(hit ? { key: cacheKey, data: hit.data as T, error: null, loaded: true } : { ...state, key: cacheKey });
+    setState(hit ? { key: cacheKey, data: hit.data as T, error: null, loaded: true } : { key: cacheKey, data: null, error: null, loaded: false });
   }
   const [nonce, setNonce] = useState(0);
   const loadedNonce = useRef(0);
@@ -88,8 +88,8 @@ export function useLedgerQuery<T>(load: (ctx: EngineContext) => Promise<T>, deps
 
   const reload = useCallback(() => setNonce((n) => n + 1), []);
   if (state.error !== null) return { status: 'error', data: state.data, error: state.error, reload };
-  if (!state.loaded || state.data === null) return { status: 'loading', data: null, error: null, reload };
-  return { status: 'ready', data: state.data, error: null, reload };
+  if (!state.loaded) return { status: 'loading', data: null, error: null, reload };
+  return { status: 'ready', data: state.data as T, error: null, reload };
 }
 
 /** Runs a ledger write, then tells every screen to reload. Returns the error message, if any. */

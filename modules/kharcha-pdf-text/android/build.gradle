@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'np.kharcha.pdftext'
+version = '0.1.0'
+
+android {
+  namespace "np.kharcha.pdftext"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  lintOptions {
+    abortOnError false
+  }
+}
+
+dependencies {
+  // Apache PDFBox ported to Android (Apache-2.0): reads statement text offline.
+  implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+}

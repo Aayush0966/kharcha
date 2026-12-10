@@ -344,6 +344,7 @@ export interface TransactionQuery {
   search?: string;
   confidences?: readonly Transaction['confidence'][];
   limit?: number;
+  offset?: number;
 }
 
 export function transactionsRepo(x: SqlExecutor) {
@@ -468,8 +469,9 @@ export function transactionsRepo(x: SqlExecutor) {
         p.push(...q.excludeIds);
       }
       const limit = q.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(q.limit))}` : '';
+      const offset = limit && q.offset ? ` OFFSET ${Math.max(0, Math.floor(q.offset))}` : '';
       const rows = await x.all<Row>(
-        `SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC, created_at DESC${limit}`,
+        `SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC, created_at DESC, id DESC${limit}${offset}`,
         p,
       );
       return rows.map(toTransaction);
@@ -730,6 +732,9 @@ export function observationsRepo(x: SqlExecutor) {
       const r = await x.first<Row>('SELECT MAX(received_at) AS t FROM sms_observations WHERE source_type = ?', [sourceType]);
       return r && r.t !== null && r.t !== undefined ? n(r.t) : null;
     },
+    async setInstitution(id: Id, institutionId: Id | null): Promise<void> {
+      await x.run('UPDATE sms_observations SET institution_id = ? WHERE id = ?', [institutionId, id]);
+    },
     async listUnresolved(): Promise<SmsObservation[]> {
       return (
         await x.all<Row>("SELECT * FROM sms_observations WHERE status = 'unresolved_account' ORDER BY received_at")
@@ -849,6 +854,24 @@ export function reviewRepo(x: SqlExecutor) {
            WHERE status = 'open' AND kind = 'unknown_account' AND observation_id IS NOT NULL
          )`,
       )).map(toObservation);
+    },
+    async waitingAccountIds(): Promise<Id[]> {
+      return (await x.all<{ id: Id }>(
+        `SELECT DISTINCT o.id FROM review_items r JOIN sms_observations o ON o.id = r.observation_id
+         WHERE r.status = 'open' AND r.kind = 'unknown_account' AND o.status = 'unresolved_account'
+         ORDER BY o.received_at, o.id`,
+      )).map((row) => row.id);
+    },
+    async waitingAccountAlerts(ids?: readonly Id[]): Promise<{ reviewId: Id; observation: SmsObservation }[]> {
+      if (ids?.length === 0) return [];
+      const scope = ids ? `AND o.id IN (${ids.map(() => '?').join(',')})` : '';
+      return (await x.all<Row>(
+        `SELECT o.*, r.id AS review_id
+         FROM review_items r JOIN sms_observations o ON o.id = r.observation_id
+         WHERE r.status = 'open' AND r.kind = 'unknown_account' AND o.status = 'unresolved_account' ${scope}
+         ORDER BY o.received_at, o.id`,
+        ids,
+      )).map((row) => ({ reviewId: s(row.review_id), observation: toObservation(row) }));
     },
     async uncategorized(): Promise<Transaction[]> {
       return (await x.all<Row>(

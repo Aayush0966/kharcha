@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import ReviewScreen from '../../app/(tabs)/review';
@@ -6,7 +7,7 @@ import { CATEGORY } from '../../domain/categories';
 import { monthPeriodNpt } from '../../domain/time';
 import { minor } from '../../domain/money';
 import type { EngineContext } from '../../engine/context';
-import { addTransfer, createAccount } from '../../services/ledger';
+import { addTransfer, createAccount, resolveWaitingMessages } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import type { SqlExecutor } from '../../storage/driver';
 import { migrate } from '../../storage/migrations';
@@ -161,4 +162,78 @@ test('a filter resets when its last item is resolved', async () => {
   await fireEvent.press(await screen.findByRole('button', { name: 'Worth a check, 1' }));
   await fireEvent.press(screen.getByRole('button', { name: 'It’s right' }));
   expect(await screen.findByTestId('uncat-payment-0')).toBeTruthy();
+});
+
+
+test('the app opens while startup message recovery is waiting for SQLite', async () => {
+  let release = () => {};
+  const gate = new Promise<void>((done) => { release = done; });
+  const transaction = ctx.db.transaction.bind(ctx.db);
+  const db = jest.spyOn(ctx.db, 'transaction').mockImplementation(async (fn) => {
+    await gate;
+    return transaction(fn);
+  });
+
+  try {
+    await render(
+      <ThemeProvider forceReducedMotion>
+        <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
+          <Text>Home is open</Text>
+        </LedgerProvider>
+      </ThemeProvider>,
+    );
+    expect(await screen.findByText('Home is open')).toBeTruthy();
+  } finally {
+    db.mockRestore();
+    release();
+  }
+});
+
+async function seedWaitingAlerts(count: number) {
+  await ingest(ctx, {
+    sender: 'SAMPLEBANK', receivedAt: date, kind: 'debit', direction: 'debit', amountMinor: minor(2000), counterparty: null,
+  });
+  const waiting = (await repos(ctx.db).reviews.listOpen())[0]!;
+  const sample = (await repos(ctx.db).observations.get(waiting.observationId!))!;
+  await ctx.db.transaction(async (sql) => {
+    const r = repos(sql);
+    for (let i = 1; i < count; i++) {
+      const id = `observation-${i}`;
+      await r.observations.insert({ ...sample, id, contentFingerprint: (i + 1000).toString(16).padStart(64, '0'), receivedAt: date + i });
+      await r.reviews.open({ ...waiting, id: `unmatched-${i}`, observationId: id, createdAt: date + i });
+    }
+  });
+}
+
+test('rechecking 300 alerts from the same unmatched sender keeps the reads bounded', async () => {
+  await seedWaitingAlerts(300);
+  const counted = countDatabaseReads();
+  expect(await resolveWaitingMessages(counted.ctx, new AbortController().signal)).toBe(0);
+  expect(counted.reads).toBe(25);
+  expect(await repos(ctx.db).reviews.countPending()).toBe(300);
+});
+
+test('startup recovery can stop between batches and resume without duplicating payments', async () => {
+  const account = await createAccount(ctx, { name: 'Global IME', kind: 'bank_account', institutionId: 'gibl' });
+  await seedWaitingAlerts(26);
+  await repos(ctx.db).institutions.confirmSender('SAMPLEBANK', 'gibl', date);
+
+  const stop = new AbortController();
+  const transaction = ctx.db.transaction.bind(ctx.db);
+  const spy = jest.spyOn(ctx.db, 'transaction').mockImplementation(async (fn) => {
+    const result = await transaction(fn);
+    stop.abort();
+    return result;
+  });
+  try {
+    expect(await resolveWaitingMessages(ctx, stop.signal)).toBe(25);
+  } finally {
+    spy.mockRestore();
+  }
+
+  expect(await repos(ctx.db).reviews.waitingAccountIds()).toHaveLength(1);
+  const next = new AbortController();
+  expect(await resolveWaitingMessages(ctx, next.signal)).toBe(1);
+  expect(await resolveWaitingMessages(ctx, next.signal)).toBe(0);
+  expect(await repos(ctx.db).transactions.find({ accountId: account.id })).toHaveLength(26);
 });

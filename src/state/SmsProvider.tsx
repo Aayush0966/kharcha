@@ -29,6 +29,7 @@ export const DAY_MS = 86_400_000;
 
 interface SmsValue {
   available: boolean;
+  refresh: () => Promise<void>;
   access: SmsAccessState;
   tracking: boolean;
   /** Tracking was switched off because Android permission was removed. */
@@ -200,7 +201,8 @@ export function SmsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SmsValue>(
     () => ({
-      available: nativeSmsAvailable,
+      available: nativeSmsAvailable && snapshot !== null,
+      refresh,
       access,
       tracking,
       pausedByRevocation,
@@ -213,7 +215,7 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       resumeImport,
       cancelImport,
     }),
-    [access, tracking, pausedByRevocation, importState, syncing, acceptDisclosure, requestPermission, setTracking, startImport, resumeImport, cancelImport],
+    [access, snapshot, refresh, tracking, pausedByRevocation, importState, syncing, acceptDisclosure, requestPermission, setTracking, startImport, resumeImport, cancelImport],
   );
 
   return <SmsContext.Provider value={value}>{children}</SmsContext.Provider>;

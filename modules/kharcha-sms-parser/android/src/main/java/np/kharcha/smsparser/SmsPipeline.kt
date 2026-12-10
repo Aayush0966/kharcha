@@ -7,13 +7,14 @@ import android.util.Log
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.SmsIntake
 import np.kharcha.smsparser.core.SmsParser
+import np.kharcha.smsparser.core.TextNormalizer
 import np.kharcha.smsparser.providers.Providers
 import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * The one native path from a raw message to the ledger queue:
- * raw message -> SmsIntake (privacy gates + parser) -> sanitized map ->
+ * raw message -> sender allowlist (the user's accounts) -> SmsIntake (privacy gates + parser) -> sanitized map ->
  * encrypted queue -> JavaScript. Used by the live receiver and the inbox
  * importer alike. The raw text exists only inside [process].
  */
@@ -80,6 +81,10 @@ internal object SmsPipeline {
     if (source == "import" &&
       context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
     ) throw SecurityException("READ_SMS is not granted")
+    // Only senders of the user's own accounts: anything else is dropped unparsed and leaves no trace.
+    if (TextNormalizer.normalizeSender(sender) !in SmsSettingsStore(context).allowedSenders) {
+      return@synchronized IgnoreReason.SOURCE_NOT_APPROVED
+    }
     var queued: Map<String, Any?>? = null
     val reason = SmsIntake(parser) { queued = it }.onMessage(sender, body, sentAt)
     val event = queued ?: return@synchronized reason

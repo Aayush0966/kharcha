@@ -29,6 +29,18 @@ internal class SmsSettingsStore(context: Context) {
     )
   }
 
+  /**
+   * Normalized SMS sender IDs that belong to the user's own accounts (see
+   * ProviderRegistry.allowedSmsSenders). A message from any other sender is
+   * dropped before parsing. Empty until the app has synced its accounts.
+   */
+  val allowedSenders: Set<String>
+    get() = prefs.getStringSet(KEY_ALLOWED_SENDERS, emptySet())?.toSet() ?: emptySet()
+
+  fun setAllowedSenders(senders: Set<String>) {
+    check(prefs.edit().putStringSet(KEY_ALLOWED_SENDERS, senders).commit()) { "Could not save allowed senders" }
+  }
+
   fun readJob(): ImportJob? {
     if (!prefs.contains(JOB_STATE)) return null
     return ImportJob(
@@ -74,6 +86,7 @@ internal class SmsSettingsStore(context: Context) {
   private companion object {
     const val PREFS = "kharcha.sms.v1"
     const val KEY_TRACKING = "tracking_enabled"
+    const val KEY_ALLOWED_SENDERS = "allowed_senders"
     const val JOB_FROM = "job_from"
     const val JOB_TO = "job_to"
     const val JOB_CURSOR_DATE = "job_cursor_date"

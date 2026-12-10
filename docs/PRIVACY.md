@@ -9,6 +9,12 @@ is never kept anywhere.
   redacted so it cannot leak into logs.
 - The bridge has **no function that accepts or returns message text**. The
   only native → JS path is `SmsIntake`, which emits the `BridgeMapper` map.
+- Only senders of the user's own accounts are read: a sender is allowed only
+  if it is a sender ID of a bank the user added as an account (for example
+  GBIME_ALERT for Global IME Bank, LAXMI for Laxmi Sunrise Bank) or one the
+  user explicitly mapped to one of their banks. Wallets (eSewa, Khalti) have
+  no SMS senders. A message from any other sender is dropped before parsing
+  and leaves no event, review item or record.
 - Ignored messages (OTP, promotions, failed or pending transactions, personal
   senders) produce a reason code and nothing else.
 - TypeScript's `parseSanitizedEvent` rejects unknown keys, so if native code
@@ -86,12 +92,14 @@ approved. The original checklist:
 
 ## 7. App notifications (Phase 3.5)
 
-- Notification tracking is off by default and every supported app is off
-  until the user switches it on. The user then grants Android's
-  "Notification access" in system settings.
+- Notification tracking is off by default. The user then grants Android's
+  "Notification access" in system settings. A supported app is read only
+  while the user has an account with its bank or wallet; removing (archiving)
+  the account stops it.
 - Android's access covers all apps' notifications. Kharcha's listener ignores,
   without reading any field, every notification that is not from an
-  allowlisted, user-selected, signer-pinned bank or wallet app.
+  allowlisted, signer-pinned app of a bank or wallet the user added as an
+  account.
 - From approved notifications only title, text, expanded text, inbox lines
   and sub text are read, in memory, and reduced to the same sanitized fields
   as an SMS. Notification text is never stored, logged, sent to JavaScript or
@@ -99,3 +107,19 @@ approved. The original checklist:
 - No new runtime permission, accessibility service, VPN, screen capture or
   network access is involved. Rules: [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md) §10.
 
+
+## 8. Import and export
+
+- **Import** reads only a file the user picks (PDF or CSV statement). The
+  picked copy in the app cache is deleted as soon as it is read. PDF text is
+  extracted on the phone by the `kharcha-pdf-text` module (PdfBox-Android,
+  offline) and handed to JavaScript only to build the preview; it is never
+  stored. A PDF password is used once and not saved. Only the rows the user
+  ticks are saved, as manual transactions noted "Imported from <file>".
+- **Export** writes every transaction to a CSV file and opens the Android
+  share sheet. That file is **not encrypted**; the screen says so before
+  exporting. The cache copy is deleted after sharing. Cells that start with
+  `=`, `+`, `-` or `@` are prefixed with `'` so spreadsheets do not run them
+  as formulas.
+- Neither needs a permission: the system file picker and share sheet grant
+  access to the one file involved.

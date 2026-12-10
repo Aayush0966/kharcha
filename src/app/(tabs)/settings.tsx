@@ -2,16 +2,16 @@ import { router } from 'expo-router';
 import { Alert, StyleSheet, View } from 'react-native';
 
 import { loadSettings } from '../../features/loaders';
-import type { Appearance } from '../../services/manage';
 import { NOTIFICATION_STATE_LABEL } from '../../permissions/notificationAccess';
 import type { SmsAccessState } from '../../permissions/smsAccess';
+import type { Appearance } from '../../services/manage';
 import { useLedger } from '../../state/LedgerProvider';
 import { useNotificationTracking } from '../../state/NotificationProvider';
 import { useSms } from '../../state/SmsProvider';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
+import { ACCENTS } from '../../theme/themes';
 import { useTheme } from '../../theme/ThemeProvider';
-import { FAMILIES, VARIANT_NAME } from '../../theme/themes';
-import { palettes, space, type Palette } from '../../theme/tokens';
+import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Facts';
 import { Icon } from '../../ui/Icon';
@@ -21,32 +21,43 @@ import { LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 
-const MODE_LABEL: Record<Appearance, string> = { system: 'Follows the system', light: 'Always light', dark: 'Always dark' };
-
-/** Paper, ink and accent of the light and dark variants, side by side. */
-function Swatch({ light, dark }: { light: Palette; dark: Palette }) {
-  const { palette, look } = useTheme();
-  return (
-    <View style={[styles.swatch, { borderColor: palette.ruleStrong, borderRadius: look.radius.control }]}>
-      {[light, dark].map((p, i) => (
-        <View key={i} style={[styles.half, { backgroundColor: p.paper }]}>
-          <View style={[styles.ink, { backgroundColor: p.ink }]} />
-          <View style={[styles.ink, { backgroundColor: p.accent }]} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
 const SMS_STATUS: Record<SmsAccessState['kind'], string> = {
   deferred: 'Not in this version',
-  unavailable: 'Not available in this build',
-  not_declared: 'Not enabled in this build',
+  unavailable: 'Not in the installed build',
+  not_declared: 'Installed build lacks SMS permissions',
   needs_disclosure: 'Not set up',
   needs_permission: 'Permission not granted',
   partial: 'Partly allowed',
   granted: 'Allowed',
 };
+
+const MODE_LABEL: Record<Appearance, string> = { system: 'Follows system', light: 'Light', dark: 'Dark' };
+
+/** Its own component so a theme change re-renders this row only. */
+function ThemeRow() {
+  const { palette, preference, accent } = useTheme();
+  const name = ACCENTS.find((a) => a.id === accent)?.name ?? 'Ocean';
+  return (
+    <Tap
+      accessibilityRole="button"
+      accessibilityLabel={`Theme. ${name}, ${MODE_LABEL[preference]}`}
+      onPress={() => router.push('/themes')}
+      pressTint
+      pressScale={1}
+      style={styles.option}
+      testID="open-themes"
+    >
+      <View style={[styles.swatch, { backgroundColor: palette.accent }]} />
+      <View style={styles.flex}>
+        <Txt variant="body">Theme</Txt>
+        <Txt variant="caption" tone="inkMuted">
+          {`${name} · ${MODE_LABEL[preference]}`}
+        </Txt>
+      </View>
+      <Icon name="chevron" size={20} color={palette.inkMuted} />
+    </Tap>
+  );
+}
 
 /** Its own component so import progress and listener changes re-render this row only. */
 function MessagesRow() {
@@ -89,10 +100,9 @@ function MessagesRow() {
 }
 
 export default function SettingsScreen() {
-  const { palette, preference, family: familyId, scheme } = useTheme();
-  const current = FAMILIES.find((f) => f.id === familyId)!;
+  const { palette } = useTheme();
   const { eraseAll } = useLedger();
-  const q = useLedgerQuery(loadSettings, []);
+  const q = useLedgerQuery(loadSettings, [], 'settings');
 
   const erase = () =>
     Alert.alert(
@@ -114,32 +124,13 @@ export default function SettingsScreen() {
 
   return (
     <Screen header={<View style={styles.pad}><PageTitle title="Settings" /></View>} testID="settings-screen">
-      <SectionHead title="Appearance" />
-      <Tap
-        accessibilityRole="button"
-        accessibilityLabel={`Themes. ${current.name}, ${MODE_LABEL[preference]}`}
-        accessibilityHint="Opens theme families and light or dark"
-        onPress={() => router.push('/themes')}
-        pressTint
-        pressScale={1}
-        style={styles.option}
-        testID="open-themes"
-      >
-        <Swatch light={palettes[current.light]} dark={palettes[current.dark]} />
-        <View style={styles.flex}>
-          <Txt variant="body">Themes</Txt>
-          <Txt variant="caption" tone="inkMuted">
-            {`${current.name} · ${VARIANT_NAME[scheme]} · ${MODE_LABEL[preference]}`}
-          </Txt>
-        </View>
-        <Icon name="chevron" size={20} color={palette.inkMuted} />
-      </Tap>
-      <Rule />
-
       {q.status !== 'ready' ? (
         <LoadingRows rows={3} />
       ) : (
         <>
+          <SectionHead title="Appearance" />
+          <ThemeRow />
+
           <SectionHead title="Automatic tracking" />
           <MessagesRow />
           <Rule />
@@ -175,6 +166,16 @@ export default function SettingsScreen() {
           <Rule />
 
           <SectionHead title="Your data" />
+          <Tap accessibilityRole="button" onPress={() => router.push('/data')} pressTint pressScale={1} style={styles.option} testID="open-data">
+            <View style={styles.flex}>
+              <Txt variant="body">Import and export</Txt>
+              <Txt variant="caption" tone="inkMuted">
+                Bring in PDF or CSV statements, or save a CSV copy
+              </Txt>
+            </View>
+            <Icon name="chevron" size={20} color={palette.inkMuted} />
+          </Tap>
+          <Rule />
           <Fact term="Transactions" value={String(q.data.counts.transactions)} mono />
           <Fact term="Stored in" value="Encrypted, on this phone only" />
           <View style={styles.erase}>
@@ -194,9 +195,7 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: space.xl },
   flex: { flex: 1 },
   option: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  swatch: { flexDirection: 'row', width: 48, height: 36, borderWidth: 1, overflow: 'hidden' },
-  half: { flex: 1, justifyContent: 'flex-end', padding: 4, gap: 3 },
-  ink: { height: 3, width: '70%' },
   note: { marginTop: space.sm },
+  swatch: { width: 22, height: 22, borderRadius: 11 },
   erase: { marginTop: space.lg },
 });

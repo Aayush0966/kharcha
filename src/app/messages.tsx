@@ -7,6 +7,7 @@ import { loadMessages, type SourceProvider } from '../features/loaders';
 import { NotificationPanel } from '../features/notifications/NotificationPanel';
 import { SmsDisclosure } from '../features/sms/SmsDisclosure';
 import { forgetSender } from '../services/manage';
+import { useNotificationTracking } from '../state/NotificationProvider';
 import { useSms } from '../state/SmsProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
@@ -19,6 +20,8 @@ import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
 import { Txt } from '../ui/Text';
+import { getNativePermissionSnapshot, nativeSmsAvailable } from '../parser/native';
+import { BUILD_PROBLEM_TEXT, isRestricted, RESTRICTED_TEXT } from '../permissions/diagnostics';
 
 const RANGES = [
   { days: 30, label: '30 days' },
@@ -109,7 +112,8 @@ export default function MessagesScreen() {
   const snack = useSnack();
   const act = useLedgerAction();
   const sms = useSms();
-  const q = useLedgerQuery(loadMessages, []);
+  const { sourceError, retrySources } = useNotificationTracking();
+  const q = useLedgerQuery(loadMessages, [], 'messages');
   const [dateReference] = useState(Date.now);
   const { access } = sms;
 
@@ -143,9 +147,9 @@ export default function MessagesScreen() {
 
   const statusText =
     access.kind === 'unavailable'
-      ? 'This build cannot read messages (it needs the Kharcha development or release build, not Expo Go).'
+      ? nativeSmsAvailable ? 'This build could not report SMS access. Check again or update the installed app.' : BUILD_PROBLEM_TEXT.module_missing
       : access.kind === 'not_declared'
-        ? 'This build does not declare SMS permissions.'
+        ? BUILD_PROBLEM_TEXT.sms_not_declared
         : access.kind === 'deferred'
           ? 'Not part of this release.'
           : access.kind === 'needs_disclosure'
@@ -163,10 +167,24 @@ export default function MessagesScreen() {
       <Txt variant="body" tone="inkSoft">
         SMS alerts and bank or wallet app notifications are separate sources. Use either, both, or neither: manual entry always works. When both report one payment, it is counted once.
       </Txt>
+      {sourceError ? (
+        <>
+          <Txt variant="caption" tone="review" style={styles.note}>{sourceError}</Txt>
+          <Button kind="secondary" label="Sync accounts again" onPress={retrySources} />
+        </>
+      ) : null}
       <SectionHead title="SMS tracking" />
       <Txt variant="body" tone="inkSoft">
         {statusText}
       </Txt>
+      {(access.kind === 'needs_permission' || access.kind === 'partial') && isRestricted(getNativePermissionSnapshot()?.restrictedSettings) ? (
+        <Txt variant="caption" tone="review" style={styles.note} testID="sms-restricted">
+          {RESTRICTED_TEXT}
+        </Txt>
+      ) : null}
+      {access.kind === 'not_declared' || access.kind === 'unavailable' ? (
+        <Button label="Check SMS access again" kind="secondary" onPress={() => void sms.refresh().catch(() => snack('Could not check SMS access.'))} />
+      ) : null}
       {sms.pausedByRevocation ? (
         <Txt variant="caption" tone="review" style={styles.note}>
           Tracking was paused because SMS permission was removed. Nothing already recorded was changed.
@@ -260,7 +278,7 @@ export default function MessagesScreen() {
 
           <SectionHead title="Financial sources" />
           <Txt variant="caption" tone="inkMuted">
-            Kharcha recognises these first. Other banks still work: confirm their sender once in Review.
+            Kharcha reads only the sources of accounts you added: SMS from your banks’ sender IDs, and your banks’ and wallets’ app notifications. Everything else is ignored.
           </Txt>
           {q.data.providers.map((p) => (
             <View key={p.id} style={styles.provider} accessible accessibilityLabel={`${p.name}, ${p.type}. ${VERIFICATION_LABEL[p.verification]}. ${p.note}`}>
@@ -301,7 +319,7 @@ export default function MessagesScreen() {
                   label="Forget"
                   onPress={async () => {
                     const r = await act((ctx) => forgetSender(ctx, s.sender));
-                    snack(r.ok ? `${s.sender} forgotten. New messages from it will ask again.` : r.error);
+                    snack(r.ok ? `${s.sender} forgotten. New messages from it are ignored unless it is your bank’s sender ID.` : r.error);
                   }}
                 />
               </View>

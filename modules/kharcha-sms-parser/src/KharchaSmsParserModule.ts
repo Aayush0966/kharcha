@@ -25,7 +25,8 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
   /** Absent in builds older than Phase 3.5. */
   getNotificationStatus?(): Promise<NativeNotificationStatus>;
   setNotificationTrackingEnabled?(enabled: boolean): Promise<boolean>;
-  setNotificationAppSelected?(packageName: string, selected: boolean): Promise<boolean>;
+  /** Provider ids of the user's active accounts, and SMS senders the user mapped to one of their banks. */
+  setIntakeSources?(providerIds: string[], smsSenders: string[]): Promise<boolean>;
   openNotificationAccessSettings?(): Promise<boolean>;
 }
 

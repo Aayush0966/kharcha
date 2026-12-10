@@ -60,7 +60,7 @@ JS: src/sms/drain.ts → parseQueuedEnvelope (strict) → engine/ingest.ts
 | `type` | `BANK` or `WALLET`. |
 | `parserVersion` | Integer ≥ 1. Bump it when this provider's templates change. |
 | `verification` | `VERIFIED`, `PROVISIONAL` or `UNSUPPORTED`. |
-| `senderAliases` | Sender IDs, **only** from verified evidence. Empty unless `VERIFIED`. |
+| `senderAliases` | SMS sender IDs the provider is known to use, from real messages only. Required when `VERIFIED`; a `PROVISIONAL` bank may list them too. Always empty for a `WALLET`. Read only while the user has an account with this provider. |
 | `templates` | `ProviderTemplate(template, evidence)`. Empty unless `VERIFIED`. |
 | `accountIdentifier` | `ACCOUNT_NUMBER`, `WALLET_ID` or `CARD_NUMBER`: what the account hint means. |
 | `rails` | Payment rails this provider uses: `FONEPAY`, `CONNECT_IPS`, `NCHL_IPS`, `WALLET`. |
@@ -74,7 +74,9 @@ amount, reference, account-hint and counterparty patterns, the channel, and
 start on any violation:
 
 - ids unique and well-formed; `parserVersion ≥ 1`;
-- a non-`VERIFIED` provider lists no senders and no templates;
+- a non-`VERIFIED` provider lists no templates (a `PROVISIONAL` bank may list
+  sender aliases; they are read by the generic templates only);
+- a `WALLET` lists no sender aliases (wallets are notification-only);
 - a `VERIFIED` provider lists at least one sender and one template;
 - a sender belongs to one provider only;
 - every template has `institutionId == id`, `verified = true`, senders that
@@ -90,7 +92,7 @@ the device. There is no second parser implementation.
 | Status | Sender matching | Templates | What the user sees |
 | --- | --- | --- | --- |
 | `VERIFIED` | Automatic, by verified alias. | Provider-specific, from consented, sanitized examples. | Messages land on the account directly, when it is unambiguous. |
-| `PROVISIONAL` | None. The user confirms the sender once in Review. | Generic only. | "Provisional" on the Sources screen; first messages wait in Review. |
+| `PROVISIONAL` | By listed alias, if any, or a sender the user mapped. | Generic only. | "Provisional" on the Sources screen. |
 | `UNSUPPORTED` | None. | Generic only. | Same as provisional, but not listed as supported. |
 
 A provider moves to `VERIFIED` only through the process in
@@ -181,7 +183,7 @@ or executes parser rules, patterns or code at run time.
 | `src/engine/ingest.ts`, `links.ts` | Engine integration. |
 | `android/.../KharchaNotificationListener.kt` | `NotificationListenerService`; package check before any field is read. |
 | `android/.../NotificationPipeline.kt` | Copies supported text fields, parses off the main thread, queues. |
-| `android/.../NotificationSettingsStore.kt`, `ProviderApps.kt` | Switch, selected apps, signer pins, repeat set, counters; package identity. |
+| `android/.../NotificationSettingsStore.kt`, `ProviderApps.kt` | Switch, apps derived from the user's accounts, signer pins, repeat set, counters; package identity. |
 | `parser-core/.../core/NotificationIntake.kt` | Platform-free notification intake (JVM-testable). |
 | `src/state/NotificationProvider.tsx`, `src/features/notifications/` | Status, switches and the Notification tracking panel. |
 
@@ -216,10 +218,11 @@ NotificationListenerService.onNotificationPosted (main thread)
 
 | | SMS | App notification |
 | --- | --- | --- |
-| Identity of the source | Sender ID, user-confirmed or VERIFIED alias | Android package + signing certificate |
+| Identity of the source | Sender ID: a provider alias or a user-confirmed mapping | Android package + signing certificate |
 | Provider field | `senderAliases` | `notificationApps` |
 | Templates | `templates`, keyed by sender IDs | `notificationTemplates`, keyed only by `APP.<PROVIDER>` |
-| Unknown source | User confirms the sender in Review | Never read; only allowlisted apps the user selected |
+| Unknown source | Dropped before parsing | Never read |
+| Allowed when | The user has an account with the provider (or mapped the sender to one of their banks) | The user has an account with the app's provider |
 | Account resolution | Institution from sender, then last digits / SIM | Institution from the app's provider, then last digits |
 | Generic parse result | `confirmed` at ≥80% parse confidence | At most `probable` until another source or the user confirms |
 

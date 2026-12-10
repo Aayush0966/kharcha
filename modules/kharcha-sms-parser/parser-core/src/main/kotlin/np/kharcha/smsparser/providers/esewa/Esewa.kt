@@ -28,7 +28,7 @@ object Esewa : ProviderProfile {
     override val accountIdentifier = AccountIdentifier.WALLET_ID
     override val rails = setOf(Rail.FONEPAY, Rail.WALLET)
     override val supportNote =
-        "Read by the generic parser. Confirm the sender once; no eSewa message format is verified yet."
+        "App notifications only (eSewa sends no SMS), read by the generic parser. No eSewa notification format is verified yet."
 
     /**
      * eSewa Android app. The package name matches its public Google Play

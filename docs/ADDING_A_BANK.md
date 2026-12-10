@@ -6,8 +6,10 @@ This guide adds a provider to Kharcha's on-device SMS parser. Read
 
 **Never invent anything.** Do not guess sender IDs, message templates,
 reference formats or how an institution behaves. A provider without evidence
-stays `PROVISIONAL`: the generic parser reads it, and the user confirms the
-sender once. That is a fine, useful state.
+stays `PROVISIONAL`: the generic parser reads messages from the sender IDs
+you list (taken from real messages only), and only while the user has an
+account with the provider. Wallets list no sender IDs: they are read from app
+notifications only. That is a fine, useful state.
 
 ## Workflow
 
@@ -25,11 +27,11 @@ sender once. That is a fine, useful state.
        override val type = ProviderType.BANK
        override val parserVersion = 1
        override val verification = VerificationStatus.PROVISIONAL
-       override val senderAliases = emptySet<String>()
+       override val senderAliases = setOf("SAMPLEBANK") // from a real message; empty for a wallet
        override val templates = emptyList<ProviderTemplate>()
        override val accountIdentifier = AccountIdentifier.ACCOUNT_NUMBER
        override val rails = setOf(Rail.FONEPAY, Rail.CONNECT_IPS)
-       override val supportNote = "Read by the generic parser. Confirm the sender once; no Sample Bank message format is verified yet."
+       override val supportNote = "SMS from SAMPLEBANK, read by the generic parser. No Sample Bank message format is verified yet."
    }
    ```
 
@@ -55,8 +57,7 @@ sender once. That is a fine, useful state.
    the shared extractors; do not copy another parser.
 
 5. **Register it.** Add the object to `Providers.ALL` in `Providers.kt`. Set
-   `verification = VERIFIED` and list the `senderAliases` only now, together
-   with the templates. Optionally add it to `src/institutions/smsProviders.ts`
+   `verification = VERIFIED` once the templates are in. Optionally add it to `src/institutions/smsProviders.ts`
    so it shows on the Sources screen without the native module.
 
 6. **Document it.** Add the synthetic or redacted fixtures to

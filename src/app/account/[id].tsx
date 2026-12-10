@@ -39,7 +39,7 @@ export default function AccountScreen() {
   const [hint, setHint] = useState('');
   const [opening, setOpening] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const q = useLedgerQuery((ctx) => loadAccount(ctx, id), [id]);
+  const q = useLedgerQuery((ctx) => loadAccount(ctx, id), [id], `account:${id}`);
 
   if (q.status !== 'ready') {
     return (

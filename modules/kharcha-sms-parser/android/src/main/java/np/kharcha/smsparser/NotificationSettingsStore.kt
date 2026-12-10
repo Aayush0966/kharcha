@@ -22,9 +22,32 @@ internal class NotificationSettingsStore(context: Context) {
   val trackingEnabled: Boolean
     get() = prefs.getBoolean(KEY_TRACKING, false)
 
-  /** Packages the user selected. Always a subset of the registry allowlist when read through [approvedProviderFor]. */
+  /**
+   * Packages whose notifications may be inspected: derived by [syncProviders]
+   * from the providers of the user's accounts, never chosen per app.
+   */
   val selectedPackages: Set<String>
     get() = prefs.getStringSet(KEY_SELECTED, emptySet())?.toSet() ?: emptySet()
+
+  /** Provider ids of the user's accounts, as last synced from the app. */
+  val allowedProviders: Set<String>
+    get() = prefs.getStringSet(KEY_ALLOWED_PROVIDERS, emptySet())?.toSet() ?: emptySet()
+
+  /**
+   * Re-derives [selectedPackages]: every registry app of an allowed provider
+   * that is installed with a qualifying signer is selected (pinning its signer
+   * on first selection); every other app is deselected and unpinned. An app
+   * already selected keeps its original pin, so a signer change stays rejected.
+   */
+  fun syncProviders(providerIds: Set<String>) {
+    check(prefs.edit().putStringSet(KEY_ALLOWED_PROVIDERS, providerIds).commit()) { "Could not save account providers" }
+    val selected = selectedPackages
+    for ((provider, entry) in ProviderApps.all()) {
+      val want = provider.id in providerIds
+      if (want && entry.packageName !in selected) setSelected(entry.packageName, true)
+      if (!want && entry.packageName in selected) setSelected(entry.packageName, false)
+    }
+  }
 
   /**
    * Turns the listener component on or off with the switch. Android only binds
@@ -46,12 +69,12 @@ internal class NotificationSettingsStore(context: Context) {
   }
 
   /**
-   * Selects or deselects one allowlisted app. Selecting pins the signing
+   * Selects or deselects one allowlisted app (only through [syncProviders]). Selecting pins the signing
    * certificate seen now (and, for SIGNATURE_PINNED apps, requires it to be a
    * published one). Returns false if the app is not installed or its signer
    * does not qualify.
    */
-  fun setSelected(packageName: String, selected: Boolean): Boolean {
+  private fun setSelected(packageName: String, selected: Boolean): Boolean {
     val entry = ProviderApps.entry(packageName) ?: throw IllegalArgumentException("Not a supported app")
     val edit = prefs.edit()
     val next = selectedPackages.toMutableSet()
@@ -72,12 +95,13 @@ internal class NotificationSettingsStore(context: Context) {
 
   /**
    * The provider id for a package whose notifications may be parsed right
-   * now: tracking on, allowlisted, selected by the user, installed, and signed
+   * now: tracking on, allowlisted, the provider of one of the user's accounts, installed, and signed
    * by the pinned certificate. Anything else returns null.
    */
   fun approvedProviderFor(packageName: String): String? {
     if (!trackingEnabled || packageName !in selectedPackages) return null
     val entry = ProviderApps.entry(packageName) ?: return null
+    if (entry.first.id !in allowedProviders) return null
     val current = ProviderApps.signerDigests(app, packageName) ?: return null
     val pinned = pinnedSigners(packageName)
     if (pinned.isEmpty() || current.none { it in pinned }) return null
@@ -119,8 +143,11 @@ internal class NotificationSettingsStore(context: Context) {
 
   fun status(): Map<String, Any?> {
     val selected = selectedPackages
+    val allowed = allowedProviders
     return mapOf(
       "supported" to true,
+      "listenerDeclared" to RestrictedSettings.listenerDeclared(app),
+      "restrictedSettings" to RestrictedSettings.state(app),
       "accessGranted" to isAccessGranted(app),
       "listenerConnected" to KharchaNotificationListener.connected,
       "trackingEnabled" to trackingEnabled,
@@ -140,6 +167,8 @@ internal class NotificationSettingsStore(context: Context) {
           "identity" to entry.identity.wire,
           "installed" to (signers != null),
           "selected" to (entry.packageName in selected),
+          // The user has an account with this provider.
+          "allowed" to (provider.id in allowed),
           // Null when not selected (nothing pinned yet).
           "signerMatches" to if (pinned.isEmpty() || signers == null) null else signers.any { it in pinned },
           "formatVerified" to provider.notificationTemplates.isNotEmpty(),
@@ -160,6 +189,7 @@ internal class NotificationSettingsStore(context: Context) {
     private const val PREFS = "kharcha.notif.v1"
     private const val KEY_TRACKING = "tracking_enabled"
     private const val KEY_SELECTED = "selected_packages"
+    private const val KEY_ALLOWED_PROVIDERS = "allowed_providers"
     private const val KEY_SEEN = "seen_sources"
     private const val KEY_LAST_OUTCOME = "last_outcome"
     private const val KEY_LAST_OUTCOME_AT = "last_outcome_at"

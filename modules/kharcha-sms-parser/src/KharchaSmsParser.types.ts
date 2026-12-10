@@ -43,11 +43,15 @@ export interface ParserInfo {
   providers?: NativeProviderInfo[];
 }
 
+/** Android 13+ "Allow restricted settings" state for this app; absent from older native builds. */
+export type RestrictedSettingsState = 'not_applicable' | 'allowed' | 'restricted' | 'unknown';
+
 export interface NativeSmsPermissionStatus {
   readSmsDeclared: boolean;
   receiveSmsDeclared: boolean;
   readSmsGranted: boolean;
   receiveSmsGranted: boolean;
+  restrictedSettings?: RestrictedSettingsState;
 }
 
 export type ImportJobState = 'running' | 'interrupted' | 'cancelled' | 'done' | 'failed';
@@ -90,7 +94,10 @@ export interface NativeNotificationApp {
   packageName: string;
   identity: PackageIdentity;
   installed: boolean;
+  /** Read now: derived from the user's accounts, never chosen per app. */
   selected: boolean;
+  /** The user has an account with this provider (absent from older native builds). */
+  allowed?: boolean;
   /** Null until the app is selected and its signer pinned. False means the installed app's signer changed. */
   signerMatches: boolean | null;
   /** True only when the provider ships a notification template verified from real samples. */
@@ -100,6 +107,9 @@ export interface NativeNotificationApp {
 /** Flags, dates, counts and package names only. Never notification text. */
 export interface NativeNotificationStatus {
   supported: boolean;
+  /** The installed APK contains the listener service (absent from older native builds). */
+  listenerDeclared?: boolean;
+  restrictedSettings?: RestrictedSettingsState;
   accessGranted: boolean;
   listenerConnected: boolean;
   trackingEnabled: boolean;

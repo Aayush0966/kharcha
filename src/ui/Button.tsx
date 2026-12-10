@@ -66,11 +66,12 @@ export function Button({
 const styles = StyleSheet.create({
   base: {
     borderWidth: 1,
+    minHeight: 52,
     paddingHorizontal: space.xl,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  quiet: { paddingHorizontal: space.md },
+  quiet: { paddingHorizontal: space.md, minHeight: 44 },
   stretch: { alignSelf: 'stretch' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });
