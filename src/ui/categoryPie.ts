@@ -12,7 +12,8 @@ import type { Category } from '../domain/models';
 export const PIE_DEAD_RADIUS = 58;
 
 export function pieOuterRadius(width: number, height: number): number {
-  return Math.max(120, Math.min(width, height) / 2 - 28);
+  'worklet';
+  return Math.max(0, Math.min(width, height) / 2 - 28);
 }
 
 /** Slice index under a finger offset from the pie centre, or null in the dead zone / outside. */
@@ -37,6 +38,18 @@ export function piePoint(cx: number, cy: number, r: number, angle: number): { x:
   const x = cx + r * Math.sin(angle);
   const y = cy - r * Math.cos(angle);
   return { x, y };
+}
+
+/** Require a deliberate drag and release on the previewed slice. */
+export function pieDrop(preview: number | null, release: number | null, canceled: boolean) {
+  'worklet';
+  return !canceled && preview === release ? preview : null;
+}
+
+export function dragSlice(count: number, x: number, y: number, startX: number, startY: number, width: number, height: number) {
+  'worklet';
+  if (Math.hypot(x - startX, y - startY) < 12 || x < 0 || y < 0 || x > width || y > height) return null;
+  return pieSliceIndex(count, x - width / 2, y - height / 2, PIE_DEAD_RADIUS, pieOuterRadius(width, height));
 }
 
 /** SVG path for one wedge slice. */
