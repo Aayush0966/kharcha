@@ -7,7 +7,7 @@ import { CATEGORY } from '../../domain/categories';
 import { monthPeriodNpt } from '../../domain/time';
 import { minor } from '../../domain/money';
 import type { EngineContext } from '../../engine/context';
-import { addTransfer, createAccount, createCategory, createCategoryForTransaction, resolveWaitingMessages } from '../../services/ledger';
+import { addTransfer, createAccount, createCategory, createCategoryForTransaction, markAllUnknownOtherExpense, resolveWaitingMessages } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import type { SqlExecutor } from '../../storage/driver';
 import { migrate } from '../../storage/migrations';
@@ -18,6 +18,11 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { loadOverview, loadReview } from '../loaders';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: jest.requireActual('react-native').View,
+  usePanGesture: jest.fn(),
+}));
 jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
 jest.mock('react-native-reanimated', () => {
   const rn = jest.requireActual('react-native');
@@ -93,8 +98,9 @@ test('opening a large review queue uses a bounded number of SQLite reads', async
   expect(counted.reads).toBe(6);
   expect(data.entries).toHaveLength(300);
   expect(data.entries[0]?.tx?.id).toBe('payment-399');
-  expect(data.uncategorized).toHaveLength(100);
-  expect(data.uncategorized[0]?.id).toBe('payment-99');
+  expect(data.unknown).toHaveLength(100);
+  expect(data.unknown[0]?.id).toBe('payment-99');
+  expect(data.guessed).toHaveLength(0);
   const overview = await loadOverview(ctx, monthPeriodNpt(date));
   expect(overview.openReviewCount).toBe(400);
 });
@@ -265,4 +271,50 @@ test('duplicate category names leave the reviewed transaction and category list 
   const custom = (await r.categories.list()).filter((entry) => !entry.isBuiltin);
   expect(custom).toEqual([category]);
   expect(await r.transactions.get('payment-0')).toMatchObject({ categoryId: CATEGORY.otherExpense });
+});
+
+async function seedGuessed(id: string, categoryId: string, source: 'keyword' | 'merchant') {
+  await repos(ctx.db).transactions.insert({
+    id, accountId, amountMinor: minor(50_000), occurredAt: date, createdAt: date, updatedAt: date,
+    direction: 'debit', currency: 'NPR', flow: 'expense', kind: 'purchase', categoryId, categorySource: source,
+    merchantId: null, counterparty: 'Himalayan Cafe', note: null, source: 'sms', confidence: 'confirmed',
+    linkedTransactionId: null, transferId: null, deleted: false,
+  });
+}
+
+test('keyword-guessed categories wait in Review; merchant-learned ones do not', async () => {
+  await seedGuessed('guessed-1', CATEGORY.food, 'keyword');
+  await seedGuessed('learned-1', CATEGORY.food, 'merchant');
+  const data = await loadReview(ctx);
+  expect(data.guessed.map((tx) => tx.id)).toEqual(['guessed-1']);
+  expect(data.unknown).toHaveLength(0);
+  expect(await repos(ctx.db).reviews.countPending()).toBe(1);
+
+  await openReview();
+  expect(await screen.findByTestId('guessed-guessed-1')).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('guessed-right-guessed-1'));
+  expect(await screen.findByText('All clear')).toBeTruthy();
+  expect(await repos(ctx.db).transactions.get('guessed-1')).toMatchObject({
+    categoryId: CATEGORY.food, categorySource: 'user', confidence: 'user_verified',
+  });
+});
+
+test('make all Other expense clears the unknown queue without teaching merchants', async () => {
+  await seed(3, 0);
+  await seedGuessed('guessed-1', CATEGORY.food, 'keyword');
+  expect(await markAllUnknownOtherExpense(ctx)).toBe(3);
+  const data = await loadReview(ctx);
+  expect(data.unknown).toHaveLength(0);
+  expect(data.guessed).toHaveLength(1);
+  expect(await repos(ctx.db).transactions.get('payment-0')).toMatchObject({
+    categoryId: CATEGORY.otherExpense, categorySource: 'user', confidence: 'user_verified',
+  });
+});
+
+test('the Make all Other expense button clears unknown purposes from the screen', async () => {
+  await seed(2, 0);
+  await openReview();
+  await fireEvent.press(await screen.findByTestId('make-all-other'));
+  expect(await screen.findByText('All clear')).toBeTruthy();
+  expect(await repos(ctx.db).reviews.countPending()).toBe(0);
 });

@@ -166,6 +166,17 @@ export type TransactionCapture = 'sms' | 'notification' | 'multiple';
  */
 export type Confidence = 'confirmed' | 'probable' | 'needs_review' | 'user_verified';
 
+/**
+ * How the category was chosen:
+ * - user: the user picked or confirmed it
+ * - merchant: the merchant's learned default (from earlier user corrections)
+ * - keyword: a keyword guess from the counterparty name — unconfirmed
+ * - kind: implied by the transaction kind/channel (fee, ATM, income)
+ * - fallback: no idea; filed under Other expense / Other income
+ * Keyword guesses and fallbacks wait in Review until the user checks them.
+ */
+export type CategorySource = 'user' | 'merchant' | 'keyword' | 'kind' | 'fallback';
+
 export interface Transaction {
   id: Id;
   accountId: Id;
@@ -176,6 +187,8 @@ export interface Transaction {
   flow: Flow;
   kind: TransactionKind;
   categoryId: Id | null;
+  /** How categoryId was chosen; null for rows recorded before it was tracked. */
+  categorySource?: CategorySource | null;
   merchantId: Id | null;
   counterparty: string | null;
   note: string | null;

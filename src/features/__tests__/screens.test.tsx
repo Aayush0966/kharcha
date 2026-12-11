@@ -22,18 +22,16 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { SnackbarProvider } from '../../ui/Snackbar';
 
 let mockTxId: string;
-let mockFirstSetup = false;
-const mockScanSetup = jest.fn(async () => true);
 const mockStartImport = jest.fn(async () => true);
 const mockCompleteOnboarding = jest.fn(async () => undefined);
 
 jest.mock('../../state/SmsProvider', () => ({
-  useSms: () => ({ access: { kind: 'granted' }, tracking: true, scanDuringSetup: mockScanSetup, startImport: mockStartImport, importState: null }),
+  useSms: () => ({ access: { kind: 'granted' }, tracking: true, startImport: mockStartImport, importState: null }),
 }));
 jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
 jest.mock('../../state/NotificationProvider', () => ({ useNotificationTracking: () => ({ sourceError: null }) }));
 jest.mock('../../state/AppState', () => ({
-  useAppState: () => ({ firstSetup: mockFirstSetup, completeOnboarding: mockCompleteOnboarding }),
+  useAppState: () => ({ completeOnboarding: mockCompleteOnboarding }),
 }));
 
 jest.mock('expo-router', () => ({
@@ -79,8 +77,6 @@ jest.mock('react-native-reanimated', () => {
 let ctx: EngineContext;
 const stamp = parseLocalDate('2026-11-15')!;
 beforeEach(async () => {
-  mockFirstSetup = false;
-  mockScanSetup.mockClear();
   mockCompleteOnboarding.mockClear();
   let seq = 0;
   const db = NodeSqliteDriver.open();
@@ -157,17 +153,15 @@ test('activity pages reach beyond 300 entries with stable ordering for equal tim
 });
 
 
-test('first setup waits for the scan before unlocking Review', async () => {
-  mockFirstSetup = true;
-  mockScanSetup.mockImplementationOnce(async () => {
-    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
-    return true;
-  });
+test('first setup never scans history automatically', async () => {
+  mockStartImport.mockClear();
   await mount(<OnboardingReady />);
   await screen.findByText('Bank messages');
+  expect(screen.getByText('Open Kharcha')).toBeTruthy();
+  expect(screen.queryByText(/scan the last three months/i)).toBeNull();
   await fireEvent.press(screen.getByTestId('onboarding-finish'));
-  expect(mockScanSetup).toHaveBeenCalledTimes(1);
   expect(mockCompleteOnboarding).toHaveBeenCalledWith('automatic');
+  expect(mockStartImport).not.toHaveBeenCalled();
 });
 
 test('finishing setup after erasure keeps history scans manual', async () => {
@@ -177,7 +171,6 @@ test('finishing setup after erasure keeps history scans manual', async () => {
   await fireEvent.press(screen.getByTestId('onboarding-finish'));
   expect(mockCompleteOnboarding).toHaveBeenCalledWith('automatic');
   expect(mockStartImport).not.toHaveBeenCalled();
-  expect(mockScanSetup).not.toHaveBeenCalled();
 });
 
 

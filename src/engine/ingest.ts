@@ -1,6 +1,7 @@
 import { CATEGORY } from '../domain/categories';
 import type {
   Account,
+  CategorySource,
   Confidence,
   Flow,
   Id,
@@ -261,12 +262,17 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
 
   let merchantId: Id | null = null;
   let categoryId: Id | null = categoryForKind(kind, obs.channel);
+  let categorySource: CategorySource | null = categoryId ? 'kind' : null;
   if (flow === 'expense' && categoryId === null && obs.counterparty && !namesInstitution) {
     const m = await resolveMerchant(o, obs.counterparty);
     merchantId = m.merchantId;
     categoryId = m.categoryId;
+    categorySource = m.categorySource;
   }
-  if (flow === 'refund' || flow === 'reversal') categoryId = null;
+  if (flow === 'refund' || flow === 'reversal') {
+    categoryId = null;
+    categorySource = null;
+  }
 
   let confidence: Confidence = obs.parseConfidence >= 80 ? 'confirmed' : 'probable';
   if (obs.parseConfidence < 50) confidence = 'needs_review';
@@ -287,6 +293,7 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
     flow,
     kind,
     categoryId: categoryId ?? (flow === 'expense' ? CATEGORY.otherExpense : flow === 'income' ? CATEGORY.otherIncome : null),
+    categorySource: categoryId ? categorySource : flow === 'expense' || flow === 'income' ? 'fallback' : null,
     merchantId,
     counterparty: obs.counterparty,
     note: null,
@@ -464,7 +471,10 @@ async function enrichFromSecondSource(o: Ops, tx: Transaction, obs: SmsObservati
     if (!tx.merchantId && tx.categoryId === CATEGORY.otherExpense && !namesInstitution) {
       const m = await resolveMerchant(o, obs.counterparty);
       patch.merchantId = m.merchantId;
-      if (m.categoryId) patch.categoryId = m.categoryId;
+      if (m.categoryId) {
+        patch.categoryId = m.categoryId;
+        patch.categorySource = m.categorySource;
+      }
     }
   }
   if (Object.keys(patch).length) await o.r.transactions.update(tx.id, patch, o.now());

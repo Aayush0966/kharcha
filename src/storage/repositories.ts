@@ -71,6 +71,7 @@ function toTransaction(r: Row): Transaction {
     flow: s(r.flow) as Transaction['flow'],
     kind: s(r.kind) as Transaction['kind'],
     categoryId: sn(r.category_id),
+    categorySource: sn(r.category_source) as Transaction['categorySource'],
     merchantId: sn(r.merchant_id),
     counterparty: sn(r.counterparty),
     note: sn(r.note),
@@ -358,8 +359,8 @@ export function transactionsRepo(x: SqlExecutor) {
     async insert(t: Transaction): Promise<void> {
       await x.run(
         `INSERT INTO transactions (id, account_id, direction, amount_minor, currency, occurred_at, flow, kind,
-           category_id, merchant_id, counterparty, note, source, confidence, linked_transaction_id, transfer_id,
-           deleted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           category_id, category_source, merchant_id, counterparty, note, source, confidence, linked_transaction_id, transfer_id,
+           deleted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           t.id,
           t.accountId,
@@ -370,6 +371,7 @@ export function transactionsRepo(x: SqlExecutor) {
           t.flow,
           t.kind,
           t.categoryId,
+          t.categorySource ?? null,
           t.merchantId,
           t.counterparty,
           t.note,
@@ -395,6 +397,7 @@ export function transactionsRepo(x: SqlExecutor) {
           | 'flow'
           | 'kind'
           | 'categoryId'
+          | 'categorySource'
           | 'merchantId'
           | 'confidence'
           | 'linkedTransactionId'
@@ -414,6 +417,7 @@ export function transactionsRepo(x: SqlExecutor) {
         flow: 'flow',
         kind: 'kind',
         categoryId: 'category_id',
+        categorySource: 'category_source',
         merchantId: 'merchant_id',
         confidence: 'confidence',
         linkedTransactionId: 'linked_transaction_id',
@@ -800,12 +804,20 @@ export function reconciliationRepo(x: SqlExecutor) {
 }
 
 // Also used by the Overview badge so it counts the same queue Review displays.
-const uncategorizedForReview = `
-  deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
-  AND confidence <> 'user_verified'
-  AND id NOT IN (
+// Unknown: the app had no idea and filed it under Other expense.
+// Guessed: the app picked a category from keywords; the user has not checked it.
+const notInOpenReview = `id NOT IN (
     SELECT transaction_id FROM review_items WHERE status = 'open' AND transaction_id IS NOT NULL
   )`;
+const unknownForReview = `
+  deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
+  AND confidence <> 'user_verified'
+  AND ${notInOpenReview}`;
+const guessedForReview = `
+  deleted = 0 AND flow = 'expense' AND category_source = 'keyword'
+  AND category_id IS NOT NULL AND category_id <> 'other_expense'
+  AND confidence <> 'user_verified'
+  AND ${notInOpenReview}`;
 
 export function reviewRepo(x: SqlExecutor) {
   return {
@@ -838,7 +850,8 @@ export function reviewRepo(x: SqlExecutor) {
     async countPending(): Promise<number> {
       const row = await x.first<{ count: number }>(
         `SELECT (SELECT COUNT(*) FROM review_items WHERE status = 'open') +
-                (SELECT COUNT(*) FROM transactions WHERE ${uncategorizedForReview}) AS count`,
+                (SELECT COUNT(*) FROM transactions WHERE ${unknownForReview}) +
+                (SELECT COUNT(*) FROM transactions WHERE ${guessedForReview}) AS count`,
       );
       return row?.count ?? 0;
     },
@@ -885,10 +898,17 @@ export function reviewRepo(x: SqlExecutor) {
         ids,
       )).map((row) => ({ reviewId: s(row.review_id), observation: toObservation(row) }));
     },
-    async uncategorized(): Promise<Transaction[]> {
-      return (await x.all<Row>(
-        `SELECT * FROM transactions WHERE ${uncategorizedForReview} ORDER BY occurred_at DESC, id DESC`,
-      )).map(toTransaction);
+    /** Expenses waiting on a category decision, split unknown vs guessed, in one read. */
+    async categoryReview(): Promise<{ unknown: Transaction[]; guessed: Transaction[] }> {
+      const rows = await x.all<Row>(
+        `SELECT *, CASE WHEN ${guessedForReview} THEN 1 ELSE 0 END AS guessed FROM transactions
+         WHERE (${unknownForReview}) OR (${guessedForReview})
+         ORDER BY occurred_at DESC, id DESC`,
+      );
+      const unknown: Transaction[] = [];
+      const guessed: Transaction[] = [];
+      for (const row of rows) (n(row.guessed) === 1 ? guessed : unknown).push(toTransaction(row));
+      return { unknown, guessed };
     },
     async get(id: Id): Promise<ReviewItem | null> {
       const r = await x.first<Row>('SELECT * FROM review_items WHERE id = ?', [id]);

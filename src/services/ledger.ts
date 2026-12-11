@@ -1,5 +1,5 @@
 import { CATEGORY, selectableCategory } from '../domain/categories';
-import type { Account, AccountKind, Category, Flow, Id, Transaction } from '../domain/models';
+import type { Account, AccountKind, Category, CategorySource, Flow, Id, Transaction } from '../domain/models';
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
 import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
@@ -107,6 +107,8 @@ export interface ManualEntry {
   amountMinor: number;
   occurredAt: number;
   categoryId?: Id | null;
+  /** How categoryId was chosen when the caller already knows (imports). */
+  categorySource?: CategorySource | null;
   counterparty?: string | null;
   note?: string | null;
 }
@@ -127,11 +129,16 @@ async function insertManual(
 
   let merchantId: Id | null = null;
   let categoryId = e.categoryId ?? null;
+  let categorySource: CategorySource | null = categoryId ? (e.categorySource ?? 'user') : null;
   if (flow === 'expense' && counterparty && normalizeLabel(counterparty).length > 0) {
     const m = await resolveMerchant(o, counterparty);
     merchantId = m.merchantId;
-    categoryId ??= m.categoryId;
+    if (!categoryId && m.categoryId) {
+      categoryId = m.categoryId;
+      categorySource = m.categorySource;
+    }
   }
+  if (!categoryId && (flow === 'expense' || flow === 'income')) categorySource = 'fallback';
   categoryId ??= flow === 'expense' ? CATEGORY.otherExpense : flow === 'income' ? CATEGORY.otherIncome : null;
 
   const at = o.now();
@@ -145,6 +152,7 @@ async function insertManual(
     flow,
     kind,
     categoryId,
+    categorySource,
     merchantId,
     counterparty,
     note,
@@ -265,7 +273,7 @@ export function createCategory(ctx: EngineContext, label: string, kind: 'expense
 
 async function applyCategory(o: Ops, tx: Transaction, categoryId: Id): Promise<void> {
   const at = o.now();
-  await o.r.transactions.update(tx.id, { categoryId, confidence: 'user_verified' }, at);
+  await o.r.transactions.update(tx.id, { categoryId, categorySource: 'user', confidence: 'user_verified' }, at);
   if (tx.merchantId) await o.r.merchants.setDefaultCategory(tx.merchantId, categoryId);
   await o.r.corrections.record(o.newId(), tx.id, 'category', tx.categoryId, categoryId, at);
 }
@@ -277,6 +285,28 @@ export async function correctCategory(ctx: EngineContext, id: Id, categoryId: Id
     if (!tx) throw new LedgerError('Unknown transaction.');
     if (!(await o.r.categories.exists(categoryId))) throw new LedgerError('Unknown category.');
     await applyCategory(o, tx, categoryId);
+  });
+}
+
+/**
+ * Clears the unknown-purpose queue in one go: every expense the app filed
+ * under Other expense for lack of a better idea is confirmed as Other
+ * expense by the user. Merchants do not learn from this — a bulk dump is
+ * not a statement about each payee. Returns how many were marked.
+ */
+export async function markAllUnknownOtherExpense(ctx: EngineContext): Promise<number> {
+  return inTx(ctx, async (o) => {
+    const { unknown } = await o.r.reviews.categoryReview();
+    const at = o.now();
+    for (const tx of unknown) {
+      await o.r.transactions.update(
+        tx.id,
+        { categoryId: CATEGORY.otherExpense, categorySource: 'user', confidence: 'user_verified' },
+        at,
+      );
+      await o.r.corrections.record(o.newId(), tx.id, 'category', tx.categoryId, CATEGORY.otherExpense, at);
+    }
+    return unknown.length;
   });
 }
 

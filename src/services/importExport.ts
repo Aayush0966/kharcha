@@ -46,16 +46,20 @@ export async function importRows(ctx: EngineContext, accountId: Id, rows: readon
   const note = `Imported from ${fileName}`.slice(0, 120);
   return addImported(
     ctx,
-    rows.map((r) => ({
-      accountId,
-      direction: r.direction,
-      amountMinor: r.amountMinor,
-      occurredAt: r.occurredAt,
-      counterparty: r.description || null,
-      categoryId: categories.find((c) => c.name === r.category && c.kind === (r.direction === 'debit' ? 'expense' : 'income'))?.id
-        ?? (r.direction === 'debit' ? categorizeByKeywords(r.description) : CATEGORY.otherIncome),
-      note: r.note ?? note,
-    })),
+    rows.map((r) => {
+      const named = categories.find((c) => c.name === r.category && c.kind === (r.direction === 'debit' ? 'expense' : 'income'));
+      const guessed = !named && r.direction === 'debit' ? categorizeByKeywords(r.description) : null;
+      return {
+        accountId,
+        direction: r.direction,
+        amountMinor: r.amountMinor,
+        occurredAt: r.occurredAt,
+        counterparty: r.description || null,
+        categoryId: named?.id ?? guessed ?? (r.direction === 'credit' ? CATEGORY.otherIncome : null),
+        categorySource: named ? 'user' as const : guessed ? 'keyword' as const : 'fallback' as const,
+        note: r.note ?? note,
+      };
+    }),
   );
 }
 

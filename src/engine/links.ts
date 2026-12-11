@@ -1,5 +1,5 @@
 import { CATEGORY } from '../domain/categories';
-import type { Account, Confidence, Id, Transaction, TransferStatus } from '../domain/models';
+import type { Account, CategorySource, Confidence, Id, Transaction, TransferStatus } from '../domain/models';
 import { minor } from '../domain/money';
 import { DAY, HOUR } from '../domain/time';
 import type { Repos } from '../storage/repositories';
@@ -324,19 +324,24 @@ export async function linkOffset(o: Ops, offset: Transaction): Promise<boolean> 
   return true;
 }
 
-/** Finds or creates the merchant for a counterparty label; returns id and category. */
+/** Finds or creates the merchant for a counterparty label; returns id, category and how it was chosen. */
 export async function resolveMerchant(
   o: Ops,
   counterparty: string,
-): Promise<{ merchantId: Id; categoryId: Id | null }> {
+): Promise<{ merchantId: Id; categoryId: Id | null; categorySource: CategorySource | null }> {
   const alias = normalizeLabel(counterparty);
   if (alias.length === 0) throw new Error('empty merchant label');
   const existing = await o.r.merchants.findByAlias(alias);
   if (existing) {
-    return { merchantId: existing.id, categoryId: existing.defaultCategoryId ?? categorizeByKeywords(counterparty) };
+    if (existing.defaultCategoryId) {
+      return { merchantId: existing.id, categoryId: existing.defaultCategoryId, categorySource: 'merchant' };
+    }
+    const guessed = categorizeByKeywords(counterparty);
+    return { merchantId: existing.id, categoryId: guessed, categorySource: guessed ? 'keyword' : null };
   }
   const id = o.newId();
   await o.r.merchants.insert({ id, name: counterparty.trim(), defaultCategoryId: null, createdAt: o.now() });
   await o.r.merchants.addAlias(alias, id, 'observed');
-  return { merchantId: id, categoryId: categorizeByKeywords(counterparty) };
+  const guessed = categorizeByKeywords(counterparty);
+  return { merchantId: id, categoryId: guessed, categorySource: guessed ? 'keyword' : null };
 }
