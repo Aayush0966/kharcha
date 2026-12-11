@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'np.kharcha.smsparser'
+version = '0.1.0'
+
+android {
+  namespace "np.kharcha.smsparser"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+  sourceSets {
+    // The platform-free parser core is shared with the standalone JVM build in
+    // ../parser-core, where its tests run (npm run test:kotlin).
+    main.java.srcDirs += ['../parser-core/src/main/kotlin']
+  }
+  lintOptions {
+    abortOnError false
+  }
+}

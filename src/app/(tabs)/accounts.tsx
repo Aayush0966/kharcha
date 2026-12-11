@@ -1,0 +1,158 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import { formatMinor, ZERO } from '../../domain/money';
+import { UnknownAccount } from '../../features/accounts/UnknownAccount';
+import { loadAccounts } from '../../features/loaders';
+import { phoneLabel } from '../../features/phones/PhoneEditor';
+import { useLedgerQuery } from '../../state/useLedgerQuery';
+import { useMonth } from '../../state/useMonth';
+import { useTheme } from '../../theme/ThemeProvider';
+import { space } from '../../theme/tokens';
+import { Button } from '../../ui/Button';
+import { Icon } from '../../ui/Icon';
+import { Rule, SectionHead } from '../../ui/Rule';
+import { PageTitle, Screen } from '../../ui/Screen';
+import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
+import { Tap } from '../../ui/Tap';
+import { Txt } from '../../ui/Text';
+
+const KIND_NAME = { bank_account: 'Bank', wallet: 'Wallet', card: 'Card', cash: 'Cash', other: 'Other' } as const;
+
+export default function AccountsScreen() {
+  const { palette } = useTheme();
+  const month = useMonth();
+  const [showArchived, setShowArchived] = useState(false);
+  const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from]);
+  const add = <Button kind="quiet" icon="plus" label="Add" onPress={() => router.push('/account/new')} testID="accounts-add" />;
+
+  if (q.status !== 'ready') {
+    return (
+      <Screen header={<View style={styles.pad}><PageTitle title="Accounts" trailing={add} /></View>}>
+        {q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows />}
+      </Screen>
+    );
+  }
+  const d = q.data;
+  const active = d.accounts.filter((a) => !a.archived);
+  const archived = d.accounts.filter((a) => a.archived);
+
+  return (
+    <Screen header={<View style={styles.pad}><PageTitle title="Accounts" trailing={add} /></View>} testID="accounts-screen">
+      {d.unresolved.length > 0 ? (
+        <>
+          <SectionHead title="Is this yours?" />
+          <Txt variant="caption" tone="inkSoft">
+            Messages Kharcha could not match to an account you added. Nothing is counted until you say whose it is.
+          </Txt>
+          {d.unresolved.map((o) => (
+            <View key={o.id}>
+              <UnknownAccount obs={o} lookups={d.lookups} now={month.now} />
+              <Rule />
+            </View>
+          ))}
+        </>
+      ) : null}
+
+      {active.length === 0 ? (
+        <EmptyState
+          title="No accounts yet"
+          art="connect"
+          body="Add each bank account, wallet and cash you use. Owning an account is something only you can confirm."
+          action={{ label: 'Add an account', onPress: () => router.push('/account/new') }}
+        />
+      ) : (
+        <>
+          <SectionHead title="Yours" />
+          {active.map((a) => {
+            const act = d.activity.get(a.id);
+            const inst = a.institutionId ? d.lookups.institutions.get(a.institutionId) : undefined;
+            const phones = d.links.filter((l) => l.accountId === a.id).length;
+            return (
+              <View key={a.id}>
+                <Tap
+                  accessibilityRole="button"
+                  accessibilityHint="Opens account"
+                  onPress={() => router.push(`/account/${a.id}`)}
+                  pressTint
+                  pressScale={1}
+                  style={styles.row}
+                  testID={`account-row-${a.id}`}
+                >
+                  <View style={styles.flex}>
+                    <Txt variant="bodyStrong" numberOfLines={1}>
+                      {a.name}
+                      {a.numberHint ? <Txt variant="meta" tone="inkMuted">{`  ··${a.numberHint}`}</Txt> : null}
+                    </Txt>
+                    <Txt variant="caption" tone="inkMuted" numberOfLines={1}>
+                      {[KIND_NAME[a.kind], inst?.name, act?.transactionCount ? `${act.transactionCount} this month` : 'quiet this month', phones ? `${phones} phone link${phones > 1 ? 's' : ''}` : null]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Txt>
+                    {act && act.needsReviewCount > 0 ? (
+                      <Txt variant="meta" tone="review">
+                        {act.needsReviewCount} to check
+                      </Txt>
+                    ) : null}
+                  </View>
+                  <View style={styles.right}>
+                    <Txt variant="amount">{formatMinor(d.balances.get(a.id) ?? ZERO)}</Txt>
+                    <Txt variant="meta" tone="inkMuted">
+                      recorded balance
+                    </Txt>
+                  </View>
+                </Tap>
+                <Rule />
+              </View>
+            );
+          })}
+          <Txt variant="caption" tone="inkMuted" style={styles.note}>
+            Balances are your opening balance plus what Kharcha has recorded, not a live bank balance.
+          </Txt>
+        </>
+      )}
+
+      <SectionHead title="Phones & SIMs" trailing={<Button kind="quiet" label="Manage" onPress={() => router.push('/phones')} haptics="none" />} />
+      {d.phones.length === 0 ? (
+        <Txt variant="body" tone="inkSoft">
+          Add the SIMs that receive bank alerts. With two SIMs, each bank may text a different number.
+        </Txt>
+      ) : (
+        d.phones.map((p) => (
+          <View key={p.id} style={styles.phone}>
+            <Icon name="phone" size={20} color={palette.inkSoft} />
+            <Txt variant="body">{phoneLabel(p)}</Txt>
+          </View>
+        ))
+      )}
+      <Txt variant="caption" tone="inkMuted" style={styles.note}>
+        A SIM receiving a bank’s messages does not prove the account is yours. Kharcha only counts accounts you added.
+      </Txt>
+
+      {archived.length > 0 ? (
+        <>
+          <Button kind="quiet" label={showArchived ? 'Hide archived' : `Archived (${archived.length})`} onPress={() => setShowArchived((v) => !v)} />
+          {showArchived
+            ? archived.map((a) => (
+                <Tap key={a.id} accessibilityRole="button" onPress={() => router.push(`/account/${a.id}`)} style={styles.row}>
+                  <Txt variant="body" tone="inkMuted">
+                    {a.name}
+                  </Txt>
+                </Tap>
+              ))
+            : null}
+        </>
+      ) : null}
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  pad: { paddingHorizontal: space.xl },
+  flex: { flex: 1, gap: 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
+  right: { alignItems: 'flex-end' },
+  phone: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 40 },
+  note: { marginTop: space.sm },
+});

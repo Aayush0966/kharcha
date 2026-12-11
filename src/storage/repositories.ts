@@ -1,0 +1,899 @@
+import type {
+  Account,
+  AccountPhoneLink,
+  Category,
+  Confidence,
+  CorrectionField,
+  Id,
+  Institution,
+  Merchant,
+  PhoneNumber,
+  ReconciliationKind,
+  ReconciliationRole,
+  ReconciliationStatus,
+  ReviewItem,
+  ReviewKind,
+  ReviewStatus,
+  SmsObservation,
+  Transaction,
+  Transfer,
+} from '../domain/models';
+import { minor, type Minor } from '../domain/money';
+import type { SqlExecutor, SqlValue } from './driver';
+
+/**
+ * Repositories bound to an executor, so the same code runs inside or outside
+ * a transaction: `repos(db)` or `repos(tx)`.
+ */
+
+type Row = Record<string, SqlValue>;
+
+const s = (v: SqlValue | undefined): string => String(v);
+const sn = (v: SqlValue | undefined): string | null => (v === null || v === undefined ? null : String(v));
+const n = (v: SqlValue | undefined): number => Number(v);
+const m = (v: SqlValue | undefined): Minor => minor(Number(v));
+const mn = (v: SqlValue | undefined): Minor | null => (v === null || v === undefined ? null : minor(Number(v)));
+const b = (v: SqlValue | undefined): boolean => Number(v) === 1;
+
+function toInstitution(r: Row): Institution {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    kind: s(r.kind) as Institution['kind'],
+    aliases: JSON.parse(s(r.aliases)) as string[],
+    isBuiltin: b(r.is_builtin),
+  };
+}
+
+function toAccount(r: Row): Account {
+  return {
+    id: s(r.id),
+    institutionId: sn(r.institution_id),
+    name: s(r.name),
+    kind: s(r.kind) as Account['kind'],
+    currency: 'NPR',
+    numberHint: sn(r.number_hint),
+    openingBalanceMinor: m(r.opening_balance_minor),
+    archived: b(r.archived),
+    createdAt: n(r.created_at),
+    updatedAt: n(r.updated_at),
+  };
+}
+
+function toTransaction(r: Row): Transaction {
+  return {
+    id: s(r.id),
+    accountId: s(r.account_id),
+    direction: s(r.direction) as Transaction['direction'],
+    amountMinor: m(r.amount_minor),
+    currency: 'NPR',
+    occurredAt: n(r.occurred_at),
+    flow: s(r.flow) as Transaction['flow'],
+    kind: s(r.kind) as Transaction['kind'],
+    categoryId: sn(r.category_id),
+    merchantId: sn(r.merchant_id),
+    counterparty: sn(r.counterparty),
+    note: sn(r.note),
+    source: s(r.source) as Transaction['source'],
+    confidence: s(r.confidence) as Confidence,
+    linkedTransactionId: sn(r.linked_transaction_id),
+    transferId: sn(r.transfer_id),
+    deleted: b(r.deleted),
+    createdAt: n(r.created_at),
+    updatedAt: n(r.updated_at),
+  };
+}
+
+function toTransfer(r: Row): Transfer {
+  return {
+    id: s(r.id),
+    fromAccountId: s(r.from_account_id),
+    toAccountId: s(r.to_account_id),
+    debitTransactionId: s(r.debit_transaction_id),
+    creditTransactionId: s(r.credit_transaction_id),
+    amountMinor: m(r.amount_minor),
+    feeMinor: m(r.fee_minor),
+    status: s(r.status) as Transfer['status'],
+    createdAt: n(r.created_at),
+  };
+}
+
+function toObservation(r: Row): SmsObservation {
+  return {
+    id: s(r.id),
+    contentFingerprint: s(r.content_fingerprint),
+    sender: s(r.sender),
+    receivedAt: n(r.received_at),
+    institutionId: sn(r.institution_id),
+    accountId: sn(r.account_id),
+    kind: s(r.kind) as SmsObservation['kind'],
+    direction: s(r.direction) as SmsObservation['direction'],
+    amountMinor: m(r.amount_minor),
+    currency: 'NPR',
+    feeMinor: mn(r.fee_minor),
+    balanceMinor: mn(r.balance_minor),
+    accountHint: sn(r.account_hint),
+    referenceFingerprint: sn(r.reference_fingerprint),
+    referenceTail: sn(r.reference_tail),
+    counterparty: sn(r.counterparty),
+    channel: sn(r.channel) as SmsObservation['channel'],
+    templateId: s(r.template_id),
+    templateVersion: n(r.template_version),
+    parserVersion: s(r.parser_version),
+    parseConfidence: n(r.parse_confidence),
+    simSubscriptionId: r.sim_subscription_id === null || r.sim_subscription_id === undefined ? null : n(r.sim_subscription_id),
+    status: s(r.status) as SmsObservation['status'],
+    transactionId: sn(r.transaction_id),
+    createdAt: n(r.created_at),
+  };
+}
+
+function toReview(r: Row): ReviewItem {
+  return {
+    id: s(r.id),
+    kind: s(r.kind) as ReviewKind,
+    status: s(r.status) as ReviewStatus,
+    transactionId: sn(r.transaction_id),
+    observationId: sn(r.observation_id),
+    relatedTransactionId: sn(r.related_transaction_id),
+    message: s(r.message),
+    createdAt: n(r.created_at),
+    resolvedAt: r.resolved_at === null ? null : n(r.resolved_at),
+  };
+}
+
+// ---------------------------------------------------------------------------
+
+export function institutionsRepo(x: SqlExecutor) {
+  return {
+    async list(): Promise<Institution[]> {
+      return (await x.all<Row>('SELECT * FROM institutions ORDER BY kind, name')).map(toInstitution);
+    },
+    async get(id: Id): Promise<Institution | null> {
+      const r = await x.first<Row>('SELECT * FROM institutions WHERE id = ?', [id]);
+      return r ? toInstitution(r) : null;
+    },
+    async insert(i: Institution): Promise<void> {
+      await x.run('INSERT INTO institutions (id, name, kind, aliases, is_builtin) VALUES (?, ?, ?, ?, ?)', [
+        i.id,
+        i.name,
+        i.kind,
+        JSON.stringify(i.aliases),
+        i.isBuiltin ? 1 : 0,
+      ]);
+    },
+    /** Records that the user confirmed `sender` belongs to `institutionId`. */
+    async confirmSender(sender: string, institutionId: Id, at: number): Promise<void> {
+      await x.run(
+        `INSERT INTO institution_senders (sender, institution_id, confirmed_at) VALUES (?, ?, ?)
+         ON CONFLICT(sender) DO UPDATE SET institution_id = excluded.institution_id, confirmed_at = excluded.confirmed_at`,
+        [sender.toUpperCase(), institutionId, at],
+      );
+    },
+    async listSenders(): Promise<{ sender: string; institutionId: Id; confirmedAt: number }[]> {
+      return (await x.all<Row>('SELECT * FROM institution_senders ORDER BY institution_id, sender')).map((r) => ({
+        sender: s(r.sender),
+        institutionId: s(r.institution_id),
+        confirmedAt: n(r.confirmed_at),
+      }));
+    },
+    /** Future messages from `sender` need confirming again; past records are untouched. */
+    async forgetSender(sender: string): Promise<void> {
+      await x.run('DELETE FROM institution_senders WHERE sender = ?', [sender.toUpperCase()]);
+    },
+    async institutionForSender(sender: string): Promise<Id | null> {
+      const r = await x.first<Row>('SELECT institution_id FROM institution_senders WHERE sender = ?', [
+        sender.toUpperCase(),
+      ]);
+      return r ? s(r.institution_id) : null;
+    },
+  };
+}
+
+export function accountsRepo(x: SqlExecutor) {
+  return {
+    async insert(a: Account): Promise<void> {
+      await x.run(
+        `INSERT INTO accounts (id, institution_id, name, kind, currency, number_hint, opening_balance_minor,
+           archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          a.id,
+          a.institutionId,
+          a.name,
+          a.kind,
+          a.currency,
+          a.numberHint,
+          a.openingBalanceMinor,
+          a.archived ? 1 : 0,
+          a.createdAt,
+          a.updatedAt,
+        ],
+      );
+    },
+    async get(id: Id): Promise<Account | null> {
+      const r = await x.first<Row>('SELECT * FROM accounts WHERE id = ?', [id]);
+      return r ? toAccount(r) : null;
+    },
+    async listActive(): Promise<Account[]> {
+      return (await x.all<Row>('SELECT * FROM accounts WHERE archived = 0 ORDER BY created_at')).map(toAccount);
+    },
+    async listByInstitution(institutionId: Id): Promise<Account[]> {
+      return (
+        await x.all<Row>('SELECT * FROM accounts WHERE archived = 0 AND institution_id = ? ORDER BY created_at', [
+          institutionId,
+        ])
+      ).map(toAccount);
+    },
+    async listAll(): Promise<Account[]> {
+      return (await x.all<Row>('SELECT * FROM accounts ORDER BY archived, created_at')).map(toAccount);
+    },
+    async update(
+      id: Id,
+      patch: Partial<Pick<Account, 'name' | 'numberHint' | 'archived' | 'openingBalanceMinor' | 'institutionId' | 'kind'>>,
+      at: number,
+    ): Promise<void> {
+      const cols: Record<string, string> = {
+        name: 'name',
+        numberHint: 'number_hint',
+        archived: 'archived',
+        openingBalanceMinor: 'opening_balance_minor',
+        institutionId: 'institution_id',
+        kind: 'kind',
+      };
+      const sets: string[] = [];
+      const params: SqlValue[] = [];
+      for (const [k, v] of Object.entries(patch)) {
+        const col = cols[k];
+        if (!col || v === undefined) continue;
+        sets.push(`${col} = ?`);
+        params.push(typeof v === 'boolean' ? (v ? 1 : 0) : (v as SqlValue));
+      }
+      if (sets.length === 0) return;
+      sets.push('updated_at = ?');
+      params.push(at, id);
+      await x.run(`UPDATE accounts SET ${sets.join(', ')} WHERE id = ?`, params);
+    },
+    async firstOfKind(kind: Account['kind']): Promise<Account | null> {
+      const r = await x.first<Row>('SELECT * FROM accounts WHERE archived = 0 AND kind = ? ORDER BY created_at', [
+        kind,
+      ]);
+      return r ? toAccount(r) : null;
+    },
+  };
+}
+
+export function categoriesRepo(x: SqlExecutor) {
+  return {
+    async list(): Promise<Category[]> {
+      return (await x.all<Row>('SELECT * FROM categories ORDER BY kind, name')).map((r) => ({
+        id: s(r.id),
+        name: s(r.name),
+        kind: s(r.kind) as Category['kind'],
+        isBuiltin: b(r.is_builtin),
+      }));
+    },
+    async exists(id: Id): Promise<boolean> {
+      return (await x.first<Row>('SELECT 1 AS ok FROM categories WHERE id = ?', [id])) !== null;
+    },
+  };
+}
+
+export function merchantsRepo(x: SqlExecutor) {
+  return {
+    async findByAlias(alias: string): Promise<Merchant | null> {
+      const r = await x.first<Row>(
+        `SELECT m.* FROM merchant_aliases a JOIN merchants m ON m.id = a.merchant_id WHERE a.alias = ?`,
+        [alias],
+      );
+      return r
+        ? { id: s(r.id), name: s(r.name), defaultCategoryId: sn(r.default_category_id), createdAt: n(r.created_at) }
+        : null;
+    },
+    async get(id: Id): Promise<Merchant | null> {
+      const r = await x.first<Row>('SELECT * FROM merchants WHERE id = ?', [id]);
+      return r
+        ? { id: s(r.id), name: s(r.name), defaultCategoryId: sn(r.default_category_id), createdAt: n(r.created_at) }
+        : null;
+    },
+    async insert(mr: Merchant): Promise<void> {
+      await x.run('INSERT INTO merchants (id, name, default_category_id, created_at) VALUES (?, ?, ?, ?)', [
+        mr.id,
+        mr.name,
+        mr.defaultCategoryId,
+        mr.createdAt,
+      ]);
+    },
+    async addAlias(alias: string, merchantId: Id, source: 'observed' | 'user'): Promise<void> {
+      await x.run(
+        `INSERT INTO merchant_aliases (alias, merchant_id, source) VALUES (?, ?, ?)
+         ON CONFLICT(alias) DO UPDATE SET merchant_id = excluded.merchant_id, source = excluded.source
+         WHERE excluded.source = 'user' OR merchant_aliases.source = 'observed'`,
+        [alias, merchantId, source],
+      );
+    },
+    async aliasesFor(id: Id): Promise<{ alias: string; source: string }[]> {
+      return (await x.all<Row>('SELECT alias, source FROM merchant_aliases WHERE merchant_id = ? ORDER BY alias', [id])).map(
+        (r) => ({ alias: s(r.alias), source: s(r.source) }),
+      );
+    },
+    async setDefaultCategory(id: Id, categoryId: Id | null): Promise<void> {
+      await x.run('UPDATE merchants SET default_category_id = ? WHERE id = ?', [categoryId, id]);
+    },
+  };
+}
+
+export interface TransactionQuery {
+  accountId?: Id;
+  direction?: Transaction['direction'];
+  amountMinor?: number;
+  from?: number;
+  to?: number;
+  flows?: readonly Transaction['flow'][];
+  sources?: readonly Transaction['source'][];
+  excludeIds?: readonly Id[];
+  withoutTransfer?: boolean;
+  categoryId?: Id;
+  merchantId?: Id;
+  /** Case-insensitive match on counterparty or note. */
+  search?: string;
+  confidences?: readonly Transaction['confidence'][];
+  limit?: number;
+}
+
+export function transactionsRepo(x: SqlExecutor) {
+  return {
+    async insert(t: Transaction): Promise<void> {
+      await x.run(
+        `INSERT INTO transactions (id, account_id, direction, amount_minor, currency, occurred_at, flow, kind,
+           category_id, merchant_id, counterparty, note, source, confidence, linked_transaction_id, transfer_id,
+           deleted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          t.id,
+          t.accountId,
+          t.direction,
+          t.amountMinor,
+          t.currency,
+          t.occurredAt,
+          t.flow,
+          t.kind,
+          t.categoryId,
+          t.merchantId,
+          t.counterparty,
+          t.note,
+          t.source,
+          t.confidence,
+          t.linkedTransactionId,
+          t.transferId,
+          t.deleted ? 1 : 0,
+          t.createdAt,
+          t.updatedAt,
+        ],
+      );
+    },
+    async get(id: Id): Promise<Transaction | null> {
+      const r = await x.first<Row>('SELECT * FROM transactions WHERE id = ?', [id]);
+      return r ? toTransaction(r) : null;
+    },
+    async update(
+      id: Id,
+      patch: Partial<
+        Pick<
+          Transaction,
+          | 'flow'
+          | 'kind'
+          | 'categoryId'
+          | 'merchantId'
+          | 'confidence'
+          | 'linkedTransactionId'
+          | 'transferId'
+          | 'source'
+          | 'deleted'
+          | 'note'
+          | 'occurredAt'
+          | 'amountMinor'
+        >
+      >,
+      at: number,
+    ): Promise<void> {
+      const cols: Record<string, string> = {
+        amountMinor: 'amount_minor',
+        flow: 'flow',
+        kind: 'kind',
+        categoryId: 'category_id',
+        merchantId: 'merchant_id',
+        confidence: 'confidence',
+        linkedTransactionId: 'linked_transaction_id',
+        transferId: 'transfer_id',
+        source: 'source',
+        deleted: 'deleted',
+        note: 'note',
+        occurredAt: 'occurred_at',
+      };
+      const sets: string[] = [];
+      const params: SqlValue[] = [];
+      for (const [k, v] of Object.entries(patch)) {
+        const col = cols[k];
+        if (!col || v === undefined) continue;
+        sets.push(`${col} = ?`);
+        params.push(typeof v === 'boolean' ? (v ? 1 : 0) : (v as SqlValue));
+      }
+      if (sets.length === 0) return;
+      sets.push('updated_at = ?');
+      params.push(at, id);
+      await x.run(`UPDATE transactions SET ${sets.join(', ')} WHERE id = ?`, params);
+    },
+    async find(q: TransactionQuery): Promise<Transaction[]> {
+      const where: string[] = ['deleted = 0'];
+      const p: SqlValue[] = [];
+      const eq = (clause: string, value: SqlValue | undefined) => {
+        if (value === undefined) return;
+        where.push(clause);
+        p.push(value);
+      };
+      eq('account_id = ?', q.accountId);
+      eq('direction = ?', q.direction);
+      eq('amount_minor = ?', q.amountMinor);
+      eq('occurred_at >= ?', q.from);
+      eq('occurred_at < ?', q.to);
+      eq('category_id = ?', q.categoryId);
+      eq('merchant_id = ?', q.merchantId);
+      if (q.search !== undefined && q.search.trim() !== '') {
+        const like = `%${q.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+        where.push("(counterparty LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')");
+        p.push(like, like);
+      }
+      if (q.confidences?.length) {
+        where.push(`confidence IN (${q.confidences.map(() => '?').join(',')})`);
+        p.push(...q.confidences);
+      }
+      if (q.withoutTransfer) where.push('transfer_id IS NULL');
+      if (q.flows?.length) {
+        where.push(`flow IN (${q.flows.map(() => '?').join(',')})`);
+        p.push(...q.flows);
+      }
+      if (q.sources?.length) {
+        where.push(`source IN (${q.sources.map(() => '?').join(',')})`);
+        p.push(...q.sources);
+      }
+      if (q.excludeIds?.length) {
+        where.push(`id NOT IN (${q.excludeIds.map(() => '?').join(',')})`);
+        p.push(...q.excludeIds);
+      }
+      const limit = q.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(q.limit))}` : '';
+      const rows = await x.all<Row>(
+        `SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC, created_at DESC${limit}`,
+        p,
+      );
+      return rows.map(toTransaction);
+    },
+    /** Refunds/reversals pointing at any of `ids`. */
+    async offsetsFor(ids: readonly Id[]): Promise<Transaction[]> {
+      if (ids.length === 0) return [];
+      const rows = await x.all<Row>(
+        `SELECT * FROM transactions WHERE deleted = 0 AND flow IN ('refund','reversal')
+         AND linked_transaction_id IN (${ids.map(() => '?').join(',')})`,
+        [...ids],
+      );
+      return rows.map(toTransaction);
+    },
+    async hasObservation(id: Id): Promise<boolean> {
+      return (await x.first<Row>('SELECT 1 AS ok FROM sms_observations WHERE transaction_id = ?', [id])) !== null;
+    },
+  };
+}
+
+export function transfersRepo(x: SqlExecutor) {
+  return {
+    async insert(t: Transfer): Promise<void> {
+      await x.run(
+        `INSERT INTO transfers (id, from_account_id, to_account_id, debit_transaction_id, credit_transaction_id,
+           amount_minor, fee_minor, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          t.id,
+          t.fromAccountId,
+          t.toAccountId,
+          t.debitTransactionId,
+          t.creditTransactionId,
+          t.amountMinor,
+          t.feeMinor,
+          t.status,
+          t.createdAt,
+        ],
+      );
+    },
+    async get(id: Id): Promise<Transfer | null> {
+      const r = await x.first<Row>('SELECT * FROM transfers WHERE id = ?', [id]);
+      return r ? toTransfer(r) : null;
+    },
+    async setStatus(id: Id, status: Transfer['status']): Promise<void> {
+      await x.run('UPDATE transfers SET status = ? WHERE id = ?', [status, id]);
+    },
+    async setAmounts(id: Id, amountMinor: Minor, feeMinor: Minor): Promise<void> {
+      await x.run('UPDATE transfers SET amount_minor = ?, fee_minor = ? WHERE id = ?', [amountMinor, feeMinor, id]);
+    },
+    async delete(id: Id): Promise<void> {
+      await x.run('DELETE FROM transfers WHERE id = ?', [id]);
+    },
+  };
+}
+
+export function observationsRepo(x: SqlExecutor) {
+  return {
+    async insert(o: SmsObservation): Promise<void> {
+      await x.run(
+        `INSERT INTO sms_observations (id, content_fingerprint, sender, received_at, institution_id, account_id,
+           kind, direction, amount_minor, currency, fee_minor, balance_minor, account_hint, reference_fingerprint,
+           reference_tail, counterparty, channel, template_id, template_version, parser_version, parse_confidence,
+           sim_subscription_id, status, transaction_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          o.id,
+          o.contentFingerprint,
+          o.sender,
+          o.receivedAt,
+          o.institutionId,
+          o.accountId,
+          o.kind,
+          o.direction,
+          o.amountMinor,
+          o.currency,
+          o.feeMinor,
+          o.balanceMinor,
+          o.accountHint,
+          o.referenceFingerprint,
+          o.referenceTail,
+          o.counterparty,
+          o.channel,
+          o.templateId,
+          o.templateVersion,
+          o.parserVersion,
+          o.parseConfidence,
+          o.simSubscriptionId,
+          o.status,
+          o.transactionId,
+          o.createdAt,
+        ],
+      );
+    },
+    async get(id: Id): Promise<SmsObservation | null> {
+      const r = await x.first<Row>('SELECT * FROM sms_observations WHERE id = ?', [id]);
+      return r ? toObservation(r) : null;
+    },
+    async byFingerprint(fp: string): Promise<SmsObservation[]> {
+      return (
+        await x.all<Row>("SELECT * FROM sms_observations WHERE content_fingerprint = ? AND status <> 'ignored'", [fp])
+      ).map(toObservation);
+    },
+    async byReference(refFp: string): Promise<SmsObservation[]> {
+      return (
+        await x.all<Row>("SELECT * FROM sms_observations WHERE reference_fingerprint = ? AND status <> 'ignored'", [
+          refFp,
+        ])
+      ).map(toObservation);
+    },
+    async link(id: Id, accountId: Id, transactionId: Id): Promise<void> {
+      await x.run("UPDATE sms_observations SET status = 'linked', account_id = ?, transaction_id = ? WHERE id = ?", [
+        accountId,
+        transactionId,
+        id,
+      ]);
+    },
+    /** True when this exact message (same keyed fingerprint and sender timestamp) is already stored. */
+    async isReplay(fp: string, receivedAt: number): Promise<boolean> {
+      const r = await x.first<Row>(
+        'SELECT 1 AS one FROM sms_observations WHERE content_fingerprint = ? AND received_at = ? LIMIT 1',
+        [fp, receivedAt],
+      );
+      return r !== null && r !== undefined;
+    },
+    async countByStatus(): Promise<Record<string, number>> {
+      const rows = await x.all<Row>('SELECT status, COUNT(*) AS c FROM sms_observations GROUP BY status');
+      const out: Record<string, number> = {};
+      for (const row of rows) out[s(row.status)] = n(row.c);
+      return out;
+    },
+    async lastReceivedAt(): Promise<number | null> {
+      const r = await x.first<Row>('SELECT MAX(received_at) AS t FROM sms_observations');
+      return r && r.t !== null && r.t !== undefined ? n(r.t) : null;
+    },
+    async listUnresolved(): Promise<SmsObservation[]> {
+      return (
+        await x.all<Row>("SELECT * FROM sms_observations WHERE status = 'unresolved_account' ORDER BY received_at")
+      ).map(toObservation);
+    },
+  };
+}
+
+export function reconciliationRepo(x: SqlExecutor) {
+  return {
+    async create(
+      id: Id,
+      kind: ReconciliationKind,
+      reason: string,
+      at: number,
+      members: { transactionId?: Id; observationId?: Id; role: ReconciliationRole }[],
+      status: ReconciliationStatus = 'auto',
+    ): Promise<void> {
+      await x.run('INSERT INTO reconciliation_groups (id, kind, status, reason, created_at) VALUES (?, ?, ?, ?, ?)', [
+        id,
+        kind,
+        status,
+        reason,
+        at,
+      ]);
+      for (const mem of members) {
+        await x.run(
+          'INSERT INTO reconciliation_members (group_id, transaction_id, observation_id, role) VALUES (?, ?, ?, ?)',
+          [id, mem.transactionId ?? null, mem.observationId ?? null, mem.role],
+        );
+      }
+    },
+    async setStatusForTransaction(transactionId: Id, kind: ReconciliationKind, status: ReconciliationStatus) {
+      await x.run(
+        `UPDATE reconciliation_groups SET status = ? WHERE kind = ? AND id IN
+           (SELECT group_id FROM reconciliation_members WHERE transaction_id = ?)`,
+        [status, kind, transactionId],
+      );
+    },
+    async setStatusForObservation(observationId: Id, kind: ReconciliationKind, status: ReconciliationStatus) {
+      await x.run(
+        `UPDATE reconciliation_groups SET status = ? WHERE kind = ? AND id IN
+           (SELECT group_id FROM reconciliation_members WHERE observation_id = ?)`,
+        [status, kind, observationId],
+      );
+    },
+    async groupsForTransaction(transactionId: Id): Promise<{ id: Id; kind: ReconciliationKind; status: string }[]> {
+      return (
+        await x.all<Row>(
+          `SELECT g.id, g.kind, g.status FROM reconciliation_groups g JOIN reconciliation_members mm
+             ON mm.group_id = g.id WHERE mm.transaction_id = ?`,
+          [transactionId],
+        )
+      ).map((r) => ({ id: s(r.id), kind: s(r.kind) as ReconciliationKind, status: s(r.status) }));
+    },
+  };
+}
+
+export function reviewRepo(x: SqlExecutor) {
+  return {
+    async open(item: Omit<ReviewItem, 'status' | 'resolvedAt'>): Promise<void> {
+      await x.run(
+        `INSERT INTO review_items (id, kind, status, transaction_id, observation_id, related_transaction_id, message,
+           created_at) VALUES (?, ?, 'open', ?, ?, ?, ?, ?)`,
+        [
+          item.id,
+          item.kind,
+          item.transactionId,
+          item.observationId,
+          item.relatedTransactionId,
+          item.message.slice(0, 200),
+          item.createdAt,
+        ],
+      );
+    },
+    async listOpen(): Promise<ReviewItem[]> {
+      return (await x.all<Row>("SELECT * FROM review_items WHERE status = 'open' ORDER BY created_at DESC")).map(
+        toReview,
+      );
+    },
+    async get(id: Id): Promise<ReviewItem | null> {
+      const r = await x.first<Row>('SELECT * FROM review_items WHERE id = ?', [id]);
+      return r ? toReview(r) : null;
+    },
+    async close(id: Id, status: 'resolved' | 'dismissed', at: number): Promise<void> {
+      await x.run('UPDATE review_items SET status = ?, resolved_at = ? WHERE id = ?', [status, at, id]);
+    },
+    async closeForTransaction(transactionId: Id, kinds: readonly ReviewKind[], at: number): Promise<void> {
+      await x.run(
+        `UPDATE review_items SET status = 'resolved', resolved_at = ? WHERE status = 'open'
+           AND (transaction_id = ? OR related_transaction_id = ?) AND kind IN (${kinds.map(() => '?').join(',')})`,
+        [at, transactionId, transactionId, ...kinds],
+      );
+    },
+  };
+}
+
+export function correctionsRepo(x: SqlExecutor) {
+  return {
+    async record(
+      id: Id,
+      transactionId: Id | null,
+      field: CorrectionField,
+      previous: unknown,
+      next: unknown,
+      at: number,
+    ): Promise<void> {
+      await x.run(
+        `INSERT INTO user_corrections (id, transaction_id, field, previous_value, new_value, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [id, transactionId, field, JSON.stringify(previous ?? null), JSON.stringify(next ?? null), at],
+      );
+    },
+    async forTransaction(transactionId: Id) {
+      return x.all<Row>('SELECT * FROM user_corrections WHERE transaction_id = ? ORDER BY created_at', [transactionId]);
+    },
+  };
+}
+
+function toPhone(r: Row): PhoneNumber {
+  const slot = r.sim_slot === null ? null : Number(r.sim_slot);
+  return {
+    id: s(r.id),
+    label: s(r.label),
+    carrier: s(r.carrier) as PhoneNumber['carrier'],
+    simSlot: slot === 1 || slot === 2 ? slot : null,
+    numberHint: sn(r.number_hint),
+    subscriptionId: r.subscription_id === null || r.subscription_id === undefined ? null : n(r.subscription_id),
+    createdAt: n(r.created_at),
+  };
+}
+
+/**
+ * Phones/SIMs. Never proof of ownership. The ingest engine reads them only to
+ * break a tie between accounts the user already owns at one institution.
+ */
+export function phonesRepo(x: SqlExecutor) {
+  return {
+    async list(): Promise<PhoneNumber[]> {
+      return (await x.all<Row>('SELECT * FROM phone_numbers ORDER BY sim_slot IS NULL, sim_slot, created_at')).map(toPhone);
+    },
+    async get(id: Id): Promise<PhoneNumber | null> {
+      const r = await x.first<Row>('SELECT * FROM phone_numbers WHERE id = ?', [id]);
+      return r ? toPhone(r) : null;
+    },
+    async insert(p: PhoneNumber): Promise<void> {
+      await x.run(
+        'INSERT INTO phone_numbers (id, label, carrier, sim_slot, number_hint, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+        [p.id, p.label, p.carrier, p.simSlot, p.numberHint, p.createdAt],
+      );
+    },
+    async update(p: PhoneNumber): Promise<void> {
+      await x.run('UPDATE phone_numbers SET label = ?, carrier = ?, sim_slot = ?, number_hint = ? WHERE id = ?', [
+        p.label,
+        p.carrier,
+        p.simSlot,
+        p.numberHint,
+        p.id,
+      ]);
+    },
+    async delete(id: Id): Promise<void> {
+      await x.run('DELETE FROM phone_numbers WHERE id = ?', [id]);
+    },
+    /** Learned routing hint; a subscription id points to at most one phone. */
+    async setSubscription(id: Id, subscriptionId: number | null): Promise<void> {
+      if (subscriptionId !== null) {
+        await x.run('UPDATE phone_numbers SET subscription_id = NULL WHERE subscription_id = ? AND id <> ?', [
+          subscriptionId,
+          id,
+        ]);
+      }
+      await x.run('UPDATE phone_numbers SET subscription_id = ? WHERE id = ?', [subscriptionId, id]);
+    },
+    async bySubscription(subscriptionId: number): Promise<PhoneNumber | null> {
+      const r = await x.first<Row>('SELECT * FROM phone_numbers WHERE subscription_id = ?', [subscriptionId]);
+      return r ? toPhone(r) : null;
+    },
+    async links(): Promise<AccountPhoneLink[]> {
+      return (await x.all<Row>('SELECT * FROM account_phone_links ORDER BY created_at')).map((r) => ({
+        accountId: s(r.account_id),
+        phoneId: s(r.phone_id),
+        relation: s(r.relation) as AccountPhoneLink['relation'],
+      }));
+    },
+    async link(l: AccountPhoneLink, at: number): Promise<void> {
+      await x.run(
+        'INSERT OR IGNORE INTO account_phone_links (account_id, phone_id, relation, created_at) VALUES (?, ?, ?, ?)',
+        [l.accountId, l.phoneId, l.relation, at],
+      );
+    },
+    async unlink(l: AccountPhoneLink): Promise<void> {
+      await x.run('DELETE FROM account_phone_links WHERE account_id = ? AND phone_id = ? AND relation = ?', [
+        l.accountId,
+        l.phoneId,
+        l.relation,
+      ]);
+    },
+  };
+}
+
+export function settingsRepo(x: SqlExecutor) {
+  return {
+    async get(key: string): Promise<string | null> {
+      const r = await x.first<Row>('SELECT value FROM app_settings WHERE key = ?', [key]);
+      return r ? s(r.value) : null;
+    },
+    async set(key: string, value: string, at: number): Promise<void> {
+      await x.run(
+        `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        [key, value, at],
+      );
+    },
+  };
+}
+
+export interface AccountActivity {
+  accountId: Id;
+  transactionCount: number;
+  smsCount: number;
+  needsReviewCount: number;
+  lastActivityAt: number | null;
+}
+
+/** Read-only aggregate queries (counts and dates only; money totals come from the engine). */
+export function insightsRepo(x: SqlExecutor) {
+  return {
+    async accountActivity(from: number, to: number): Promise<AccountActivity[]> {
+      const rows = await x.all<Row>(
+        `SELECT a.id AS account_id,
+           COUNT(t.id) AS tx_count,
+           SUM(CASE WHEN t.source = 'sms' THEN 1 ELSE 0 END) AS sms_count,
+           SUM(CASE WHEN t.confidence IN ('needs_review','probable') THEN 1 ELSE 0 END) AS review_count,
+           MAX(t.occurred_at) AS last_at
+         FROM accounts a
+         LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted = 0 AND t.occurred_at >= ? AND t.occurred_at < ?
+         WHERE a.archived = 0
+         GROUP BY a.id ORDER BY a.created_at`,
+        [from, to],
+      );
+      return rows.map((r) => ({
+        accountId: s(r.account_id),
+        transactionCount: n(r.tx_count),
+        smsCount: Number(r.sms_count ?? 0),
+        needsReviewCount: Number(r.review_count ?? 0),
+        lastActivityAt: r.last_at === null || r.last_at === undefined ? null : n(r.last_at),
+      }));
+    },
+    /** Expenses the engine could not categorise and the user has not confirmed. */
+    async uncategorizedExpenseIds(limit = 50): Promise<Id[]> {
+      const rows = await x.all<Row>(
+        `SELECT id FROM transactions WHERE deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
+           AND confidence <> 'user_verified' ORDER BY occurred_at DESC LIMIT ?`,
+        [limit],
+      );
+      return rows.map((r) => s(r.id));
+    },
+    async merchantStats(merchantId: Id): Promise<{ count: number; firstAt: number | null; lastAt: number | null }> {
+      const r = await x.first<Row>(
+        `SELECT COUNT(*) AS c, MIN(occurred_at) AS f, MAX(occurred_at) AS l FROM transactions
+         WHERE deleted = 0 AND merchant_id = ?`,
+        [merchantId],
+      );
+      return {
+        count: n(r?.c ?? 0),
+        firstAt: r?.f === null || r?.f === undefined ? null : n(r.f),
+        lastAt: r?.l === null || r?.l === undefined ? null : n(r.l),
+      };
+    },
+    async observationForTransaction(transactionId: Id): Promise<SmsObservation | null> {
+      const r = await x.first<Row>('SELECT * FROM sms_observations WHERE transaction_id = ? ORDER BY received_at LIMIT 1', [
+        transactionId,
+      ]);
+      return r ? toObservation(r) : null;
+    },
+    async correctionCount(transactionId: Id): Promise<number> {
+      const r = await x.first<Row>('SELECT COUNT(*) AS c FROM user_corrections WHERE transaction_id = ?', [transactionId]);
+      return n(r?.c ?? 0);
+    },
+  };
+}
+
+export function repos(x: SqlExecutor) {
+  return {
+    institutions: institutionsRepo(x),
+    accounts: accountsRepo(x),
+    categories: categoriesRepo(x),
+    merchants: merchantsRepo(x),
+    transactions: transactionsRepo(x),
+    transfers: transfersRepo(x),
+    observations: observationsRepo(x),
+    reconciliation: reconciliationRepo(x),
+    reviews: reviewRepo(x),
+    corrections: correctionsRepo(x),
+    phones: phonesRepo(x),
+    settings: settingsRepo(x),
+    insights: insightsRepo(x),
+  };
+}
+
+export type Repos = ReturnType<typeof repos>;

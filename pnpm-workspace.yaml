@@ -1,0 +1,8 @@
+allowBuilds:
+  '@parcel/watcher': false
+minimumReleaseAgeExclude:
+  - '@expo-google-fonts/fraunces@0.4.2'
+  - '@types/node@22.20.8'
+permissions:
+  expo-sqlite:
+    skills: false
