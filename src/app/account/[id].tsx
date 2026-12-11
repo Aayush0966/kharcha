@@ -4,6 +4,8 @@ import { Alert, StyleSheet, Switch, View } from 'react-native';
 
 import type { PhoneRelation } from '../../domain/models';
 import { formatMinor, parseAmountToMinor } from '../../domain/money';
+import { AccountSummary } from '../../features/accounts/AccountSummary';
+import { useMonth } from '../../state/useMonth';
 import { loadAccount } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
 import { linkPhone, setAccountArchived, updateAccount } from '../../services/manage';
@@ -33,13 +35,13 @@ export default function AccountScreen() {
   const { palette } = useTheme();
   const act = useLedgerAction();
   const snack = useSnack();
-  const [now] = useState(() => Date.now());
+  const { now, period } = useMonth();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [hint, setHint] = useState('');
   const [opening, setOpening] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const q = useLedgerQuery((ctx) => loadAccount(ctx, id), [id], `account:${id}`);
+  const q = useLedgerQuery((ctx) => loadAccount(ctx, id, period), [id, period.from], `account:${id}:${period.from}`);
 
   if (q.status !== 'ready') {
     return (
@@ -119,6 +121,7 @@ export default function AccountScreen() {
         </View>
       ) : (
         <>
+          <AccountSummary report={d.report} accountId={id} />
           <SectionHead title="Details" />
           <Fact term="Type" value={KIND_NAME[a.kind]} />
           <Fact term="Institution" value={inst?.name ?? 'Not set'} />

@@ -6,6 +6,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { useLedger } from './LedgerProvider';
 
 interface AppStateValue {
+  firstSetup: boolean;
   onboarded: boolean;
   completeOnboarding: (sms: SmsChoice) => Promise<void>;
   setAppearance: (a: Appearance) => Promise<void>;
@@ -24,13 +25,15 @@ export function useAppState(): AppStateValue {
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { ctx } = useLedger();
   const { setPreference, setAccent } = useTheme();
+  const [firstSetup, setFirstSetup] = useState(false);
   const [state, setState] = useState<{ loaded: boolean; onboarded: boolean }>({ loaded: false, onboarded: false });
 
   useEffect(() => {
     let live = true;
-    Promise.all([getSetting(ctx, SETTING.onboardedAt), getSetting(ctx, SETTING.appearance), getSetting(ctx, SETTING.themeAccent)])
-      .then(([onboardedAt, appearance, accent]) => {
+    Promise.all([getSetting(ctx, SETTING.onboardedAt), getSetting(ctx, SETTING.appearance), getSetting(ctx, SETTING.themeAccent), getSetting(ctx, SETTING.setupHistory)])
+      .then(([onboardedAt, appearance, accent, history]) => {
         if (!live) return;
+        setFirstSetup(history !== 'manual' && onboardedAt === null);
         if (appearance === 'light' || appearance === 'dark' || appearance === 'system') setPreference(appearance);
         if (isAccentId(accent)) setAccent(accent);
         setState({ loaded: true, onboarded: onboardedAt !== null });
@@ -69,8 +72,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   // Stable, so the navigator and screens do not re-render for it.
   const value = useMemo(
-    () => ({ onboarded: state.onboarded, completeOnboarding, setAppearance, setThemeAccent }),
-    [state.onboarded, completeOnboarding, setAppearance, setThemeAccent],
+    () => ({ firstSetup, onboarded: state.onboarded, completeOnboarding, setAppearance, setThemeAccent }),
+    [firstSetup, state.onboarded, completeOnboarding, setAppearance, setThemeAccent],
   );
   if (!state.loaded) return null;
   return (

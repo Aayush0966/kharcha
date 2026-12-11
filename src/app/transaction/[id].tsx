@@ -20,6 +20,7 @@ import {
 import {
   confirmTransfer,
   correctCategory,
+  createCategoryForTransaction,
   deleteTransaction,
   markAsTransfer,
   setExcluded,
@@ -36,7 +37,8 @@ import { Fact } from '../../ui/Facts';
 import { Field } from '../../ui/Field';
 import { Highlight } from '../../ui/Highlight';
 import { Illustration } from '../../ui/Illustration';
-import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
+import { TransactionCategories } from '../../ui/TransactionCategories';
+import { AccountPicker } from '../../ui/Pickers';
 import { Rule, SectionHead } from '../../ui/Rule';
 import { Screen, TopBar } from '../../ui/Screen';
 import { useSnack } from '../../ui/Snackbar';
@@ -55,7 +57,7 @@ export default function TransactionScreen() {
   const snack = useSnack();
   const act = useLedgerAction();
   const [now] = useState(() => Date.now());
-  const [editing, setEditing] = useState<Editing>(null);
+  const [editing, setEditing] = useState<Editing>('category');
   const [amountText, setAmountText] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [transferTo, setTransferTo] = useState<string | null>(null);
@@ -151,6 +153,40 @@ export default function TransactionScreen() {
         {status.needsReview ? <ReviewTag label={status.label} /> : null}
       </View>
 
+      {tx.flow === 'expense' || tx.flow === 'income' ? (
+        <>
+          <Button
+            kind="quiet"
+            icon="edit"
+            label={editing === 'category' ? 'Close categories' : 'Change category'}
+            onPress={() => setEditing(editing === 'category' ? null : 'category')}
+            testID="edit-category"
+          />
+          {editing === 'category' ? (
+            <TransactionCategories
+              amount={displayAmount(tx)}
+              categories={[...l.categories.values()]}
+              kind={tx.flow === 'income' ? 'income' : 'expense'}
+              value={tx.categoryId}
+              onCreate={async (name) => {
+                const result = await act((ctx) => createCategoryForTransaction(ctx, tx.id, name));
+                if (result.ok) {
+                  snack(`Saved under ${result.value.name}`);
+                  setEditing(null);
+                }
+                return result;
+              }}
+              onChange={(cid) =>
+                run(
+                  (ctx) => correctCategory(ctx, tx.id, cid),
+                  d.merchant ? `Category changed. Future ${d.merchant.name} payments will use it` : 'Category changed',
+                )
+              }
+            />
+          ) : null}
+        </>
+      ) : null}
+
       {d.reviews.map((r) => (
         <View key={r.id} style={[styles.notice, { borderColor: palette.review }]}>
           <Txt variant="body" tone="inkSoft">
@@ -204,7 +240,7 @@ export default function TransactionScreen() {
       <SectionHead title="Details" />
       <Fact term="Date" value={`${shortDate(tx.occurredAt, now)}, ${clockTime(tx.occurredAt)}`} mono />
       <Fact term="Account" value={accountLabel(account, l.institutions)} />
-      {tx.flow === 'expense' || isOffset ? (
+      {tx.flow === 'expense' || tx.flow === 'income' || isOffset ? (
         <Highlight watch={tx.categoryId}>
           <Fact term="Category" value={categoryName(tx.categoryId, l)} />
         </Highlight>
@@ -284,31 +320,6 @@ export default function TransactionScreen() {
       <SectionHead title="Correct" />
       {status.needsReview ? (
         <Button kind="secondary" icon="check" label="It’s right as recorded" onPress={() => run((ctx) => confirmTransaction(ctx, tx.id), 'Marked as checked', 'confirm')} testID="confirm-tx" />
-      ) : null}
-
-      {tx.flow === 'expense' || tx.flow === 'income' ? (
-        <>
-          <Button
-            kind="quiet"
-            icon="edit"
-            label={editing === 'category' ? 'Close categories' : 'Change category'}
-            onPress={() => setEditing(editing === 'category' ? null : 'category')}
-            testID="edit-category"
-          />
-          {editing === 'category' ? (
-            <CategoryPicker
-              categories={[...l.categories.values()]}
-              kind={tx.flow === 'income' ? 'income' : 'expense'}
-              value={tx.categoryId}
-              onChange={(cid) =>
-                run(
-                  (ctx) => correctCategory(ctx, tx.id, cid),
-                  d.merchant ? `Category changed; future ${d.merchant.name} payments will use it` : 'Category changed',
-                )
-              }
-            />
-          ) : null}
-        </>
       ) : null}
 
       <Button

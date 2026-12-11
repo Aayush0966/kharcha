@@ -1,4 +1,4 @@
-import { BUILTIN_CATEGORIES, CATEGORY } from '../domain/categories';
+import { CATEGORY, selectableCategory } from '../domain/categories';
 import type { Id } from '../domain/models';
 import { formatLocalDate, NPT_OFFSET_MS, type Period } from '../domain/time';
 import type { EngineContext } from '../engine/context';
@@ -42,6 +42,7 @@ export async function findAlreadyRecorded(ctx: EngineContext, accountId: Id, row
 }
 
 export async function importRows(ctx: EngineContext, accountId: Id, rows: readonly ImportRow[], fileName: string): Promise<number> {
+  const categories = (await repos(ctx.db).categories.list()).filter(selectableCategory);
   const note = `Imported from ${fileName}`.slice(0, 120);
   return addImported(
     ctx,
@@ -51,7 +52,7 @@ export async function importRows(ctx: EngineContext, accountId: Id, rows: readon
       amountMinor: r.amountMinor,
       occurredAt: r.occurredAt,
       counterparty: r.description || null,
-      categoryId: BUILTIN_CATEGORIES.find((c) => c.name === r.category && c.kind === (r.direction === 'debit' ? 'expense' : 'income'))?.id
+      categoryId: categories.find((c) => c.name === r.category && c.kind === (r.direction === 'debit' ? 'expense' : 'income'))?.id
         ?? (r.direction === 'debit' ? categorizeByKeywords(r.description) : CATEGORY.otherIncome),
       note: r.note ?? note,
     })),

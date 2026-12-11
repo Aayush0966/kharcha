@@ -270,6 +270,12 @@ export function accountsRepo(x: SqlExecutor) {
 
 export function categoriesRepo(x: SqlExecutor) {
   return {
+    async insert(category: Category): Promise<void> {
+      await x.run(
+        'INSERT INTO categories (id, name, kind, is_builtin) VALUES (?, ?, ?, ?)',
+        [category.id, category.name, category.kind, category.isBuiltin ? 1 : 0],
+      );
+    },
     async list(): Promise<Category[]> {
       return (await x.all<Row>('SELECT * FROM categories ORDER BY kind, name')).map((r) => ({
         id: s(r.id),
@@ -817,6 +823,12 @@ export function reviewRepo(x: SqlExecutor) {
           item.createdAt,
         ],
       );
+    },
+    async openForTransaction(id: Id): Promise<ReviewItem[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM review_items WHERE status = 'open' AND (transaction_id = ? OR related_transaction_id = ?)
+         ORDER BY created_at DESC`, [id, id],
+      )).map(toReview);
     },
     async listOpen(): Promise<ReviewItem[]> {
       return (await x.all<Row>("SELECT * FROM review_items WHERE status = 'open' ORDER BY created_at DESC")).map(

@@ -1,13 +1,16 @@
-import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, View, type LayoutRectangle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 
+import { selectableCategory } from '../domain/categories';
 import type { Account, Category, Id, Institution } from '../domain/models';
 import { accountLabel } from '../features/present';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
+import { Button } from './Button';
 import { CategoryMark } from './CategoryMark';
+import { Field } from './Field';
 import { Tap } from './Tap';
 import { Txt } from './Text';
 
@@ -17,25 +20,85 @@ export function CategoryPicker({
   kind,
   value,
   onChange,
+  onCreate,
+  drop,
 }: {
   categories: Category[];
   kind: 'expense' | 'income';
   value: Id | null;
   onChange: (id: Id) => void;
+  drop?: {
+    handle: React.ReactNode;
+    hover: string | null;
+    measure: (id: string, rect: LayoutRectangle) => void;
+  };
+  onCreate?: (name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   const m = useMotion();
-  const list = categories.filter((c) => c.kind === kind);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const pending = useRef(false);
+
+  if (draft !== null && onCreate) {
+    const save = async () => {
+      const name = draft.trim();
+      if (!name || pending.current) return;
+      pending.current = true;
+      setSaving(true);
+      try {
+        const result = await onCreate(name);
+        if (result.ok) setDraft(null);
+        else setError(result.error);
+      } finally {
+        pending.current = false;
+        setSaving(false);
+      }
+    };
+    return (
+      <View style={styles.categoryForm}>
+        <Field
+          label="Category name"
+          value={draft}
+          onChangeText={(name) => {
+            setDraft(name);
+            setError(null);
+          }}
+          placeholder={kind === 'expense' ? 'e.g. Bike repairs' : 'e.g. Freelance work'}
+          maxLength={60}
+          editable={!saving}
+          error={error}
+          returnKeyType="done"
+          onSubmitEditing={() => void save()}
+        />
+        <View style={styles.categoryActions}>
+          <Button label="Save category" disabled={!draft.trim()} busy={saving} onPress={() => void save()} />
+          <Button kind="quiet" label="Cancel" disabled={saving} onPress={() => setDraft(null)} />
+        </View>
+      </View>
+    );
+  }
+
   return (
-    <Animated.View entering={m.enter} style={styles.grid} accessibilityRole="radiogroup" testID="category-picker">
-      {list.map((c) => (
-        <CategoryCell key={c.id} category={c} selected={c.id === value} onPress={() => onChange(c.id)} />
-      ))}
-    </Animated.View>
+    <View>
+      {onCreate ? (
+        <Button kind="quiet" icon="plus" label="Create category" onPress={() => {
+          setError(null);
+          setDraft('');
+        }} />
+      ) : null}
+      <Animated.View entering={m.enter} style={styles.grid} accessibilityRole="radiogroup" testID="category-picker">
+        {drop?.handle}
+        {categories.filter((c) => c.kind === kind && selectableCategory(c)).map((c) => (
+          <CategoryCell key={c.id} category={c} measure={drop?.measure} selected={c.id === (drop?.hover ?? value)} onPress={() => onChange(c.id)} />
+        ))}
+      </Animated.View>
+    </View>
   );
 }
 
 /** One option: the border inks in and the mark gives a small press of acknowledgement when chosen. */
-function CategoryCell({ category, selected, onPress }: { category: Category; selected: boolean; onPress: () => void }) {
+function CategoryCell({ category, selected, onPress, measure }: { measure?: (id: string, rect: LayoutRectangle) => void; category: Category; selected: boolean; onPress: () => void }) {
   const { palette, look } = useTheme();
   const m = useMotion();
   const pop = useSharedValue(1);
@@ -47,6 +110,7 @@ function CategoryCell({ category, selected, onPress }: { category: Category; sel
     <Tap
       accessibilityRole="radio"
       accessibilityState={{ checked: selected }}
+      onLayout={measure ? e => measure(category.id, e.nativeEvent.layout) : undefined}
       accessibilityLabel={category.name}
       haptics="selection"
       onPress={onPress}
@@ -138,8 +202,10 @@ export function AccountPicker({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  categoryForm: { marginBottom: space.sm },
+  categoryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginVertical: space.sm },
-  cell: { width: '48.5%', flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md },
+  cell: { width: '48%', flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md },
   list: { gap: space.sm, marginVertical: space.sm },
   accountRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, paddingHorizontal: space.md },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

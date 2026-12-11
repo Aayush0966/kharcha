@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { StyleSheet, View } from 'react-native';
 
 import type { EngineContext } from '../engine/context';
+import { setSetting, SETTING } from '../services/manage';
 import { resolveWaitingMessages } from '../services/ledger';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -52,10 +53,11 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   const ctxRef = useRef<EngineContext | null>(null);
   const recovery = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
 
-  const open = useCallback(() => {
+  const open = useCallback((afterErase = false) => {
     backend
       .open()
-      .then((ctx) => {
+      .then(async (ctx) => {
+        if (afterErase) await setSetting(ctx, SETTING.setupHistory, 'manual');
         ctxRef.current = ctx;
         setBoot({ state: 'ready', ctx });
       })
@@ -81,7 +83,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
     if (ctx) await ctx.db.close();
     await backend.erase();
     setVersion((v) => v + 1);
-    open();
+    open(true);
   }, [backend, open]);
 
   // Stable while the ledger is unchanged, so a theme change does not re-render every ledger consumer.
@@ -138,7 +140,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
             onPress={async () => {
               await backend.erase();
               setBoot({ state: 'loading' });
-              open();
+              open(true);
             }}
           />
         ) : (

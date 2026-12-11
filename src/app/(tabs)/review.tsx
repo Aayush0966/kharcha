@@ -6,7 +6,7 @@ import type { Id, ReviewKind, Transaction } from '../../domain/models';
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
 import { accountLabel, money } from '../../features/present';
-import { assignObservationAccount, closeReview, confirmTransfer, correctCategory, markAsTransfer, unlinkTransfer } from '../../services/ledger';
+import { assignObservationAccount, closeReview, confirmTransfer, correctCategory, createCategoryForTransaction, markAsTransfer, unlinkTransfer } from '../../services/ledger';
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { space } from '../../theme/tokens';
@@ -190,6 +190,8 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
 
 function UncategorizedCard({ tx, lookups, now }: { tx: Transaction; lookups: Lookups; now: number }) {
   const { run, busy } = useReviewAction();
+  const act = useLedgerAction();
+  const snack = useSnack();
   const [picking, setPicking] = useState(false);
   return (
     <Card testID={`uncat-${tx.id}`}>
@@ -201,6 +203,11 @@ function UncategorizedCard({ tx, lookups, now }: { tx: Transaction; lookups: Loo
           categories={[...lookups.categories.values()]}
           kind="expense"
           value={null}
+          onCreate={async (name) => {
+            const result = await act((ctx) => createCategoryForTransaction(ctx, tx.id, name));
+            if (result.ok) snack(`Saved under ${result.value.name}`);
+            return result;
+          }}
           onChange={(categoryId) => void run(
             (ctx) => correctCategory(ctx, tx.id, categoryId),
             tx.merchantId ? 'Saved. Kharcha will remember this payee.' : 'Category saved',
@@ -271,6 +278,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
       initialNumToRender={8}
       maxToRenderPerBatch={8}
       windowSize={5}
+      keyboardShouldPersistTaps="handled"
     />
   );
 }

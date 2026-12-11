@@ -30,6 +30,10 @@ test('six Nepal months cross the new year, include fees and ignore transfers, ex
   await deleteTransaction(ctx, removed.id);
   const excluded = await addExpense(ctx, { ...base, amountMinor: 4_000 });
   await setExcluded(ctx, excluded.id, true);
+  const bankReports = await monthlyReports(ctx, jan, cash.id);
+  expect(bankReports[5]).toMatchObject({ income: 450_000, spending: { totalMinor: 80_300, transferFeesMinor: 250 } });
+  const walletReports = await monthlyReports(ctx, jan, wallet.id);
+  expect(walletReports[5]).toMatchObject({ income: 0, spending: { totalMinor: 0 }, net: 0 });
   const reports = await monthlyReports(ctx, jan);
   expect(reports).toHaveLength(6);
   expect(reports[0]).toMatchObject({ period: shiftMonthNpt(jan.from, -5), income: 0, net: 0 });

@@ -10,21 +10,14 @@ import type { SchemeName } from './tokens';
  * the only signal: category names are always shown next to marks.
  */
 const PIGMENTS: Record<string, readonly [light: string, dark: string]> = {
+  [CATEGORY.emi]: ['#3D4F8C', '#8C9EDB'],
   [CATEGORY.food]: ['#B4533C', '#E08A72'],
   [CATEGORY.groceries]: ['#3E7C6B', '#79B9A6'],
-  [CATEGORY.transport]: ['#3D4F8C', '#8C9EDB'],
   [CATEGORY.fuel]: ['#7A4E2D', '#C49470'],
-  [CATEGORY.utilities]: ['#A07419', '#D9B060'],
   [CATEGORY.mobileInternet]: ['#2C6E8F', '#6FB2D3'],
   [CATEGORY.rent]: ['#5A5F6B', '#A4AAB6'],
-  [CATEGORY.health]: ['#A2436A', '#DB86A9'],
-  [CATEGORY.education]: ['#646C2B', '#B2BA6D'],
   [CATEGORY.shopping]: ['#6E4A86', '#B394CC'],
   [CATEGORY.entertainment]: ['#B85A24', '#EE9A66'],
-  [CATEGORY.travel]: ['#2F5FA0', '#7EA6E0'],
-  [CATEGORY.fees]: ['#4C4A46', '#A9A59D'],
-  [CATEGORY.taxes]: ['#8B3A2F', '#CF7D70'],
-  [CATEGORY.insurance]: ['#4F6B3E', '#97B583'],
   [CATEGORY.family]: ['#B07617', '#E9B65A'],
   [CATEGORY.cash]: ['#6A5A44', '#B5A386'],
   [CATEGORY.otherExpense]: ['#857B6E', '#A89E90'],
@@ -39,10 +32,11 @@ const FALLBACK: readonly [string, string] = ['#857B6E', '#A89E90'];
 const cache = new Map<string, string>();
 
 export function categoryColor(categoryId: string | null, scheme: SchemeName): string {
-  const key = `${scheme}:${categoryId}`;
+  const pigment = categoryId && Object.hasOwn(PIGMENTS, categoryId) ? categoryId : null;
+  const key = `${scheme}:${pigment}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const pair = (categoryId && PIGMENTS[categoryId]) || FALLBACK;
+  const pair = pigment ? PIGMENTS[pigment]! : FALLBACK;
   const { family, mode } = describeVariant(scheme);
   const base = mode === 'light' ? pair[0] : pair[1];
   const out = family.pigment.amount > 0 ? mix(base, family.pigment[mode], family.pigment.amount) : base;

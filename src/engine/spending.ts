@@ -30,7 +30,7 @@ export interface SpendingSummary {
  * - An unlinked refund/reversal in the period reduces its category, floored at
  *   zero for that category.
  * - Fees charged on a transfer between owned accounts (debit leg larger than
- *   credit leg) are spending, under "Fees & charges".
+ *   credit leg) are spending, under "Other expense".
  */
 export function computeSpending(input: {
   expenses: readonly Transaction[];
@@ -74,7 +74,7 @@ export function computeSpending(input: {
   }
 
   const fees = sumMinor(input.transferFees.map((t) => t.feeMinor));
-  if (fees > 0) add(CATEGORY.fees, fees);
+  if (fees > 0) add(CATEGORY.otherExpense, fees);
 
   const list = [...byCategory.entries()]
     .filter(([, amt]) => amt > 0)
@@ -92,17 +92,18 @@ export function computeSpending(input: {
 }
 
 /** Loads what computeSpending needs for a period and runs it. */
-export async function spendingForPeriod(x: SqlExecutor, period: Period): Promise<SpendingSummary> {
+export async function spendingForPeriod(x: SqlExecutor, period: Period, accountId?: Id): Promise<SpendingSummary> {
   const r = repos(x);
-  const expenses = await r.transactions.find({ from: period.from, to: period.to, flows: ['expense'] });
+  const expenses = await r.transactions.find({ accountId, from: period.from, to: period.to, flows: ['expense'] });
   const linkedOffsets = await r.transactions.offsetsFor(expenses.map((e) => e.id));
   const unlinkedOffsets = (
-    await r.transactions.find({ from: period.from, to: period.to, flows: ['refund', 'reversal'] })
+    await r.transactions.find({ accountId, from: period.from, to: period.to, flows: ['refund', 'reversal'] })
   ).filter((t) => t.linkedTransactionId === null);
   const feeRows = await x.all<{ fee_minor: number }>(
     `SELECT tr.fee_minor FROM transfers tr JOIN transactions t ON t.id = tr.debit_transaction_id
-     WHERE tr.fee_minor > 0 AND t.deleted = 0 AND t.occurred_at >= ? AND t.occurred_at < ?`,
-    [period.from, period.to],
+     WHERE tr.fee_minor > 0 AND t.deleted = 0 AND t.occurred_at >= ? AND t.occurred_at < ?
+     ${accountId ? 'AND t.account_id = ?' : ''}`,
+    accountId ? [period.from, period.to, accountId] : [period.from, period.to],
   );
   return computeSpending({
     expenses,

@@ -1,5 +1,5 @@
-import { CATEGORY } from '../domain/categories';
-import type { Account, AccountKind, Flow, Id, Transaction } from '../domain/models';
+import { CATEGORY, selectableCategory } from '../domain/categories';
+import type { Account, AccountKind, Category, Flow, Id, Transaction } from '../domain/models';
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
 import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
@@ -246,16 +246,50 @@ export async function deleteTransaction(ctx: EngineContext, id: Id): Promise<voi
 // user_verified, so the engine never changes it again.
 // ---------------------------------------------------------------------------
 
+async function insertCustomCategory(o: Ops, label: string, kind: 'expense' | 'income'): Promise<Category> {
+  const name = label.normalize('NFC').trim().replace(/\s+/g, ' ');
+  if (!name || name.length > 60) throw new LedgerError('Enter a category name between 1 and 60 characters.');
+  const categories = await o.r.categories.list();
+  if (categories.some((category) => selectableCategory(category) && category.kind === kind && category.name.toLowerCase() === name.toLowerCase())) {
+    throw new LedgerError('This category already exists. Choose it from the list.');
+  }
+
+  const category = { id: o.newId(), name, kind, isBuiltin: false };
+  await o.r.categories.insert(category);
+  return category;
+}
+
+export function createCategory(ctx: EngineContext, label: string, kind: 'expense' | 'income'): Promise<Category> {
+  return inTx(ctx, (o) => insertCustomCategory(o, label, kind));
+}
+
+async function applyCategory(o: Ops, tx: Transaction, categoryId: Id): Promise<void> {
+  const at = o.now();
+  await o.r.transactions.update(tx.id, { categoryId, confidence: 'user_verified' }, at);
+  if (tx.merchantId) await o.r.merchants.setDefaultCategory(tx.merchantId, categoryId);
+  await o.r.corrections.record(o.newId(), tx.id, 'category', tx.categoryId, categoryId, at);
+}
+
 /** Sets the category. If the transaction has a merchant, the merchant learns it. */
 export async function correctCategory(ctx: EngineContext, id: Id, categoryId: Id): Promise<void> {
-  await inTx(ctx, async ({ r }) => {
-    const tx = await r.transactions.get(id);
+  await inTx(ctx, async (o) => {
+    const tx = await o.r.transactions.get(id);
     if (!tx) throw new LedgerError('Unknown transaction.');
-    if (!(await r.categories.exists(categoryId))) throw new LedgerError('Unknown category.');
-    const at = ctx.now();
-    await r.transactions.update(id, { categoryId, confidence: 'user_verified' }, at);
-    if (tx.merchantId) await r.merchants.setDefaultCategory(tx.merchantId, categoryId);
-    await r.corrections.record(ctx.newId(), id, 'category', tx.categoryId, categoryId, at);
+    if (!(await o.r.categories.exists(categoryId))) throw new LedgerError('Unknown category.');
+    await applyCategory(o, tx, categoryId);
+  });
+}
+
+/** Saves the new category and assigns it to the transaction together. */
+export function createCategoryForTransaction(ctx: EngineContext, id: Id, name: string): Promise<Category> {
+  return inTx(ctx, async (o) => {
+    const tx = await o.r.transactions.get(id);
+    if (!tx || tx.deleted || (tx.flow !== 'expense' && tx.flow !== 'income')) {
+      throw new LedgerError('Choose an expense or income transaction.');
+    }
+    const category = await insertCustomCategory(o, name, tx.flow);
+    await applyCategory(o, tx, category.id);
+    return category;
   });
 }
 
