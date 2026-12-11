@@ -1,0 +1,91 @@
+package np.kharcha.smsparser
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.util.Log
+import np.kharcha.smsparser.core.IgnoreReason
+import np.kharcha.smsparser.core.SmsIntake
+import np.kharcha.smsparser.core.SmsParser
+import np.kharcha.smsparser.providers.Providers
+import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * The one native path from a raw message to the ledger queue:
+ * raw message -> SmsIntake (privacy gates + parser) -> sanitized map ->
+ * encrypted queue -> JavaScript. Used by the live receiver and the inbox
+ * importer alike. The raw text exists only inside [process].
+ */
+internal object SmsPipeline {
+  const val TAG = "KharchaSms"
+
+  private val intakeLock = Any()
+
+  fun setTracking(context: Context, enabled: Boolean) = synchronized(intakeLock) {
+    if (enabled && context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
+      throw SecurityException("RECEIVE_SMS is not granted")
+    }
+    SmsSettingsStore(context).setTrackingEnabled(enabled)
+  }
+
+  fun reset(context: Context) = synchronized(intakeLock) {
+    SmsSettingsStore(context).clearAll()
+    PendingEventQueue.clear(context)
+  }
+
+  private val parser: SmsParser by lazy {
+    SmsParser(registry = Providers.REGISTRY.templateRegistry, fingerprinter = KeystoreFingerprinter())
+  }
+
+  private val pendingListeners = CopyOnWriteArraySet<() -> Unit>()
+  private val progressListeners = CopyOnWriteArraySet<(Map<String, Any?>) -> Unit>()
+
+  fun addPendingListener(l: () -> Unit) = pendingListeners.add(l)
+  fun removePendingListener(l: () -> Unit) = pendingListeners.remove(l)
+  fun addProgressListener(l: (Map<String, Any?>) -> Unit) = progressListeners.add(l)
+  fun removeProgressListener(l: (Map<String, Any?>) -> Unit) = progressListeners.remove(l)
+
+  fun notifyPending() = pendingListeners.forEach { runCatching(it) }
+  fun notifyProgress(p: Map<String, Any?>) = progressListeners.forEach { l -> runCatching { l(p) } }
+
+  /**
+   * Parses one message and queues the sanitized event. Returns null when an
+   * event was queued, otherwise the ignore reason (never any message text).
+   *
+   * @param sentAt the sender's timestamp. The live receiver and the inbox
+   *   (`date_sent`) report the same value for one message, which lets the
+   *   ledger recognise a re-imported message as a replay.
+   */
+  fun process(
+    context: Context,
+    sender: String,
+    body: String,
+    sentAt: Long,
+    subscriptionId: Int?,
+    source: String,
+  ): IgnoreReason? = synchronized(intakeLock) {
+    if (source == "live" && (
+      !SmsSettingsStore(context).trackingEnabled ||
+        context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED
+      )) return@synchronized null
+    if (source == "import" &&
+      context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
+    ) throw SecurityException("READ_SMS is not granted")
+    var queued: Map<String, Any?>? = null
+    val reason = SmsIntake(parser) { queued = it }.onMessage(sender, body, sentAt)
+    val event = queued ?: return@synchronized reason
+    val envelope = JSONObject()
+      .put("source", source)
+      .put("subscriptionId", subscriptionId ?: JSONObject.NULL)
+      .put("providerId", Providers.REGISTRY.providerForSender(sender)?.id ?: JSONObject.NULL)
+      .put("event", JSONObject().apply { for ((k, v) in event) put(k, v ?: JSONObject.NULL) })
+    PendingEventQueue.enqueue(context, envelope.toString())
+    null
+  }
+
+  /** Logs a failure class only; message content and fields never reach logcat. */
+  fun logFailure(where: String, t: Throwable) {
+    Log.w(TAG, "$where failed: ${t.javaClass.simpleName}")
+  }
+}

@@ -1,0 +1,381 @@
+/**
+ * Screen data loaders. They read through the Phase 1 repositories and engine
+ * and return plain view data. They never add up money themselves: every
+ * total comes from the engine (spendingForPeriod, spendingWithCertainty,
+ * accountBalance). The UI only formats.
+ */
+import type {
+  Account,
+  AccountPhoneLink,
+  Category,
+  Flow,
+  Id,
+  Institution,
+  Merchant,
+  PhoneNumber,
+  ReviewItem,
+  SmsObservation,
+  Transaction,
+  Transfer,
+} from '../domain/models';
+import type { Minor } from '../domain/money';
+import type { Period } from '../domain/time';
+import { spendingWithCertainty, type SpendingWithCertainty } from '../engine/certainty';
+import { spendingForPeriod } from '../engine/spending';
+import type { EngineContext } from '../engine/context';
+import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
+import { SUPPORTED_SMS_PROVIDERS } from '../institutions/smsProviders';
+import { getNativeParserInfo } from '../parser/native';
+import { accountBalance } from '../services/ledger';
+import { SETTING, type SmsChoice } from '../services/manage';
+import { repos, type AccountActivity } from '../storage/repositories';
+
+export interface Lookups {
+  accounts: Map<Id, Account>;
+  categories: Map<Id, Category>;
+  institutions: Map<Id, Institution>;
+}
+
+export async function loadLookups(ctx: EngineContext): Promise<Lookups> {
+  const r = repos(ctx.db);
+  const [accounts, categories, institutions] = await Promise.all([
+    r.accounts.listAll(),
+    r.categories.list(),
+    r.institutions.list(),
+  ]);
+  return {
+    accounts: new Map(accounts.map((a) => [a.id, a])),
+    categories: new Map(categories.map((c) => [c.id, c])),
+    institutions: new Map(institutions.map((i) => [i.id, i])),
+  };
+}
+
+// -- Overview ----------------------------------------------------------------
+
+export interface OverviewData {
+  lookups: Lookups;
+  spending: SpendingWithCertainty;
+  recent: Transaction[];
+  openReviewCount: number;
+  coverage: AccountActivity[];
+}
+
+export async function loadOverview(ctx: EngineContext, period: Period): Promise<OverviewData> {
+  const r = repos(ctx.db);
+  const [lookups, spending, recent, open, uncategorized, coverage] = await Promise.all([
+    loadLookups(ctx),
+    spendingWithCertainty(ctx.db, period),
+    r.transactions.find({ from: period.from, to: period.to, limit: 6 }),
+    r.reviews.listOpen(),
+    r.insights.uncategorizedExpenseIds(),
+    r.insights.accountActivity(period.from, period.to),
+  ]);
+  return { lookups, spending, recent, openReviewCount: open.length + uncategorized.length, coverage };
+}
+
+// -- Activity ------------------------------------------------------------------
+
+export type ActivityKind = 'all' | 'spending' | 'income' | 'transfers' | 'refunds' | 'review';
+
+export const ACTIVITY_FLOWS: Record<ActivityKind, readonly Flow[] | undefined> = {
+  all: undefined,
+  spending: ['expense'],
+  income: ['income'],
+  transfers: ['internal_transfer'],
+  refunds: ['refund', 'reversal'],
+  review: undefined,
+};
+
+export interface ActivityFilter {
+  kind: ActivityKind;
+  search: string;
+  accountId: Id | null;
+  categoryId: Id | null;
+  period: Period | null;
+}
+
+export async function loadActivity(ctx: EngineContext, f: ActivityFilter): Promise<{ lookups: Lookups; items: Transaction[] }> {
+  const r = repos(ctx.db);
+  const [lookups, items] = await Promise.all([
+    loadLookups(ctx),
+    r.transactions.find({
+      flows: ACTIVITY_FLOWS[f.kind],
+      confidences: f.kind === 'review' ? ['probable', 'needs_review'] : undefined,
+      search: f.search || undefined,
+      accountId: f.accountId ?? undefined,
+      categoryId: f.categoryId ?? undefined,
+      from: f.period?.from,
+      to: f.period?.to,
+      limit: 300,
+    }),
+  ]);
+  return { lookups, items };
+}
+
+// -- Transaction detail ----------------------------------------------------------
+
+export interface TransactionDetail {
+  lookups: Lookups;
+  tx: Transaction;
+  merchant: Merchant | null;
+  transfer: Transfer | null;
+  otherLeg: Transaction | null;
+  linkedExpense: Transaction | null;
+  refunds: Transaction[];
+  /** Sanitised parser output only; the original message is never stored. */
+  observation: SmsObservation | null;
+  reviews: ReviewItem[];
+  corrections: number;
+}
+
+export async function loadTransaction(ctx: EngineContext, id: Id): Promise<TransactionDetail | null> {
+  const r = repos(ctx.db);
+  const tx = await r.transactions.get(id);
+  if (!tx) return null;
+  const transfer = tx.transferId ? await r.transfers.get(tx.transferId) : null;
+  const otherId = transfer ? (transfer.debitTransactionId === tx.id ? transfer.creditTransactionId : transfer.debitTransactionId) : null;
+  const [lookups, merchant, otherLeg, linkedExpense, refunds, observation, open, corrections] = await Promise.all([
+    loadLookups(ctx),
+    tx.merchantId ? r.merchants.get(tx.merchantId) : Promise.resolve(null),
+    otherId ? r.transactions.get(otherId) : Promise.resolve(null),
+    tx.linkedTransactionId ? r.transactions.get(tx.linkedTransactionId) : Promise.resolve(null),
+    r.transactions.offsetsFor([tx.id]),
+    r.insights.observationForTransaction(tx.id),
+    r.reviews.listOpen(),
+    r.insights.correctionCount(tx.id),
+  ]);
+  return {
+    lookups,
+    tx,
+    merchant,
+    transfer,
+    otherLeg,
+    linkedExpense,
+    refunds,
+    observation,
+    reviews: open.filter((i) => i.transactionId === tx.id || i.relatedTransactionId === tx.id),
+    corrections,
+  };
+}
+
+/** Purchases a refund could be linked to (same account, earlier, still expenses). */
+export async function loadRefundCandidates(ctx: EngineContext, offset: Transaction): Promise<Transaction[]> {
+  return repos(ctx.db).transactions.find({
+    accountId: offset.accountId,
+    flows: ['expense'],
+    direction: 'debit',
+    from: offset.occurredAt - 90 * 86_400_000,
+    to: offset.occurredAt + 3_600_000,
+    limit: 40,
+  });
+}
+
+// -- Merchant ------------------------------------------------------------------
+
+export async function loadMerchant(ctx: EngineContext, id: Id) {
+  const r = repos(ctx.db);
+  const merchant = await r.merchants.get(id);
+  if (!merchant) return null;
+  const [lookups, aliases, stats, recent] = await Promise.all([
+    loadLookups(ctx),
+    r.merchants.aliasesFor(id),
+    r.insights.merchantStats(id),
+    r.transactions.find({ merchantId: id, limit: 50 }),
+  ]);
+  return { lookups, merchant, aliases, stats, recent };
+}
+
+// -- Accounts --------------------------------------------------------------------
+
+export interface AccountsData {
+  lookups: Lookups;
+  accounts: Account[];
+  balances: Map<Id, Minor>;
+  activity: Map<Id, AccountActivity>;
+  phones: PhoneNumber[];
+  links: AccountPhoneLink[];
+  unresolved: SmsObservation[];
+}
+
+export async function loadAccounts(ctx: EngineContext, period: Period): Promise<AccountsData> {
+  const r = repos(ctx.db);
+  const [lookups, accounts, activity, phones, links, unresolved] = await Promise.all([
+    loadLookups(ctx),
+    r.accounts.listAll(),
+    r.insights.accountActivity(period.from, period.to),
+    r.phones.list(),
+    r.phones.links(),
+    r.observations.listUnresolved(),
+  ]);
+  const balances = new Map<Id, Minor>();
+  for (const a of accounts) balances.set(a.id, await accountBalance(ctx, a.id));
+  return {
+    lookups,
+    accounts,
+    balances,
+    activity: new Map(activity.map((x) => [x.accountId, x])),
+    phones,
+    links,
+    unresolved,
+  };
+}
+
+export async function loadAccount(ctx: EngineContext, id: Id) {
+  const r = repos(ctx.db);
+  const account = await r.accounts.get(id);
+  if (!account) return null;
+  const [lookups, balance, recent, phones, links] = await Promise.all([
+    loadLookups(ctx),
+    accountBalance(ctx, id),
+    r.transactions.find({ accountId: id, limit: 30 }),
+    r.phones.list(),
+    r.phones.links(),
+  ]);
+  return { lookups, account, balance, recent, phones, links: links.filter((l) => l.accountId === id) };
+}
+
+// -- Review centre -----------------------------------------------------------------
+
+export interface ReviewEntry {
+  item: ReviewItem;
+  tx: Transaction | null;
+  related: Transaction | null;
+  transfer: Transfer | null;
+  otherLeg: Transaction | null;
+  observation: SmsObservation | null;
+}
+
+export interface ReviewData {
+  lookups: Lookups;
+  entries: ReviewEntry[];
+  /** Expenses with no category and no merchant rule: "unknown merchants and purposes". */
+  uncategorized: Transaction[];
+}
+
+export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
+  const r = repos(ctx.db);
+  const [lookups, open, uncategorizedIds] = await Promise.all([
+    loadLookups(ctx),
+    r.reviews.listOpen(),
+    r.insights.uncategorizedExpenseIds(),
+  ]);
+  const entries: ReviewEntry[] = [];
+  for (const item of open) {
+    const tx = item.transactionId ? await r.transactions.get(item.transactionId) : null;
+    const related = item.relatedTransactionId ? await r.transactions.get(item.relatedTransactionId) : null;
+    const transfer = tx?.transferId ? await r.transfers.get(tx.transferId) : null;
+    const otherId = transfer ? (transfer.debitTransactionId === tx!.id ? transfer.creditTransactionId : transfer.debitTransactionId) : null;
+    entries.push({
+      item,
+      tx,
+      related,
+      transfer,
+      otherLeg: otherId ? await r.transactions.get(otherId) : null,
+      observation: item.observationId ? await r.observations.get(item.observationId) : null,
+    });
+  }
+  const reviewed = new Set(entries.map((e) => e.item.transactionId).filter(Boolean));
+  const uncategorized: Transaction[] = [];
+  for (const id of uncategorizedIds) {
+    if (reviewed.has(id)) continue;
+    const t = await r.transactions.get(id);
+    if (t) uncategorized.push(t);
+  }
+  return { lookups, entries, uncategorized };
+}
+
+// -- Settings -------------------------------------------------------------------------
+
+export interface SettingsData {
+  smsChoice: SmsChoice;
+  parserVersion: string | null;
+  counts: { accounts: number; transactions: number; phones: number };
+}
+
+export async function loadSettings(ctx: EngineContext): Promise<SettingsData> {
+  const r = repos(ctx.db);
+  const [choice, accounts, phones, txCount] = await Promise.all([
+    r.settings.get(SETTING.smsChoice),
+    r.accounts.listAll(),
+    r.phones.list(),
+    ctx.db.first<{ c: number }>('SELECT COUNT(*) AS c FROM transactions WHERE deleted = 0'),
+  ]);
+  return {
+    smsChoice: choice === 'automatic' || choice === 'later' || choice === 'without_sms' ? choice : 'undecided',
+    parserVersion: getNativeParserInfo()?.parserVersion ?? null,
+    counts: { accounts: accounts.length, transactions: Number(txCount?.c ?? 0), phones: phones.length },
+  };
+}
+
+// -- Bank messages (Phase 3) ------------------------------------------------------------
+
+export interface SourceProvider {
+  id: string;
+  name: string;
+  type: 'bank' | 'wallet';
+  /** From the native registry when present; otherwise the static list. */
+  verification: NativeProviderInfo['verification'];
+  note: string;
+  parserVersion: number | null;
+  /** The user's accounts at this provider. */
+  accountCount: number;
+}
+
+export interface MessagesData {
+  providers: SourceProvider[];
+  senders: { sender: string; institutionName: string }[];
+  /** Stored observations by status (linked, duplicate, unresolved_account). */
+  counts: Record<string, number>;
+  lastMessageAt: number | null;
+  parserVersion: string | null;
+}
+
+/** Counts and names only: no observation details. */
+export async function loadMessages(ctx: EngineContext): Promise<MessagesData> {
+  const r = repos(ctx.db);
+  const [institutions, accounts, senders, counts, lastMessageAt] = await Promise.all([
+    r.institutions.list(),
+    r.accounts.listActive(),
+    r.institutions.listSenders(),
+    r.observations.countByStatus(),
+    r.observations.lastReceivedAt(),
+  ]);
+  const info = getNativeParserInfo();
+  const names = new Map(institutions.map((i) => [i.id, i.name]));
+  const providers = SUPPORTED_SMS_PROVIDERS.map((p): SourceProvider => {
+    const n = info?.providers?.find((x) => x.id === p.id);
+    return {
+      id: p.id,
+      name: n?.displayName ?? names.get(p.id) ?? p.id,
+      type: p.type,
+      verification: n?.verification ?? p.verification,
+      note: n?.supportNote ?? p.note,
+      parserVersion: n?.parserVersion ?? null,
+      accountCount: accounts.filter((a) => a.institutionId === p.id).length,
+    };
+  });
+  return {
+    providers,
+    senders: senders.map((s) => ({ sender: s.sender, institutionName: names.get(s.institutionId) ?? s.institutionId })),
+    counts,
+    lastMessageAt,
+    parserVersion: info?.parserVersion ?? null,
+  };
+}
+
+// -- Money stacks ---------------------------------------------------------------------
+
+export interface StacksData {
+  lookups: Lookups;
+  summary: Awaited<ReturnType<typeof spendingForPeriod>>;
+}
+
+export async function loadStacks(ctx: EngineContext, period: Period): Promise<StacksData> {
+  const [lookups, summary] = await Promise.all([loadLookups(ctx), spendingForPeriod(ctx.db, period)]);
+  return { lookups, summary };
+}
+
+/** Spending transactions behind one stack (drill-down). */
+export async function loadCategoryPayments(ctx: EngineContext, period: Period, categoryId: Id): Promise<Transaction[]> {
+  return repos(ctx.db).transactions.find({ from: period.from, to: period.to, flows: ['expense'], categoryId, limit: 100 });
+}

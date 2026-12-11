@@ -1,0 +1,84 @@
+# Privacy decisions
+
+Kharcha's rule: financial data stays on the phone, encrypted, and raw SMS text
+is never kept anywhere.
+
+## 1. Raw SMS is never stored or sent
+
+- `RawSms` exists only inside one native `parse` call. Its `toString()` is
+  redacted so it cannot leak into logs.
+- The bridge has **no function that accepts or returns message text**. The
+  only native → JS path is `SmsIntake`, which emits the `BridgeMapper` map.
+- Ignored messages (OTP, promotions, failed or pending transactions, personal
+  senders) produce a reason code and nothing else.
+- TypeScript's `parseSanitizedEvent` rejects unknown keys, so if native code
+  ever added a field such as the message body, the event would be dropped.
+- The schema has no column that could hold a message. Review messages and
+  correction values are written by the app, never copied from an SMS.
+- Tests enforce this: every fixture lists sensitive tokens (full references,
+  other people's account numbers, OTP codes) that must not reach the payload,
+  and no 16-character window of any message may appear in it.
+
+## 2. What is kept from a financial message
+
+| Field | Kept as |
+| --- | --- |
+| Amount, fee, balance | integers (paisa) |
+| User's account | last 2-4 digits only |
+| Reference number | keyed HMAC fingerprint plus last 4 characters |
+| Whole message | keyed HMAC fingerprint (for duplicates), never the text |
+| Merchant / counterparty | label, max 40 characters, digit runs of 3+ masked |
+| Sender ID | as sent (an institution's alphanumeric ID) |
+
+Fingerprints use HMAC-SHA256 with a **non-exportable key generated in the
+Android Keystore**. They cannot be reversed, cannot be confirmed by guessing a
+message without the key, and mean nothing on another device.
+
+Counterparty labels can be a person's name (for example the sender of a
+transfer). They stay on the device, inside the encrypted database.
+
+## 3. Personal messages are not parsed
+
+Senders that look like phone numbers (7+ digits) are dropped before any
+parsing, so messages from people are never read for amounts.
+
+## 4. Encryption at rest
+
+- SQLCipher via `expo-sqlite` (`useSQLCipher: true`).
+- Key: 32 bytes from `expo-crypto`'s CSPRNG, stored with `expo-secure-store`,
+  which encrypts it with an Android Keystore key. Passed as a raw key
+  (`PRAGMA key = "x'…'"`).
+- Fails closed: if SQLCipher is not in the build, or the key does not open the
+  file, the app shows an error and does not fall back to plaintext. The only
+  recovery offered is an explicit "Erase local data".
+- `PRAGMA secure_delete = ON` overwrites deleted rows.
+
+## 5. No backup, no network
+
+- `android.allowBackup = false` disables Android cloud backup. Some Android
+  12+ devices can still transfer app files directly between devices, so
+  Kharcha explicitly excludes app data from both cloud backup and device
+  transfer. The queue also uses no-backup storage.
+- Production builds (`APP_VARIANT=production`) block `android.permission.INTERNET`.
+  Development builds keep it for Metro.
+- No analytics, crash reporting, or remote config dependencies.
+
+## 6. Permissions
+
+Phase 3 declares `READ_SMS` and `RECEIVE_SMS` only. `SEND_SMS`, `WRITE_SMS`,
+MMS, contacts, phone state, call log, location, microphone, camera and overlay
+permissions stay in `blockedPermissions`. Full rules:
+[SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md).
+
+### Phase 3 gate (implemented in code; Play approval NOT obtained)
+
+Items 1–3 are done in code. Item 4 is not: no declaration has been filed or
+approved. The original checklist:
+
+1. Remove `READ_SMS`/`RECEIVE_SMS` from `blockedPermissions` and enable
+   `plugins/withSmsIntake.js`.
+2. Add the native receiver/inbox reader that calls `SmsIntake.onMessage`.
+3. Set `SMS_INTAKE_PHASE = 'enabled'` and ship a prominent in-app disclosure
+   before the system permission prompt.
+4. Complete Google Play's SMS permission declaration. SMS permissions are
+   restricted on Play and need an approved use case.

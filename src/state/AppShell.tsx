@@ -1,0 +1,57 @@
+import { Stack } from 'expo-router';
+
+import { useTheme } from '../theme/ThemeProvider';
+import { SnackbarProvider } from '../ui/Snackbar';
+import { AppStateProvider, useAppState } from './AppState';
+import { LedgerProvider, type LedgerBackend } from './LedgerProvider';
+import { SmsProvider } from './SmsProvider';
+
+function Navigator() {
+  const { palette, reducedMotion } = useTheme();
+  const { onboarded } = useAppState();
+  return (
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: palette.paper },
+        // Material shared-axis style; a plain fade when motion is reduced.
+        animation: reducedMotion ? 'fade' : 'slide_from_right',
+        animationDuration: reducedMotion ? 120 : 280,
+        // Screens under the top one stop re-rendering (theme changes, ledger reloads) until they are shown again.
+        freezeOnBlur: true,
+      }}
+    >
+      <Stack.Protected guard={onboarded}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="stacks" options={{ animation: reducedMotion ? 'fade' : 'fade_from_bottom' }} />
+        <Stack.Screen name="add" options={{ animation: reducedMotion ? 'fade' : 'slide_from_bottom' }} />
+        <Stack.Screen name="transaction/[id]" />
+        <Stack.Screen name="account/[id]" />
+        <Stack.Screen name="account/new" />
+        <Stack.Screen name="merchant/[id]" />
+        <Stack.Screen name="phones" />
+        <Stack.Screen name="privacy" />
+        <Stack.Screen name="themes" />
+        <Stack.Screen name="messages" />
+      </Stack.Protected>
+      <Stack.Protected guard={!onboarded}>
+        <Stack.Screen name="onboarding" />
+      </Stack.Protected>
+    </Stack>
+  );
+}
+
+/** Everything below the theme: ledger, app settings, feedback, routes. Tests mount it with an in-memory ledger. */
+export function AppShell({ backend }: { backend: LedgerBackend }) {
+  return (
+    <LedgerProvider backend={backend}>
+      <AppStateProvider>
+        <SmsProvider>
+          <SnackbarProvider>
+            <Navigator />
+          </SnackbarProvider>
+        </SmsProvider>
+      </AppStateProvider>
+    </LedgerProvider>
+  );
+}

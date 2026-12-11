@@ -1,0 +1,128 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+
+import type { EngineContext } from '../engine/context';
+import { useTheme } from '../theme/ThemeProvider';
+import { space } from '../theme/tokens';
+import { Button } from '../ui/Button';
+import { LoadingRows } from '../ui/States';
+import { Txt } from '../ui/Text';
+
+/**
+ * How the app opens and erases its ledger. The default (`./openDevice`) uses
+ * the SQLCipher database keyed from the Android Keystore; tests inject an
+ * in-memory node:sqlite ledger.
+ */
+export interface LedgerBackend {
+  open: () => Promise<EngineContext>;
+  /** Deletes the database and its key. The next `open` starts empty. */
+  erase: () => Promise<void>;
+  /** True when `open` failed because the stored key no longer matches. */
+  canEraseAfter: (error: unknown) => boolean;
+}
+
+interface LedgerState {
+  ctx: EngineContext;
+  /** Increments after every write so screens reload. */
+  version: number;
+  changed: () => void;
+  /** Erases all local data and reopens an empty ledger. */
+  eraseAll: () => Promise<void>;
+}
+
+const LedgerContext = createContext<LedgerState | null>(null);
+
+export function useLedger(): LedgerState {
+  const value = useContext(LedgerContext);
+  if (!value) throw new Error('useLedger must be used inside LedgerProvider');
+  return value;
+}
+
+type Boot =
+  | { state: 'loading' }
+  | { state: 'ready'; ctx: EngineContext }
+  | { state: 'error'; message: string; canWipe: boolean };
+
+export function LedgerProvider({ backend, children }: { backend: LedgerBackend; children: ReactNode }) {
+  const { palette } = useTheme();
+  const [boot, setBoot] = useState<Boot>({ state: 'loading' });
+  const [version, setVersion] = useState(0);
+  const changed = useCallback(() => setVersion((v) => v + 1), []);
+  const ctxRef = useRef<EngineContext | null>(null);
+
+  const open = useCallback(() => {
+    backend
+      .open()
+      .then((ctx) => {
+        ctxRef.current = ctx;
+        setBoot({ state: 'ready', ctx });
+      })
+      .catch((e: unknown) =>
+        setBoot({
+          state: 'error',
+          // Messages from our own storage layer carry no financial data.
+          message: e instanceof Error ? e.message : 'Could not open the encrypted database.',
+          canWipe: backend.canEraseAfter(e),
+        }),
+      );
+  }, [backend]);
+
+  useEffect(open, [open]);
+
+  const eraseAll = useCallback(async () => {
+    const ctx = ctxRef.current;
+    ctxRef.current = null;
+    setBoot({ state: 'loading' });
+    if (ctx) await ctx.db.close();
+    await backend.erase();
+    setVersion((v) => v + 1);
+    open();
+  }, [backend, open]);
+
+  // Stable while the ledger is unchanged, so a theme change does not re-render every ledger consumer.
+  const readyCtx = boot.state === 'ready' ? boot.ctx : null;
+  const value = useMemo(() => (readyCtx ? { ctx: readyCtx, version, changed, eraseAll } : null), [readyCtx, version, changed, eraseAll]);
+
+  if (boot.state === 'loading') {
+    return (
+      <View style={[styles.center, { backgroundColor: palette.paper }]} testID="ledger-loading">
+        <LoadingRows rows={3} />
+      </View>
+    );
+  }
+  if (boot.state === 'error') {
+    return (
+      <View style={[styles.center, { backgroundColor: palette.paper }]} accessibilityRole="alert">
+        <Txt variant="headline">Kharcha could not open your data</Txt>
+        <Txt variant="body" tone="inkSoft">
+          {boot.message}
+        </Txt>
+        {boot.canWipe ? (
+          <Button
+            kind="danger"
+            label="Erase local data and start over"
+            onPress={async () => {
+              await backend.erase();
+              setBoot({ state: 'loading' });
+              open();
+            }}
+          />
+        ) : (
+          <Button
+            kind="secondary"
+            label="Try again"
+            onPress={() => {
+              setBoot({ state: 'loading' });
+              open();
+            }}
+          />
+        )}
+      </View>
+    );
+  }
+  return <LedgerContext.Provider value={value}>{children}</LedgerContext.Provider>;
+}
+
+const styles = StyleSheet.create({
+  center: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.lg },
+});

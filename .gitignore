@@ -39,3 +39,7 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# agent + build output
+.claude/
+modules/**/bin/

@@ -1,0 +1,110 @@
+import { router } from 'expo-router';
+import { memo } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
+
+import type { Transaction } from '../domain/models';
+import { shortDate } from '../domain/time';
+import type { Lookups } from '../features/loaders';
+import { accountLabel, categoryName, displayAmount, rowAccessibilityLabel, SOURCE_LABEL, statusLabel, titleFor } from '../features/present';
+import { useMotion } from '../theme/motion';
+import { useTheme } from '../theme/ThemeProvider';
+import { space } from '../theme/tokens';
+import { CategoryMark, FlowMark } from './CategoryMark';
+import { Tap } from './Tap';
+import { Txt } from './Text';
+
+/**
+ * One ledger line. Memoized: with no `onPress` it opens the transaction, so
+ * long lists can render it without new closures. It only animates in when
+ * given `enterIndex` (small, first-screen lists), never while scrolling.
+ * Spending is set in ink, money in carries a "+" in the
+ * income colour, transfers between the user's own accounts are set in the
+ * transfer colour with a "Transfer" note so they never read as spending.
+ */
+export const TransactionRow = memo(function TransactionRow({
+  tx,
+  lookups,
+  onPress,
+  now,
+  showAccount = true,
+  enterIndex,
+}: {
+  tx: Transaction;
+  lookups: Lookups;
+  onPress?: () => void;
+  now: number;
+  showAccount?: boolean;
+  enterIndex?: number;
+}) {
+  const { palette } = useTheme();
+  const m = useMotion();
+  const status = statusLabel(tx.confidence);
+  const date = shortDate(tx.occurredAt, now);
+  const isTransfer = tx.flow === 'internal_transfer';
+  const amountColor = isTransfer
+    ? palette.transfer
+    : tx.flow === 'excluded'
+      ? palette.inkMuted
+      : tx.direction === 'credit'
+        ? palette.income
+        : palette.ink;
+  const secondary = [
+    isTransfer ? 'Transfer' : tx.flow === 'expense' ? categoryName(tx.categoryId, lookups) : null,
+    showAccount ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
+    SOURCE_LABEL[tx.source],
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <Animated.View entering={enterIndex === undefined ? undefined : m.rise(enterIndex)}>
+      <Tap
+        accessibilityRole="button"
+        accessibilityLabel={rowAccessibilityLabel(tx, lookups, date)}
+        accessibilityHint="Opens details"
+        onPress={onPress ?? (() => router.push(`/transaction/${tx.id}`))}
+        pressTint
+        pressScale={1}
+        style={styles.row}
+        testID={`tx-${tx.id}`}
+      >
+        <View style={styles.mark}>
+          {tx.flow === 'expense' ? (
+            <CategoryMark categoryId={tx.categoryId} />
+          ) : (
+            <FlowMark flow={tx.flow === 'reversal' ? 'refund' : (tx.flow as 'income' | 'internal_transfer' | 'refund' | 'excluded')} />
+          )}
+        </View>
+        <View style={styles.body}>
+          <Txt variant="bodyStrong" numberOfLines={1} style={tx.flow === 'excluded' ? styles.struck : undefined}>
+            {titleFor(tx, lookups)}
+          </Txt>
+          <Txt variant="caption" tone="inkMuted" numberOfLines={1}>
+            {secondary}
+          </Txt>
+        </View>
+        <View style={styles.right}>
+          <Txt variant="amount" color={amountColor}>
+            {displayAmount(tx)}
+          </Txt>
+          <View style={styles.metaRow}>
+            {status.needsReview ? <View style={[styles.dot, { backgroundColor: palette.review }]} /> : null}
+            <Txt variant="meta" tone={status.needsReview ? 'review' : 'inkMuted'}>
+              {status.needsReview ? status.label : date}
+            </Txt>
+          </View>
+        </View>
+      </Tap>
+    </Animated.View>
+  );
+});
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 64 },
+  mark: { width: 24, alignItems: 'center' },
+  body: { flex: 1, gap: 2 },
+  right: { alignItems: 'flex-end', gap: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 6, height: 6, borderRadius: 3 },
+  struck: { textDecorationLine: 'line-through' },
+});
