@@ -166,6 +166,16 @@ export default function SettingsScreen() {
           <Rule />
 
           <SectionHead title="Your data" />
+          <Tap accessibilityRole="button" onPress={() => router.push('/analytics')} pressTint pressScale={1} style={styles.option} testID="open-analytics">
+            <View style={styles.flex}>
+              <Txt variant="body">Analytics</Txt>
+              <Txt variant="caption" tone="inkMuted">
+                Monthly reports and budget
+              </Txt>
+            </View>
+            <Icon name="chevron" size={20} color={palette.inkMuted} />
+          </Tap>
+          <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/data')} pressTint pressScale={1} style={styles.option} testID="open-data">
             <View style={styles.flex}>
               <Txt variant="body">Import and export</Txt>
