@@ -43,6 +43,13 @@ enum class IgnoreReason(val wire: String) {
     NOT_FINANCIAL("not_financial"),
     UNSUPPORTED_CURRENCY("unsupported_currency"),
     AMBIGUOUS("ambiguous"),
+    // App notifications only (see NotificationIntake).
+    /** Package is not on the provider allowlist, or the user did not select it. Text never read. */
+    SOURCE_NOT_APPROVED("source_not_approved"),
+    /** Ongoing, group summary, messaging-style or a category that is never financial. */
+    NOT_ELIGIBLE("not_eligible"),
+    /** No readable text: hidden, redacted by the system, or empty. */
+    REDACTED("redacted"),
 }
 
 /**

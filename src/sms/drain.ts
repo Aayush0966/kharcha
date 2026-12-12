@@ -15,6 +15,8 @@ const BATCH = 50;
 
 /**
  * Moves sanitized events from the native queue into the ledger, oldest first.
+ * The queue holds SMS and app-notification events alike; both enter the same
+ * engine through `ingestValidatedEvent`.
  *
  * - Each event is ingested in its own database transaction.
  * - An event is acknowledged (deleted natively) only after it is stored, or
@@ -46,6 +48,9 @@ export async function drainSmsQueue(
         const res = await ingestValidatedEvent(ctx, envelope.event, {
           subscriptionId: envelope.subscriptionId,
           providerId: envelope.providerId,
+          source: envelope.source === 'notification' ? 'notification' : 'sms',
+          packageName: envelope.packageName,
+          sourceFingerprint: envelope.sourceFingerprint,
         });
         if (res.status === 'replay') sum.replays++;
         else if (res.status === 'rejected') sum.rejected++;

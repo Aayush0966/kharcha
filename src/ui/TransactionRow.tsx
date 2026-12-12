@@ -6,7 +6,7 @@ import Animated from 'react-native-reanimated';
 import type { Transaction } from '../domain/models';
 import { shortDate } from '../domain/time';
 import type { Lookups } from '../features/loaders';
-import { accountLabel, categoryName, displayAmount, rowAccessibilityLabel, SOURCE_LABEL, statusLabel, titleFor } from '../features/present';
+import { accountLabel, categoryName, displayAmount, originLabel, rowAccessibilityLabel, statusLabel, titleFor } from '../features/present';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -52,7 +52,7 @@ export const TransactionRow = memo(function TransactionRow({
   const secondary = [
     isTransfer ? 'Transfer' : tx.flow === 'expense' ? categoryName(tx.categoryId, lookups) : null,
     showAccount ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
-    SOURCE_LABEL[tx.source],
+    originLabel(tx),
   ]
     .filter(Boolean)
     .join(' · ');

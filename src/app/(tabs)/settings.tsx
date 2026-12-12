@@ -3,8 +3,10 @@ import { Alert, StyleSheet, View } from 'react-native';
 
 import { loadSettings } from '../../features/loaders';
 import type { Appearance } from '../../services/manage';
+import { NOTIFICATION_STATE_LABEL } from '../../permissions/notificationAccess';
 import type { SmsAccessState } from '../../permissions/smsAccess';
 import { useLedger } from '../../state/LedgerProvider';
+import { useNotificationTracking } from '../../state/NotificationProvider';
 import { useSms } from '../../state/SmsProvider';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -46,21 +48,28 @@ const SMS_STATUS: Record<SmsAccessState['kind'], string> = {
   granted: 'Allowed',
 };
 
-/** Its own component so import progress re-renders this row only. */
+/** Its own component so import progress and listener changes re-render this row only. */
 function MessagesRow() {
   const { palette } = useTheme();
   const { access, tracking, importState } = useSms();
-  const detail =
+  const notifications = useNotificationTracking();
+  const sms =
     importState?.state === 'running'
       ? `Importing · ${importState.scanned} of ${importState.total}`
       : access.kind === 'granted' || access.kind === 'partial'
         ? `${SMS_STATUS[access.kind]} · tracking ${tracking ? 'on' : 'off'}`
         : SMS_STATUS[access.kind];
+  const selectedApps = notifications.status?.apps.filter((a) => a.selected).length ?? 0;
+  const notif =
+    notifications.state.kind === 'active'
+      ? `On · ${selectedApps} ${selectedApps === 1 ? 'app' : 'apps'}`
+      : NOTIFICATION_STATE_LABEL[notifications.state.kind];
+  const detail = `SMS: ${sms}\nApp notifications: ${notif}`;
   return (
     <Tap
       accessibilityRole="button"
-      accessibilityLabel={`Bank messages. ${detail}`}
-      accessibilityHint="Permission, tracking, import and sources"
+      accessibilityLabel={`Automatic tracking. ${detail}`}
+      accessibilityHint="SMS and app notification tracking, permissions, import and sources"
       onPress={() => router.push('/messages')}
       pressTint
       pressScale={1}
@@ -69,7 +78,7 @@ function MessagesRow() {
     >
       <Icon name="sms" size={22} color={palette.inkSoft} />
       <View style={styles.flex}>
-        <Txt variant="body">Bank and wallet messages</Txt>
+        <Txt variant="body">SMS and app notifications</Txt>
         <Txt variant="caption" tone="inkMuted">
           {detail}
         </Txt>
@@ -131,13 +140,13 @@ export default function SettingsScreen() {
         <LoadingRows rows={3} />
       ) : (
         <>
-          <SectionHead title="Bank messages" />
+          <SectionHead title="Automatic tracking" />
           <MessagesRow />
           <Rule />
           <Txt variant="caption" tone="inkMuted" style={styles.note}>
             {q.data.smsChoice === 'without_sms'
-              ? 'You chose to add spending yourself. You can turn on message tracking here at any time.'
-              : 'Manual entry always works, with or without message tracking.'}
+              ? 'You chose to add spending yourself. You can turn on SMS or notification tracking here at any time.'
+              : 'Manual entry always works, with or without automatic tracking.'}
           </Txt>
 
           <SectionHead title="Privacy" />

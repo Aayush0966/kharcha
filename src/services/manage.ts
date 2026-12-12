@@ -247,6 +247,8 @@ export const SETTING = {
   smsChoice: 'sms_choice',
   /** When the user accepted Kharcha's own SMS disclosure (before Android's prompt). */
   smsDisclosureAt: 'sms_disclosure_at',
+  /** When the user turned on app-notification tracking after reading how it works. */
+  notificationDisclosureAt: 'notification_disclosure_at',
 } as const;
 
 export async function getSetting(ctx: EngineContext, key: string): Promise<string | null> {

@@ -78,6 +78,7 @@ function toTransaction(r: Row): Transaction {
     confidence: s(r.confidence) as Confidence,
     linkedTransactionId: sn(r.linked_transaction_id),
     transferId: sn(r.transfer_id),
+    capture: sn(r.capture) as Transaction['capture'],
     deleted: b(r.deleted),
     createdAt: n(r.created_at),
     updatedAt: n(r.updated_at),
@@ -101,6 +102,11 @@ function toTransfer(r: Row): Transfer {
 function toObservation(r: Row): SmsObservation {
   return {
     id: s(r.id),
+    // Rows written before migration 5 read back as SMS.
+    sourceType: (sn(r.source_type) ?? 'sms') as SmsObservation['sourceType'],
+    sourcePackage: sn(r.source_package),
+    sourceFingerprint: sn(r.source_fingerprint),
+    providerId: sn(r.provider_id),
     contentFingerprint: s(r.content_fingerprint),
     sender: s(r.sender),
     receivedAt: n(r.received_at),
@@ -391,6 +397,7 @@ export function transactionsRepo(x: SqlExecutor) {
           | 'note'
           | 'occurredAt'
           | 'amountMinor'
+          | 'counterparty'
         >
       >,
       at: number,
@@ -408,6 +415,7 @@ export function transactionsRepo(x: SqlExecutor) {
         deleted: 'deleted',
         note: 'note',
         occurredAt: 'occurred_at',
+        counterparty: 'counterparty',
       };
       const sets: string[] = [];
       const params: SqlValue[] = [];
@@ -517,6 +525,17 @@ export function transfersRepo(x: SqlExecutor) {
   };
 }
 
+/** Re-derives `transactions.capture` from the observations that support it. */
+async function refreshCapture(x: SqlExecutor, transactionId: Id): Promise<void> {
+  await x.run(
+    `UPDATE transactions SET capture = (
+       SELECT CASE WHEN COUNT(DISTINCT o.source_type) > 1 THEN 'multiple' ELSE MAX(o.source_type) END
+       FROM sms_observations o WHERE o.transaction_id = ? AND o.status IN ('linked','duplicate')
+     ) WHERE id = ?`,
+    [transactionId, transactionId],
+  );
+}
+
 export function observationsRepo(x: SqlExecutor) {
   return {
     async insert(o: SmsObservation): Promise<void> {
@@ -524,8 +543,9 @@ export function observationsRepo(x: SqlExecutor) {
         `INSERT INTO sms_observations (id, content_fingerprint, sender, received_at, institution_id, account_id,
            kind, direction, amount_minor, currency, fee_minor, balance_minor, account_hint, reference_fingerprint,
            reference_tail, counterparty, channel, template_id, template_version, parser_version, parse_confidence,
-           sim_subscription_id, status, transaction_id, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           sim_subscription_id, status, transaction_id, created_at, source_type, source_package, source_fingerprint,
+           provider_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           o.id,
           o.contentFingerprint,
@@ -552,8 +572,13 @@ export function observationsRepo(x: SqlExecutor) {
           o.status,
           o.transactionId,
           o.createdAt,
+          o.sourceType,
+          o.sourcePackage,
+          o.sourceFingerprint,
+          o.providerId,
         ],
       );
+      if (o.transactionId) await refreshCapture(x, o.transactionId);
     },
     async get(id: Id): Promise<SmsObservation | null> {
       const r = await x.first<Row>('SELECT * FROM sms_observations WHERE id = ?', [id]);
@@ -572,11 +597,118 @@ export function observationsRepo(x: SqlExecutor) {
       ).map(toObservation);
     },
     async link(id: Id, accountId: Id, transactionId: Id): Promise<void> {
+      const before = await x.first<Row>('SELECT transaction_id FROM sms_observations WHERE id = ?', [id]);
       await x.run("UPDATE sms_observations SET status = 'linked', account_id = ?, transaction_id = ? WHERE id = ?", [
         accountId,
         transactionId,
         id,
       ]);
+      await refreshCapture(x, transactionId);
+      const previous = sn(before?.transaction_id);
+      if (previous && previous !== transactionId) await refreshCapture(x, previous);
+    },
+    /** Records an observation as further evidence for an existing transaction (it adds no money). */
+    async attachDuplicate(id: Id, accountId: Id, transactionId: Id): Promise<void> {
+      const before = await x.first<Row>('SELECT transaction_id FROM sms_observations WHERE id = ?', [id]);
+      await x.run("UPDATE sms_observations SET status = 'duplicate', account_id = ?, transaction_id = ? WHERE id = ?", [
+        accountId,
+        transactionId,
+        id,
+      ]);
+      await refreshCapture(x, transactionId);
+      const previous = sn(before?.transaction_id);
+      if (previous && previous !== transactionId) await refreshCapture(x, previous);
+    },
+    /** True when this exact notification posting (keyed source fingerprint) is already stored. */
+    async isSourceReplay(sourceFingerprint: string): Promise<boolean> {
+      const r = await x.first<Row>('SELECT 1 AS one FROM sms_observations WHERE source_fingerprint = ? LIMIT 1', [
+        sourceFingerprint,
+      ]);
+      return r !== null && r !== undefined;
+    },
+    /** Every observation supporting a transaction (linked first, then duplicates), oldest first. */
+    async forTransaction(transactionId: Id): Promise<SmsObservation[]> {
+      return (
+        await x.all<Row>(
+          "SELECT * FROM sms_observations WHERE transaction_id = ? AND status IN ('linked','duplicate') ORDER BY status DESC, received_at",
+          [transactionId],
+        )
+      ).map(toObservation);
+    },
+    /**
+     * Transactions on one account that another capture channel already
+     * recorded, with the same direction and amount, inside [from, to].
+     * `channelType`/`channelPackage` identify the new observation's channel:
+     * a transaction that already has an observation from that channel is not
+     * a candidate (one payment produces one alert per channel), and neither is
+     * one the user already said is a different payment.
+     */
+    async crossSourceCandidates(q: {
+      accountId: Id;
+      direction: Transaction['direction'];
+      amountMinor: number;
+      from: number;
+      to: number;
+      channelType: SmsObservation['sourceType'];
+      channelPackage: string | null;
+      observationId: Id;
+    }): Promise<Transaction[]> {
+      const rows = await x.all<Row>(
+        `SELECT t.* FROM transactions t
+         WHERE t.deleted = 0 AND t.account_id = ? AND t.direction = ? AND t.amount_minor = ?
+           AND t.occurred_at >= ? AND t.occurred_at <= ?
+           AND EXISTS (SELECT 1 FROM sms_observations o WHERE o.transaction_id = t.id AND o.status = 'linked')
+           AND NOT EXISTS (SELECT 1 FROM sms_observations o WHERE o.transaction_id = t.id
+             AND o.status IN ('linked','duplicate') AND o.source_type = ? AND COALESCE(o.source_package, '') = ?)
+           AND t.id NOT IN (SELECT mm.transaction_id FROM reconciliation_members mm
+             JOIN reconciliation_groups g ON g.id = mm.group_id
+             WHERE g.kind = 'duplicate' AND g.status = 'user_rejected' AND mm.transaction_id IS NOT NULL
+               AND g.id IN (SELECT group_id FROM reconciliation_members WHERE observation_id = ?))
+         ORDER BY t.occurred_at`,
+        [q.accountId, q.direction, q.amountMinor, q.from, q.to, q.channelType, q.channelPackage ?? '', q.observationId],
+      );
+      return rows.map(toTransaction);
+    },
+    /** Observations from one channel with this amount and direction in a window (repeated-amount check). */
+    async countSameChannelAmount(q: {
+      accountId: Id;
+      direction: Transaction['direction'];
+      amountMinor: number;
+      from: number;
+      to: number;
+      channelType: SmsObservation['sourceType'];
+      channelPackage: string | null;
+      excludeId: Id;
+    }): Promise<number> {
+      const r = await x.first<Row>(
+        `SELECT COUNT(*) AS c FROM sms_observations WHERE account_id = ? AND direction = ? AND amount_minor = ?
+           AND received_at >= ? AND received_at <= ? AND source_type = ? AND COALESCE(source_package, '') = ?
+           AND id <> ? AND status IN ('linked','duplicate')`,
+        [q.accountId, q.direction, q.amountMinor, q.from, q.to, q.channelType, q.channelPackage ?? '', q.excludeId],
+      );
+      return n(r?.c ?? 0);
+    },
+    /** Stored observations per source and institution: counts only. */
+    async coverage(): Promise<{ sourceType: SmsObservation['sourceType']; institutionId: Id | null; count: number; lastAt: number | null }[]> {
+      const rows = await x.all<Row>(
+        `SELECT source_type, institution_id, COUNT(*) AS c, MAX(received_at) AS t FROM sms_observations
+         WHERE status <> 'ignored' GROUP BY source_type, institution_id`,
+      );
+      return rows.map((row) => ({
+        sourceType: s(row.source_type) as SmsObservation['sourceType'],
+        institutionId: sn(row.institution_id),
+        count: n(row.c),
+        lastAt: row.t === null || row.t === undefined ? null : n(row.t),
+      }));
+    },
+    /** Open review items raised for notification observations or their transactions. */
+    async openNotificationReviewCount(): Promise<number> {
+      const r = await x.first<Row>(
+        `SELECT COUNT(DISTINCT ri.id) AS c FROM review_items ri
+         JOIN sms_observations o ON (o.id = ri.observation_id OR (ri.transaction_id IS NOT NULL AND o.transaction_id = ri.transaction_id))
+         WHERE ri.status = 'open' AND o.source_type = 'notification'`,
+      );
+      return n(r?.c ?? 0);
     },
     /** True when this exact message (same keyed fingerprint and sender timestamp) is already stored. */
     async isReplay(fp: string, receivedAt: number): Promise<boolean> {
@@ -586,14 +718,16 @@ export function observationsRepo(x: SqlExecutor) {
       );
       return r !== null && r !== undefined;
     },
-    async countByStatus(): Promise<Record<string, number>> {
-      const rows = await x.all<Row>('SELECT status, COUNT(*) AS c FROM sms_observations GROUP BY status');
+    async countByStatus(sourceType: SmsObservation['sourceType'] = 'sms'): Promise<Record<string, number>> {
+      const rows = await x.all<Row>('SELECT status, COUNT(*) AS c FROM sms_observations WHERE source_type = ? GROUP BY status', [
+        sourceType,
+      ]);
       const out: Record<string, number> = {};
       for (const row of rows) out[s(row.status)] = n(row.c);
       return out;
     },
-    async lastReceivedAt(): Promise<number | null> {
-      const r = await x.first<Row>('SELECT MAX(received_at) AS t FROM sms_observations');
+    async lastReceivedAt(sourceType: SmsObservation['sourceType'] = 'sms'): Promise<number | null> {
+      const r = await x.first<Row>('SELECT MAX(received_at) AS t FROM sms_observations WHERE source_type = ?', [sourceType]);
       return r && r.t !== null && r.t !== undefined ? n(r.t) : null;
     },
     async listUnresolved(): Promise<SmsObservation[]> {

@@ -67,12 +67,39 @@ sender once. That is a fine, useful state.
    back each one, and who reviewed them. A maintainer checks the redaction
    before merging.
 
+## Adding app notifications
+
+Notifications are optional and separate from SMS. A provider can have
+verified SMS formats and no notification support, or the reverse.
+
+1. **Establish the package name** from the provider's official store listing
+   or website. If you can get the signing certificate's SHA-256 from the
+   provider or a verified APK, use `PackageIdentity.SIGNATURE_PINNED` and list
+   it in `signingCertSha256` (upper-case hex, no colons). Otherwise use
+   `STORE_LISTED` and say where the package name came from in `evidence`.
+   Never guess a package from the app's display name.
+2. **Add it to the profile** as `notificationApps = listOf(NotificationApp(...))`.
+3. **Add a `<queries><package android:name="..."/></queries>` entry** in
+   `modules/kharcha-sms-parser/android/src/main/AndroidManifest.xml`, so the
+   app can see whether it is installed and who signed it.
+4. **Templates only from real, consented, sanitized notifications.** Put them
+   in `notificationTemplates`, `institutionId = <provider id>`,
+   `senders = setOf(notificationSender(<provider id>))`, `verified = true`,
+   with evidence and fixtures, exactly like SMS templates. Without them the
+   generic parser reads the notification and results stay provisional.
+5. Recognising the package is not verifying the format: say which one your
+   PR does.
+
 ## Rules the registry enforces
 
 - `PROVISIONAL`/`UNSUPPORTED` providers have no senders and no templates.
 - `VERIFIED` providers have both.
 - A sender belongs to exactly one provider.
 - Templates belong to their provider and carry evidence.
+- A notification package is a valid Android package name, belongs to one
+  provider, and carries evidence; `SIGNATURE_PINNED` needs a certificate.
+- Notification templates need a notification app and are keyed only by
+  `APP.<PROVIDER>`. SMS sender aliases may not start with `APP.`.
 
 ## What you must not change
 

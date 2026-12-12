@@ -1,8 +1,12 @@
 package np.kharcha.smsparser
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import np.kharcha.smsparser.core.PARSER_VERSION
@@ -10,12 +14,14 @@ import np.kharcha.smsparser.core.SCHEMA_VERSION
 import np.kharcha.smsparser.providers.Providers
 
 /**
- * Bridge surface (Phase 3).
+ * Bridge surface (Phase 3, notifications in Phase 3.5).
  *
- * Deliberately absent: any function that accepts or returns message text.
- * Raw messages are read and parsed only natively ([SmsReceiver],
- * [InboxImporter] -> [SmsPipeline]); JavaScript receives sanitized events from
- * the encrypted queue, in batches, and acknowledges them once stored.
+ * Deliberately absent: any function that accepts or returns message or
+ * notification text. Raw messages and notifications are read and parsed only
+ * natively ([SmsReceiver], [InboxImporter] -> [SmsPipeline];
+ * [KharchaNotificationListener] -> [NotificationPipeline]); JavaScript
+ * receives sanitized events from the one encrypted queue, in batches, and
+ * acknowledges them once stored.
  *
  * Runtime permission prompts are shown from JavaScript (PermissionsAndroid);
  * this module only reports status. It never requests SEND_SMS, contacts or
@@ -27,20 +33,23 @@ class KharchaSmsParserModule : Module() {
 
   private val onPending: () -> Unit = { sendEvent(EVENT_PENDING, mapOf<String, Any?>()) }
   private val onProgress: (Map<String, Any?>) -> Unit = { sendEvent(EVENT_PROGRESS, it) }
+  private val onListenerState: () -> Unit = { sendEvent(EVENT_LISTENER_STATE, mapOf<String, Any?>()) }
 
   override fun definition() = ModuleDefinition {
     Name("KharchaSmsParser")
 
-    Events(EVENT_PENDING, EVENT_PROGRESS)
+    Events(EVENT_PENDING, EVENT_PROGRESS, EVENT_LISTENER_STATE)
 
     OnCreate {
       SmsPipeline.addPendingListener(onPending)
       SmsPipeline.addProgressListener(onProgress)
+      SmsPipeline.addListenerStateListener(onListenerState)
     }
 
     OnDestroy {
       SmsPipeline.removePendingListener(onPending)
       SmsPipeline.removeProgressListener(onProgress)
+      SmsPipeline.removeListenerStateListener(onListenerState)
     }
 
     Function("getParserInfo") {
@@ -113,10 +122,50 @@ class KharchaSmsParserModule : Module() {
       PendingEventQueue.size(context)
     }
 
-    /** Erase-all: stops tracking and import, clears the queue and the checkpoint. */
+    /** Erase-all: stops SMS and notification tracking and import, clears the queue, checkpoint, selections and pins. */
     AsyncFunction("resetSmsState") {
+      NotificationPipeline.reset(context)
       InboxImporter.reset(context)
       true
+    }
+
+    // -- App notifications (Phase 3.5) ---------------------------------------
+
+    /** Access, listener and per-app state. Flags, dates, counts and package names only. */
+    AsyncFunction("getNotificationStatus") {
+      NotificationSettingsStore(context).status()
+    }
+
+    /** Off stops new ingestion only; nothing already recorded is deleted. On does not require access yet. */
+    AsyncFunction("setNotificationTrackingEnabled") { enabled: Boolean ->
+      NotificationSettingsStore(context).setTrackingEnabled(enabled)
+      SmsPipeline.notifyListenerState()
+      enabled
+    }
+
+    /** Selects an allowlisted app; refuses unknown packages, missing apps and unqualified signers. */
+    AsyncFunction("setNotificationAppSelected") { packageName: String, selected: Boolean ->
+      NotificationSettingsStore(context).setSelected(packageName, selected)
+    }
+
+    /** Opens Android's notification-access screen (the app's own page where supported). */
+    AsyncFunction("openNotificationAccessSettings") {
+      val component = ComponentName(context, KharchaNotificationListener::class.java)
+      val detail = if (Build.VERSION.SDK_INT >= 30) {
+        Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+          .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString())
+      } else {
+        null
+      }
+      val general = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+      val activity = appContext.currentActivity
+      fun launch(i: Intent): Boolean = try {
+        if (activity != null) activity.startActivity(i) else context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+      } catch (e: Exception) {
+        false
+      }
+      (detail != null && launch(detail)) || launch(general)
     }
   }
 
@@ -130,6 +179,7 @@ class KharchaSmsParserModule : Module() {
   private companion object {
     const val EVENT_PENDING = "onPendingSmsEvents"
     const val EVENT_PROGRESS = "onImportProgress"
+    const val EVENT_LISTENER_STATE = "onNotificationListenerState"
     const val MAX_BATCH = 100
   }
 }

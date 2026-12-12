@@ -1,10 +1,12 @@
-# Architecture (Phases 1–3)
+# Architecture (Phases 1–3.5)
 
 Kharcha is an offline-only Android expense tracker. Phase 1 delivers the
 financial engine, encrypted storage, manual entry, and a tested SMS parser.
 Phase 3 wires on-device SMS intake: see
 [PROVIDER_ARCHITECTURE.md](PROVIDER_ARCHITECTURE.md) for the pipeline,
-provider registry, multi-SIM and reconciliation rules.
+provider registry, multi-SIM and reconciliation rules. Phase 3.5 adds app
+notifications as a second source into the same queue and engine
+(PROVIDER_ARCHITECTURE.md, section 10).
 
 ```
 ┌──────────────────────── Android (Kotlin) ────────────────────────┐
@@ -71,6 +73,17 @@ provider registry, multi-SIM and reconciliation rules.
   this tie-break; a link still never makes an account owned.
 - Indexes on observation status and received time.
 
+### Migration 5 (`notification_observations`)
+
+`sms_observations` now holds both sources: `source_type` (`sms` |
+`notification`, existing rows `sms`), `source_package`, `source_fingerprint`
+(keyed, 64 hex) and `provider_id`. `transactions.capture` (`sms` |
+`notification` | `multiple`) is derived by the repository from the
+observations behind a transaction and is filled for existing rows. Indexes on
+`transaction_id` and `source_fingerprint`. Still no text column.
+`transactions.source = 'sms'` keeps meaning "created from an automatic
+observation"; `capture` says which kind.
+
 ### Navigation
 
 - `src/app/_layout.tsx` loads fonts and sets up the theme and gesture root.
@@ -106,9 +119,15 @@ All money columns are `INTEGER` minor units (paisa). Times are epoch ms.
 2. **De-duplicate**: same keyed content fingerprint within 15 min, or same
    reference fingerprint + sender + amount + direction within 7 days. Identical
    messages without a balance or reference are deduplicated but flagged for review.
-3. **Resolve the owned account**: sender → institution (user-confirmed only) →
+   Notifications are also checked by keyed source fingerprint first.
+3. **Resolve the owned account**: notification → the approved app's provider;
+   SMS → sender → institution (user-confirmed only) →
    account by last digits, or the only account at that institution. Otherwise
    store as `unresolved_account` and open a review item.
+3b. **Match across sources**: the same payment already recorded from another
+   channel (SMS vs. app notification) on the same account is attached as
+   evidence, not counted again (`matchAcrossSources`; rules in
+   PROVIDER_ARCHITECTURE.md §10).
 4. **Merge with an inferred leg** created earlier (same account, direction,
    amount, within 3 h): the transfer becomes `matched`/`confirmed`.
 5. **Merge with a manual entry** (same account, direction, amount, within 36 h,

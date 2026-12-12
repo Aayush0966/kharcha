@@ -1,6 +1,8 @@
 package np.kharcha.smsparser.providers.globalime
 
 import np.kharcha.smsparser.providers.AccountIdentifier
+import np.kharcha.smsparser.providers.NotificationApp
+import np.kharcha.smsparser.providers.PackageIdentity
 import np.kharcha.smsparser.providers.ProviderProfile
 import np.kharcha.smsparser.providers.ProviderTemplate
 import np.kharcha.smsparser.providers.ProviderType
@@ -30,4 +32,20 @@ object GlobalImeBank : ProviderProfile {
     override val rails = setOf(Rail.FONEPAY, Rail.CONNECT_IPS, Rail.NCHL_IPS, Rail.WALLET)
     override val supportNote =
         "Read by the generic parser. Confirm the sender once; no Global IME message format is verified yet."
+
+    /**
+     * Global Smart Plus Android app. The package name matches its public Google Play
+     * listing as reported by independent store trackers; no signing
+     * certificate is pinned here, so the identity is STORE_LISTED: the user
+     * must select the app explicitly and Kharcha pins the signer it sees then.
+     * No notification format is verified: notifications are read by the
+     * generic keyword parser and every result stays provisional.
+     */
+    override val notificationApps = listOf(
+        NotificationApp(
+            packageName = "com.swifttechnology.globalsmart",
+            identity = PackageIdentity.STORE_LISTED,
+            evidence = "Google Play listing id=com.swifttechnology.globalsmart, via store trackers, checked 2026-12-12; signer not pinned",
+        ),
+    )
 }

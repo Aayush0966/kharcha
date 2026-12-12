@@ -48,8 +48,14 @@ export interface InstitutionSender {
 }
 
 // ---------------------------------------------------------------------------
-// SMS observations (sanitized; the raw message is never stored)
+// Observations (sanitized; the raw SMS or notification is never stored)
 // ---------------------------------------------------------------------------
+
+/**
+ * Where an observation came from. Manual entries are transactions without an
+ * observation, so they have no observation source.
+ */
+export type ObservationSource = 'sms' | 'notification';
 
 export type SmsEventKind =
   | 'credit'
@@ -68,9 +74,22 @@ export type PaymentChannel = 'atm' | 'pos' | 'qr' | 'interbank' | 'wallet' | 'on
 
 export type ObservationStatus = 'linked' | 'duplicate' | 'unresolved_account' | 'ignored';
 
+/**
+ * One sanitized piece of evidence: an SMS alert or an app notification. Kept
+ * in the `sms_observations` table for both sources (the name predates
+ * notifications). Several observations can support one transaction.
+ */
 export interface SmsObservation {
   id: Id;
+  sourceType: ObservationSource;
+  /** Android package that posted the notification; null for SMS. */
+  sourcePackage: string | null;
+  /** Keyed hash identifying one notification posting; null for SMS. */
+  sourceFingerprint: string | null;
+  /** Provider from the native registry (verified SMS alias or approved app), if any. */
+  providerId: string | null;
   contentFingerprint: string;
+  /** SMS sender ID, or the synthetic "APP.<PROVIDER>" for notifications. */
   sender: string;
   receivedAt: EpochMs;
   institutionId: Id | null;
@@ -125,7 +144,19 @@ export type TransactionKind =
   | 'income'
   | 'other';
 
+/**
+ * How a transaction was created. 'sms' predates app notifications and means
+ * "created from an automatic observation" (SMS or app notification); see
+ * `capture` for which. Kept as-is so existing rows and the table CHECK stay valid.
+ */
 export type TransactionSource = 'manual' | 'sms' | 'inferred';
+
+/**
+ * Which automatic sources back a transaction, maintained by the repository
+ * from its observations: one SMS channel, one notification channel, or
+ * several sources matched into one transaction. Null when none.
+ */
+export type TransactionCapture = 'sms' | 'notification' | 'multiple';
 
 /**
  * - confirmed: deterministic evidence (both legs seen, or a clear single parse)
@@ -153,6 +184,8 @@ export interface Transaction {
   /** The expense a refund or reversal offsets. */
   linkedTransactionId: Id | null;
   transferId: Id | null;
+  /** Read-only here: derived from linked observations by the repository. Optional for callers that build rows. */
+  capture?: TransactionCapture | null;
   deleted: boolean;
   createdAt: EpochMs;
   updatedAt: EpochMs;
