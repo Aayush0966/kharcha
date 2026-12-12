@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withSpring, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
 
 import type { Category } from '../domain/models';
@@ -11,7 +11,7 @@ import { PIE_DEAD_RADIUS, pieOuterRadius, piePoint, pieSlicePath, shortCategoryL
 import { Txt } from './Text';
 
 /**
- * Full-screen pie shown while a Review transaction is held: drag the finger
+ * Review panel pie shown while a Review transaction is held: drag the finger
  * onto a slice and let go to throw the transaction into that category.
  * Purely visual — the gesture lives on the card underneath.
  */
@@ -32,7 +32,7 @@ export function CategoryPie({
   fingerX: SharedValue<number>;
   fingerY: SharedValue<number>;
 }) {
-  const { palette, scheme, look } = useTheme();
+  const { palette, scheme } = useTheme();
   const m = useMotion();
   const cx = width / 2;
   const cy = height / 2;
@@ -41,15 +41,22 @@ export function CategoryPie({
   const step = count > 0 ? (Math.PI * 2) / count : 0;
   const hovered = categories.find((c) => c.id === hoverId) ?? null;
 
-  const chipStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: fingerX.get() - 56 }, { translateY: fingerY.get() - 72 }],
+  const active = hovered !== null;
+  const spring = m.snappy;
+  const cursorStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: fingerX.get() - 13 },
+      { translateY: fingerY.get() - 13 },
+      { scale: withSpring(active ? 1.35 : 1, spring) },
+    ],
   }));
 
   return (
     <Animated.View
       entering={m.enter}
+      exiting={m.exit}
       pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { backgroundColor: palette.scrim }]}
+      style={[StyleSheet.absoluteFill, { backgroundColor: palette.sunk }]}
       testID="category-pie"
       accessibilityLabel={hovered ? `Release to file under ${hovered.name}` : 'Drag onto a category and release'}
     >
@@ -59,7 +66,7 @@ export function CategoryPie({
           const end = start + step;
           const mid = start + step / 2;
           const isHover = category.id === hoverId;
-          const push = isHover ? 12 : 0;
+          const push = isHover && !m.reduced ? 7 : 0;
           const center = piePoint(cx, cy, push, mid);
           return (
             <Path
@@ -75,15 +82,18 @@ export function CategoryPie({
         {categories.map((category, i) => {
           const mid = i * step + step / 2;
           const isHover = category.id === hoverId;
-          const center = piePoint(cx, cy, isHover ? 12 : 0, mid);
-          const label = piePoint(center.x, center.y, radius * 0.72, mid);
+          const center = piePoint(cx, cy, isHover && !m.reduced ? 7 : 0, mid);
+          const label = piePoint(center.x, center.y, (radius + PIE_DEAD_RADIUS) / 2, mid);
           return (
             <SvgText
               key={`label-${category.id}`}
               x={label.x}
               y={label.y}
               fill={palette.paper}
-              fontSize={isHover ? 14 : 12}
+              rotation={(mid * 180) / Math.PI - (mid > Math.PI ? 270 : 90)}
+              originX={label.x}
+              originY={label.y}
+              fontSize={Math.min(isHover ? 14 : 12, (radius - PIE_DEAD_RADIUS - 8) / (shortCategoryLabel(category).length * 0.65))}
               fontWeight={isHover ? '700' : '600'}
               textAnchor="middle"
               alignmentBaseline="middle"
@@ -105,33 +115,24 @@ export function CategoryPie({
           {amount}
         </Txt>
         <Txt variant="caption" tone="inkSoft" align="center" numberOfLines={2}>
-          {hovered ? hovered.name : 'Throw into a category'}
+          {hovered ? hovered.name : 'Slide to choose'}
         </Txt>
       </View>
-      <Animated.View
-        style={[
-          styles.chip,
-          { backgroundColor: palette.accent, borderRadius: look.radius.control },
-          chipStyle,
-        ]}
-      >
-        <Txt variant="amount" color={palette.onAccent} numberOfLines={1} adjustsFontSizeToFit>
-          {amount}
-        </Txt>
-      </Animated.View>
+      {cy - radius > 68 && (
+        <Animated.View key={hoverId ?? 'idle'} entering={m.enter} style={[styles.preview, { top: cy - radius - 62 }]}>
+          <Txt variant="bodyStrong" align="center" numberOfLines={1} adjustsFontSizeToFit>
+            {hovered ? `Release for ${hovered.name}` : 'Slide to a category'}
+          </Txt>
+          <Txt variant="caption" tone="inkSoft" align="center">Center to cancel</Txt>
+        </Animated.View>
+      )}
+      <Animated.View style={[styles.cursor, { borderColor: palette.paper, backgroundColor: palette.ink }, cursorStyle]} />
     </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
   center: { position: 'absolute', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm, gap: 2 },
-  chip: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    width: 112,
-    alignItems: 'center',
-    paddingHorizontal: space.md,
-    paddingVertical: space.sm,
-  },
+  preview: { position: 'absolute', left: space.md, right: space.md },
+  cursor: { position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 4 },
 });
