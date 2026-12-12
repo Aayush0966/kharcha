@@ -8,7 +8,7 @@ import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
-import { Chip } from '../../ui/Chip';
+import { Spot } from '../../ui/Postcard';
 import { Field } from '../../ui/Field';
 import { SectionHead } from '../../ui/Rule';
 import { LoadingRows } from '../../ui/States';
@@ -16,7 +16,7 @@ import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import { loadLookups } from '../loaders';
 
-const KINDS: { kind: AccountKind; label: string; inst: Institution['kind'] | null }[] = [
+const KINDS: { kind: Exclude<AccountKind, 'other'>; label: string; inst: Institution['kind'] | null }[] = [
   { kind: 'bank_account', label: 'Bank account', inst: 'bank' },
   { kind: 'wallet', label: 'Wallet', inst: 'wallet' },
   { kind: 'cash', label: 'Cash', inst: 'cash' },
@@ -34,6 +34,7 @@ export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
   const [kind, setKind] = useState<AccountKind>('bank_account');
   const [institutionId, setInstitutionId] = useState<Id | null>(null);
   const [filter, setFilter] = useState('');
+  const [expanded, setExpanded] = useState(false);
   const [name, setName] = useState('');
   const [hint, setHint] = useState('');
   const [opening, setOpening] = useState('');
@@ -82,18 +83,30 @@ export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
 
   return (
     <View testID="account-form">
-      <View style={styles.kinds}>
+      <View style={styles.kinds} accessibilityRole="radiogroup" accessibilityLabel="Account type">
         {KINDS.map((k) => (
-          <Chip
+          <Tap
             key={k.kind}
-            label={k.label}
-            selected={kind === k.kind}
+            accessibilityRole="radio"
+            accessibilityLabel={k.label}
+            accessibilityState={{ checked: kind === k.kind }}
+            haptics="selection"
+            style={[styles.kind, {
+              borderRadius: look.radius.control,
+              backgroundColor: kind === k.kind ? palette.selected : palette.raised,
+              borderColor: kind === k.kind ? palette.accent : palette.rule,
+            }]}
             onPress={() => {
               setKind(k.kind);
+              setFilter('');
+              setExpanded(false);
               setInstitutionId(null);
             }}
             testID={`kind-${k.kind}`}
-          />
+          >
+            <Spot subject={k.kind === 'bank_account' ? 'bank' : k.kind} size={44} />
+            <Txt variant="label" style={styles.flex} tone={kind === k.kind ? 'accent' : 'ink'}>{k.label}</Txt>
+          </Tap>
         ))}
       </View>
       {instKind && kind !== 'cash' ? (
@@ -110,9 +123,9 @@ export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
             </Tap>
           ) : (
             <>
-              <Field label="Find" value={filter} onChangeText={setFilter} placeholder={kind === 'wallet' ? 'eSewa, Khalti…' : 'Nabil, Global IME…'} testID="institution-filter" />
+              <Field label="Search by name" value={filter} onChangeText={setFilter} placeholder={kind === 'wallet' ? 'eSewa, Khalti…' : 'Nabil, Global IME…'} testID="institution-filter" />
               <View style={styles.options}>
-                {options.map((i) => (
+                {(expanded || filter ? options : options.slice(0, 4)).map((i) => (
                   <Tap
                     key={i.id}
                     accessibilityRole="button"
@@ -126,6 +139,7 @@ export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
                     <Txt variant="body">{i.name}</Txt>
                   </Tap>
                 ))}
+                {!expanded && !filter && options.length > 4 && <Button kind="quiet" label={`Show all ${options.length}`} onPress={() => setExpanded(true)} />}
                 <Txt variant="caption" tone="inkMuted">
                   Not listed? Leave it empty and just name the account.
                 </Txt>
@@ -153,13 +167,14 @@ export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
           {errors.form}
         </Txt>
       ) : null}
-      <Button label="Add account" onPress={submit} busy={busy} testID="create-account" />
+      <Button label="Save account" stretch icon="check" onPress={submit} busy={busy} testID="create-account" />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  kind: { width: '48%', flexDirection: 'row', gap: space.xs, alignItems: 'center', padding: space.sm, borderWidth: 1.5 },
   kinds: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   options: { marginBottom: space.sm },
   option: { justifyContent: 'center', paddingHorizontal: space.xs },

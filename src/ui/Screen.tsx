@@ -17,7 +17,7 @@ export function PageTitle({ title, trailing }: { title: string; trailing?: React
       <Txt variant="headline" accessibilityRole="header" style={styles.flex}>
         {title}
       </Txt>
-      {title === 'Activity' || title === 'Review' || title === 'Settings' || title === 'Accounts' ? <Himalaya scene={title} /> : null}
+      {!trailing && (title === 'Activity' || title === 'Review' || title === 'Settings' || title === 'Accounts') ? <Himalaya scene={title} /> : null}
       {trailing}
     </View>
   );

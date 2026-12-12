@@ -13,6 +13,7 @@ import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
+import { Spot } from '../../ui/Postcard';
 import { PageTitle, Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
@@ -67,6 +68,7 @@ export default function AccountsScreen() {
                   style={styles.row}
                   testID={`account-row-${a.id}`}
                 >
+                  <Spot subject={a.kind === 'bank_account' ? 'bank' : a.kind === 'other' ? 'wallet' : a.kind} size={40} />
                   <View style={styles.flex}>
                     <Txt variant="bodyStrong" numberOfLines={1}>
                       {a.name}
@@ -84,7 +86,7 @@ export default function AccountsScreen() {
                     ) : null}
                   </View>
                   <View style={styles.right}>
-                    <Txt variant="amount">{formatMinor(d.balances.get(a.id) ?? ZERO)}</Txt>
+                    <Txt variant="amount" numberOfLines={1} adjustsFontSizeToFit>{formatMinor(d.balances.get(a.id) ?? ZERO)}</Txt>
                     <Txt variant="meta" tone="inkMuted">
                       recorded balance
                     </Txt>
@@ -139,7 +141,7 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: space.xl },
   flex: { flex: 1, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  right: { alignItems: 'flex-end' },
+  right: { maxWidth: '47%', alignItems: 'flex-end' },
   phone: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 40 },
   note: { marginTop: space.sm },
 });

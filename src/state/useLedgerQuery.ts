@@ -93,18 +93,27 @@ export function useLedgerQuery<T>(load: (ctx: EngineContext) => Promise<T>, deps
 }
 
 /** Runs a ledger write, then tells every screen to reload. Returns the error message, if any. */
-export function useLedgerAction() {
+export function useLedgerAction<T = never>(cacheKey?: string) {
   const { ctx, changed } = useLedger();
   return useCallback(
-    async <R>(fn: (ctx: EngineContext) => Promise<R>): Promise<{ ok: true; value: R } | { ok: false; error: string }> => {
+    async <R>(fn: (ctx: EngineContext) => Promise<R>, update?: (data: T, result: R) => T): Promise<{ ok: true; value: R } | { ok: false; error: string }> => {
       try {
         const value = await fn(ctx);
-        changed();
+        const next = changed();
+        // Only patch a current snapshot. An intervening import or other write
+        // invalidates it and the existing query path reloads from SQLite.
+        if (cacheKey && update) {
+          const cache = cacheFor(ctx);
+          const hit = cache.get(cacheKey);
+          if (hit?.version === next - 1) {
+            remember(cache, cacheKey, { version: next, data: update(hit.data as T, value) });
+          }
+        }
         return { ok: true, value };
       } catch (e) {
         return { ok: false, error: e instanceof Error ? e.message : 'Something went wrong.' };
       }
     },
-    [ctx, changed],
+    [ctx, changed, cacheKey],
   );
 }

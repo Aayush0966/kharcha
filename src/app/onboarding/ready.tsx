@@ -29,7 +29,7 @@ function Step({ state, title, detail, index }: { state: State; title: string; de
   return (
     <Animated.View entering={m.reduced ? m.enter : m.enter.delay(index * 90)}>
       <View style={styles.step} accessible accessibilityLabel={`${title}: ${detail}`}>
-        <Icon name={icon} color={color} />
+        <View style={[styles.badge, { backgroundColor: state === 'done' ? palette.accentTint : palette.sunk }]}><Icon name={icon} size={19} color={color} /></View>
         <View style={styles.flex}>
           <Txt variant="bodyStrong">{title}</Txt>
           <Txt variant="caption" tone="inkSoft">
@@ -68,11 +68,10 @@ export default function OnboardingReady() {
     <OnboardingFrame
       step={5}
       back={!busy}
-      title="Ready when you are"
-      art="insights"
+      title="Your ledger is ready"
       footer={
         <Button
-          label="Open Kharcha"
+          label="Open Kharcha" forward
           busy={busy}
           onPress={async () => {
             setBusy(true);
@@ -93,7 +92,7 @@ export default function OnboardingReady() {
         <LoadingRows rows={3} />
       ) : (
         <View>
-          <Step index={0} state="done" title="Encrypted ledger" detail="Created on this phone; key held by Android’s keystore." />
+          <Step index={0} state="done" title="Encrypted ledger" detail="Protected by Android on this phone." />
           <Step
             index={1}
             state={q.data.accounts ? 'done' : 'skipped'}
@@ -120,5 +119,6 @@ export default function OnboardingReady() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, gap: 2 },
+  badge: { padding: 8, borderRadius: 20 },
   step: { flexDirection: 'row', gap: space.lg, paddingVertical: space.md, alignItems: 'flex-start' },
 });

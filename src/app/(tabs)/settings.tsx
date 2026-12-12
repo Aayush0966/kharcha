@@ -16,6 +16,7 @@ import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Facts';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
+import { Spot } from '../../ui/Postcard';
 import { PageTitle, Screen } from '../../ui/Screen';
 import { LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
@@ -47,7 +48,11 @@ function ThemeRow() {
       style={styles.option}
       testID="open-themes"
     >
-      <View style={[styles.swatch, { backgroundColor: palette.accent }]} />
+      <View style={styles.samples}>
+        {[palette.income, palette.review, palette.accent].map((color, i) => (
+          <View key={i} style={[styles.swatch, { backgroundColor: color, borderColor: palette.paper, left: 4 + i * 9, transform: [{ rotate: `${i * 22 - 22}deg` }] }]} />
+        ))}
+      </View>
       <View style={styles.flex}>
         <Txt variant="body">Theme</Txt>
         <Txt variant="caption" tone="inkMuted">
@@ -87,7 +92,7 @@ function MessagesRow() {
       style={styles.option}
       testID="open-messages"
     >
-      <Icon name="sms" size={22} color={palette.inkSoft} />
+      <Spot subject="message" />
       <View style={styles.flex}>
         <Txt variant="body">SMS and app notifications</Txt>
         <Txt variant="caption" tone="inkMuted">
@@ -145,6 +150,7 @@ export default function SettingsScreen() {
 
           <SectionHead title="Sources" />
           <Tap accessibilityRole="button" onPress={() => router.push('/accounts')} pressTint pressScale={1} style={styles.option}>
+            <Spot subject="bank" />
             <Txt variant="body" style={styles.flex}>
               Accounts and wallets
             </Txt>
@@ -155,6 +161,7 @@ export default function SettingsScreen() {
           </Tap>
           <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/phones')} pressTint pressScale={1} style={styles.option}>
+            <Spot subject="sim" />
             <Txt variant="body" style={styles.flex}>
               Phones and SIMs
             </Txt>
@@ -167,6 +174,7 @@ export default function SettingsScreen() {
 
           <SectionHead title="Your data" />
           <Tap accessibilityRole="button" onPress={() => router.push('/analytics')} pressTint pressScale={1} style={styles.option} testID="open-analytics">
+            <Spot subject="chart" />
             <View style={styles.flex}>
               <Txt variant="body">Analytics</Txt>
               <Txt variant="caption" tone="inkMuted">
@@ -177,6 +185,7 @@ export default function SettingsScreen() {
           </Tap>
           <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/data')} pressTint pressScale={1} style={styles.option} testID="open-data">
+            <Spot subject="files" />
             <View style={styles.flex}>
               <Txt variant="body">Import and export</Txt>
               <Txt variant="caption" tone="inkMuted">
@@ -206,6 +215,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   option: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   note: { marginTop: space.sm },
-  swatch: { width: 22, height: 22, borderRadius: 11 },
+  samples: { width: 48, height: 36 },
+  swatch: { width: 21, height: 34, borderRadius: 6, borderWidth: 1.5, position: 'absolute' },
   erase: { marginTop: space.lg },
 });
