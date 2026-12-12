@@ -1,12 +1,12 @@
-import { useEffect } from 'react';
-import { StyleSheet, TextInput, type TextStyle } from 'react-native';
+import { useEffect, useState } from 'react';
+import { StyleSheet, TextInput, useWindowDimensions, View, type TextStyle } from 'react-native';
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { formatMinor, type Minor } from '../domain/money';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { type TypeVariant } from '../theme/typography';
-import { textStyle } from './Text';
+import { textStyle, Txt } from './Text';
 
 const AnimatedInput = Animated.createAnimatedComponent(TextInput);
 
@@ -51,6 +51,8 @@ export function AnimatedAmount({
 }) {
   const { palette, look } = useTheme();
   const m = useMotion();
+  const [width, setWidth] = useState(0);
+  const { fontScale } = useWindowDimensions();
   const shown = useSharedValue<number>(value);
   useEffect(() => {
     shown.value = withTiming(value, m.focal, (done) => {
@@ -64,16 +66,27 @@ export function AnimatedAmount({
   });
   const base: TextStyle = textStyle(variant, palette, 'ink', undefined, look.face);
   const exact = formatMinor(value);
+  // TextInput cannot auto-fit. Reserve space for every digit and let native
+  // Text size longer totals, including the fractional part, without clipping.
+  const size = Math.min(base.fontSize ?? 44, Math.floor(width / (exact.length * 0.65 * fontScale)));
   return (
-    <AnimatedInput
-      testID={testID}
-      editable={false}
-      underlineColorAndroid="transparent"
-      accessibilityLabel={exact}
-      defaultValue={exact}
-      animatedProps={animatedProps}
-      style={[base, styles.input, color ? { color } : null]}
-    />
+    <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {size >= 24 && !m.reduced ? (
+        <AnimatedInput
+          testID={testID}
+          editable={false}
+          underlineColorAndroid="transparent"
+          accessibilityLabel={exact}
+          defaultValue={exact}
+          animatedProps={animatedProps}
+          style={[base, styles.input, { fontSize: size, color: color ?? base.color }]}
+        />
+      ) : (
+        <Txt variant={variant} color={color} numberOfLines={1} adjustsFontSizeToFit testID={testID}>
+          {exact}
+        </Txt>
+      )}
+    </View>
   );
 }
 

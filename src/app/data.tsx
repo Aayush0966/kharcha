@@ -15,7 +15,7 @@ import { useLedger } from '../state/LedgerProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useMonth } from '../state/useMonth';
 import { useTheme } from '../theme/ThemeProvider';
-import { space } from '../theme/tokens';
+import { scenic, space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
@@ -23,7 +23,7 @@ import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../ui/Rule';
-import { Postcard } from '../ui/Postcard';
+import { ScenicCard } from '../ui/ScenicCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { ErrorState, LoadingRows } from '../ui/States';
@@ -324,12 +324,29 @@ export default function DataScreen() {
 
   return (
     <Screen header={<TopBar title="Import and export" />} testID="data-screen">
-      <View style={{ marginBottom: space.md }}><Postcard subject="files" compact /></View>
       {step.kind === 'idle' ? (
-        <View style={styles.chips}>
-          <Chip label="Import" selected={mode === 'import'} onPress={() => !busy && setMode('import')} />
-          <Chip label="Export" selected={mode === 'export'} onPress={() => !busy && setMode('export')} />
-        </View>
+        <ScenicCard
+          scene="terraces"
+          style={styles.banner}
+          heading={
+            <>
+              <Txt variant="title" color={scenic.text}>{mode === 'import' ? 'Add a statement' : 'Save a copy'}</Txt>
+              <Txt variant="caption" color={scenic.secondary}>
+                {mode === 'import' ? 'Review a PDF or CSV before adding payments.' : 'Choose which transactions to include in your CSV.'}
+              </Txt>
+            </>
+          }
+        >
+          <View style={styles.modes}>
+            {(['import', 'export'] as const).map((option) => (
+              <Tap key={option} accessibilityRole="button" accessibilityState={{ selected: mode === option }}
+                disabled={!!busy} haptics="selection" onPress={() => setMode(option)}
+                style={[styles.mode, { backgroundColor: mode === option ? scenic.text : scenic.glass }]}>
+                <Txt variant="label" color={mode === option ? scenic.shade : scenic.text}>{option === 'import' ? 'Import' : 'Export'}</Txt>
+              </Tap>
+            ))}
+          </View>
+        </ScenicCard>
       ) : null}
       {lookups.status === 'error' ? <ErrorState message={lookups.error} onRetry={lookups.reload} /> :
         lookups.status === 'loading' ? <LoadingRows rows={3} /> : mode === 'export' ? (
@@ -399,6 +416,9 @@ export default function DataScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   block: { gap: space.md, marginTop: space.sm },
+  banner: { marginBottom: space.md },
+  modes: { flexDirection: 'row', gap: space.sm },
+  mode: { flex: 1, padding: space.sm, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
   warn: { flexDirection: 'row', gap: space.sm, marginVertical: space.md, alignItems: 'flex-start' },
   footer: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.xs },

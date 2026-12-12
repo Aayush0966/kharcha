@@ -619,3 +619,15 @@ export const touch = {
   /** Material minimum target. */
   min: 48,
 } as const;
+
+/** Constant across themes because these colors sit directly on the same paintings. */
+export const scenic = {
+  shade: '#071628',
+  text: '#FFFFFF',
+  secondary: '#E8F0FB',
+  income: '#81F0CF',
+  spending: '#FFCA86',
+  negative: '#FFDBD7',
+  line: 'rgba(255,255,255,0.28)',
+  glass: 'rgba(255,255,255,0.13)',
+} as const;

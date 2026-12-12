@@ -12,39 +12,48 @@ import { useLedgerQuery } from '../state/useLedgerQuery';
 import { useMonth } from '../state/useMonth';
 import { categoryColor } from '../theme/categoryColors';
 import { useTheme } from '../theme/ThemeProvider';
-import { space } from '../theme/tokens';
+import { scenic, space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { CategoryMark } from '../ui/CategoryMark';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
-import { Rule, SectionHead } from '../ui/Rule';
+import { SectionHead } from '../ui/Rule';
+import { ScenicCard } from '../ui/ScenicCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { ErrorState, LoadingRows } from '../ui/States';
 import { Tap } from '../ui/Tap';
 import { Txt } from '../ui/Text';
 
 function Trend({ reports, index, select }: { reports: MonthReport[]; index: number; select: (i: number) => void }) {
-  const { palette, look } = useTheme();
+  const { look } = useTheme();
   const peak = Math.max(1, ...reports.flatMap((r) => [r.income, r.spending.totalMinor]));
   const current = reports[index]!;
   return (
-    <Card style={styles.block}>
-      <Txt variant="caption" tone="inkSoft">{monthLabel(current.period)} · Income minus spending</Txt>
-      <Txt variant="headline" tone={current.net < 0 ? 'danger' : 'ink'} numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite">
-        {formatMinor(current.net)}
-      </Txt>
+    <ScenicCard
+      scene="terraces"
+      style={styles.trend}
+      heading={
+        <>
+          <Txt variant="label" color={scenic.text}>{monthLabel(current.period)}</Txt>
+          <Txt variant="headline" color={current.net < 0 ? scenic.negative : scenic.text} numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite">
+            {formatMinor(current.net)}
+          </Txt>
+          <Txt variant="caption" color={scenic.secondary}>Income minus spending</Txt>
+        </>
+      }
+    >
       <View style={styles.row}>
         {reports.map(({ period, income, spending }, i) => (
           <Tap key={period.from} accessibilityRole="button" accessibilityState={{ selected: i === index }}
             accessibilityLabel={`${monthLabel(period)}, income ${formatMinor(income)}, spending ${formatMinor(spending.totalMinor)}`}
             hitSlop={0} haptics="selection" onPress={() => select(i)}
-            style={[styles.column, { borderRadius: look.radius.control, backgroundColor: i === index ? palette.sunk : 'transparent' }]}>
-            <View style={[styles.pair, { borderBottomColor: palette.ruleStrong }]}>
+            style={[styles.column, { borderRadius: look.radius.control, backgroundColor: i === index ? scenic.glass : 'transparent' }]}>
+            <View style={[styles.pair, { borderBottomColor: scenic.line }]}>
               {[income, spending.totalMinor].map((amount, k) => (
-                <View key={k} style={[styles.bar, { height: amount ? Math.max(3, 96 * amount / peak) : 0, backgroundColor: k ? palette.accent : palette.ink }]} />
+                <View key={k} style={[styles.bar, { height: amount ? Math.max(3, 96 * amount / peak) : 0, backgroundColor: k ? scenic.spending : scenic.income }]} />
               ))}
             </View>
-            <Txt variant="meta" numberOfLines={1} adjustsFontSizeToFit tone={i === index ? 'accent' : 'inkMuted'}>{monthLabel(period).slice(0, 3)}</Txt>
+            <Txt variant="meta" numberOfLines={1} adjustsFontSizeToFit color={scenic.text}>{monthLabel(period).slice(0, 3)}</Txt>
           </Tap>
         ))}
       </View>
@@ -52,16 +61,14 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
         {(['Income', 'Spending'] as const).map((label, i) => (
           <View style={styles.flex} key={label}>
             <View style={styles.row}>
-              <View style={[styles.dot, { backgroundColor: i ? palette.accent : palette.ink }]} />
-              <Txt variant="caption" tone="inkSoft">{label}</Txt>
+              <View style={[styles.dot, { backgroundColor: i ? scenic.spending : scenic.income }]} />
+              <Txt variant="caption" color={scenic.secondary}>{label}</Txt>
             </View>
-            <Txt variant="amountLarge" numberOfLines={1} adjustsFontSizeToFit>{formatMinor(i ? current.spending.totalMinor : current.income)}</Txt>
+            <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>{formatMinor(i ? current.spending.totalMinor : current.income)}</Txt>
           </View>
         ))}
       </View>
-      <Rule />
-      <Txt variant="caption" tone="inkMuted">Tap a month to see its totals. Spending includes transfer fees and deducts refunds. Transfers between your accounts are excluded.</Txt>
-    </Card>
+    </ScenicCard>
   );
 }
 
@@ -86,6 +93,9 @@ export default function AnalyticsScreen() {
       {q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : !selected || !q.data ? <LoadingRows rows={6} /> : (
         <>
           <Trend reports={q.data.reports} index={index} select={select} />
+          <Txt variant="caption" tone="inkMuted" style={styles.note}>
+            Tap a month for details. Spending includes transfer fees and deducts refunds. Transfers between your accounts are excluded.
+          </Txt>
           <SectionHead title={monthLabel(selected.period)} />
           {!accountId ? <Budget key={selected.period.from} period={selected.period} spent={selected.spending.totalMinor} budget={selected.budget} /> : null}
           <SectionHead title="Spending by category" trailing={<Txt variant="caption" tone="inkSoft">{selected.spending.expenseCount} payments</Txt>} />
@@ -118,6 +128,8 @@ export default function AnalyticsScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  trend: { marginTop: space.md },
+  note: { marginTop: space.sm },
   center: { alignItems: 'center', marginTop: space.sm },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   block: { gap: space.md },

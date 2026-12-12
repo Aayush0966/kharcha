@@ -1,18 +1,18 @@
-import { View } from 'react-native';
-
 import { PrivacyPoints } from '../features/privacy/PrivacyPoints';
+import { scenic, space } from '../theme/tokens';
 import { SectionHead } from '../ui/Rule';
-import { Postcard } from '../ui/Postcard';
+import { ScenicCard } from '../ui/ScenicCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { Txt } from '../ui/Text';
 
 export default function PrivacyScreen() {
   return (
     <Screen header={<TopBar title="Privacy" />} testID="privacy-screen">
-      <View style={{ marginBottom: 16 }}>
-        <Postcard subject="lock" compact />
-      </View>
-      <Txt variant="headline">What happens to your money data</Txt>
+      <ScenicCard
+        scene="evening"
+        style={{ marginBottom: space.lg }}
+        heading={<Txt variant="headline" color={scenic.text} accessibilityRole="header">How Kharcha protects your data</Txt>}
+      />
       <PrivacyPoints />
       <SectionHead title="What Kharcha never does" />
       <Txt variant="body" tone="inkSoft">

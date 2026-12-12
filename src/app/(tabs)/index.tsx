@@ -15,15 +15,16 @@ import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
-import { space } from '../../theme/tokens';
+import { scenic, space } from '../../theme/tokens';
 import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { CategoryMark } from '../../ui/CategoryMark';
-import { Postcard, Spot } from '../../ui/Postcard';
+import { Spot } from '../../ui/Postcard';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
+import { ScenicCard } from '../../ui/ScenicCard';
 import { Screen } from '../../ui/Screen';
 import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
@@ -179,36 +180,34 @@ export default function OverviewScreen() {
       ) : null}
       {!hasAccounts ? null : (
         <>
-          <View
-            style={[styles.hero, { backgroundColor: palette.accent, borderRadius: look.radius.card }]}
+          <ScenicCard
+            scene="dawn"
+            style={styles.hero}
             accessible
             accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}. Confirmed ${formatMinor(confirmedMinor)}, to check ${formatMinor(unconfirmedMinor)}.`}
+            heading={
+              <>
+                <Txt variant="label" color={scenic.secondary}>Spent in {monthName}</Txt>
+                <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
+              </>
+            }
           >
-            <Txt variant="label" tone="onAccent" style={styles.heroLabel}>
-              Spent in {monthName}
-            </Txt>
-            <AnimatedAmount value={summary.totalMinor} color={palette.onAccent} testID="month-total" />
-            <View style={styles.landscape}><Postcard subject="valley" compact /></View>
-            <View style={[styles.heroSplit, { borderTopColor: `${palette.onAccent}33` }]}>
+            <View style={styles.heroSplit}>
               <View style={styles.flex}>
-                <Txt variant="meta" tone="onAccent" style={styles.heroLabel}>
-                  CONFIRMED
-                </Txt>
-                <Txt variant="amountLarge" tone="onAccent" numberOfLines={1} adjustsFontSizeToFit>
+                <Txt variant="caption" color={scenic.secondary}>Confirmed</Txt>
+                <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>
                   {formatMinor(confirmedMinor)}
                 </Txt>
               </View>
-              <View style={[styles.heroDivider, { backgroundColor: `${palette.onAccent}33` }]} />
+              <View style={styles.heroDivider} />
               <View style={styles.flex}>
-                <Txt variant="meta" tone="onAccent" style={styles.heroLabel}>
-                  TO CHECK
-                </Txt>
-                <Txt variant="amountLarge" tone="onAccent" numberOfLines={1} adjustsFontSizeToFit>
+                <Txt variant="caption" color={scenic.secondary}>To check</Txt>
+                <Txt variant="amountLarge" color={unconfirmedCount ? scenic.spending : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
                   {formatMinor(unconfirmedMinor)}
                 </Txt>
               </View>
             </View>
-          </View>
+          </ScenicCard>
           <Txt variant="body" tone="inkSoft" style={styles.sub} testID="certainty-line">
             {summary.expenseCount === 0
               ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
@@ -363,16 +362,14 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, paddingTop: space.sm, minHeight: 64 },
   heading: { fontSize: 24, lineHeight: 30 },
   addBtn: { width: 44, height: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  hero: { overflow: 'hidden', marginTop: space.md, padding: space.xl, gap: space.xs },
-  heroLabel: { opacity: 0.85 },
-  heroSplit: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth },
-  heroDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
+  hero: { marginTop: space.md },
+  heroSplit: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: scenic.line },
+  heroDivider: { backgroundColor: scenic.line, width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   strip: { flexDirection: 'row', height: 8, marginTop: space.lg, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },
   listCard: { paddingHorizontal: space.lg },
   sub: { marginTop: space.sm },
   reviewBand: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, paddingHorizontal: space.lg },
-  landscape: { marginVertical: space.sm },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   catTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
   shareTrack: { height: 3, marginTop: 6 },

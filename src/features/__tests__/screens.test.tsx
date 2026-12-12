@@ -29,7 +29,9 @@ jest.mock('../../state/SmsProvider', () => ({
   useSms: () => ({ access: { kind: 'granted' }, tracking: true, startImport: mockStartImport, importState: null }),
 }));
 jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
-jest.mock('../../state/NotificationProvider', () => ({ useNotificationTracking: () => ({ sourceError: null }) }));
+jest.mock('../../state/NotificationProvider', () => ({
+  useNotificationTracking: () => ({ state: { kind: 'off' }, sourceError: null }),
+}));
 jest.mock('../../state/AppState', () => ({
   useAppState: () => ({ completeOnboarding: mockCompleteOnboarding }),
 }));
@@ -110,7 +112,8 @@ test('analytics opens on the requested month, persists a budget, and switches ch
   expect(await screen.findByText('Rs 700 left of Rs 1,500')).toBeTruthy();
   expect(await readBudget(ctx, monthPeriodNpt(stamp))).toBe(150000);
   await fireEvent.press(screen.getByText('Oct'));
-  expect(screen.getByText('October 2026 · Income minus spending')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /^October 2026,/, selected: true })).toBeTruthy();
+  expect(screen.getByText('Income minus spending')).toBeTruthy();
   expect(screen.queryByText('Rs 700 left of Rs 1,500')).toBeNull();
 });
 
