@@ -4,6 +4,7 @@ import np.kharcha.smsparser.core.GenericTemplates
 import np.kharcha.smsparser.core.SmsTemplate
 import np.kharcha.smsparser.core.TemplateRegistry
 import np.kharcha.smsparser.core.TextNormalizer
+import np.kharcha.smsparser.core.notificationSender
 
 class ProviderRegistryException(message: String) : IllegalArgumentException(message)
 
@@ -17,16 +18,23 @@ class ProviderRegistryException(message: String) : IllegalArgumentException(mess
  * - only VERIFIED providers may list senders or templates, and a VERIFIED
  *   provider must list both;
  * - every template belongs to its provider, lists only that provider's
- *   senders, and carries evidence with at least one fixture and a reviewer.
+ *   senders, and carries evidence with at least one fixture and a reviewer;
+ * - a notification package belongs to at most one provider, is a valid
+ *   Android package name, and a SIGNATURE_PINNED app lists its certificate;
+ * - notification templates follow the template rules above, need at least
+ *   one notification app, and are keyed only by the provider's synthetic
+ *   notification sender, so they can never read an SMS (and vice versa).
  */
 class ProviderRegistry(val providers: List<ProviderProfile>) {
     private val bySender: Map<String, ProviderProfile>
+    private val byPackage: Map<String, Pair<ProviderProfile, NotificationApp>>
     val templateRegistry: TemplateRegistry
 
     init {
         val ids = HashSet<String>()
         val senders = HashMap<String, String>()
         val institutionTemplates = mutableListOf<SmsTemplate>()
+        val packages = HashMap<String, Pair<ProviderProfile, NotificationApp>>()
         for (p in providers) {
             if (!ID.matches(p.id)) throw ProviderRegistryException("Bad provider id '${p.id}'")
             if (!ids.add(p.id)) throw ProviderRegistryException("Duplicate provider ${p.id}")
@@ -56,13 +64,53 @@ class ProviderRegistry(val providers: List<ProviderProfile>) {
                 }
                 institutionTemplates += t
             }
+            for (app in p.notificationApps) {
+                if (!PACKAGE.matches(app.packageName)) throw ProviderRegistryException("${p.id}: bad package '${app.packageName}'")
+                val owner = packages.put(app.packageName, p to app)
+                if (owner != null) throw ProviderRegistryException("Package ${app.packageName} claimed by ${owner.first.id} and ${p.id}")
+                if (app.evidence.isBlank()) throw ProviderRegistryException("${app.packageName}: package evidence is required")
+                if (app.signingCertSha256.any { !CERT.matches(it) }) throw ProviderRegistryException("${app.packageName}: bad certificate digest")
+                if (app.identity == PackageIdentity.SIGNATURE_PINNED && app.signingCertSha256.isEmpty()) {
+                    throw ProviderRegistryException("${app.packageName}: SIGNATURE_PINNED needs a certificate digest")
+                }
+            }
+            if (p.notificationApps.isNotEmpty() && notificationSender(p.id).length > 32) {
+                throw ProviderRegistryException("${p.id}: id too long for notification intake")
+            }
+            if (p.notificationTemplates.isNotEmpty() && p.notificationApps.isEmpty()) {
+                throw ProviderRegistryException("${p.id}: notification templates need a notification app")
+            }
+            val appSender = setOf(TextNormalizer.normalizeSender(notificationSender(p.id)))
+            for (pt in p.notificationTemplates) {
+                val t = pt.template
+                if (t.institutionId != p.id) throw ProviderRegistryException("${t.key} belongs to ${t.institutionId}, not ${p.id}")
+                if (!t.verified) throw ProviderRegistryException("${t.key} is not marked verified")
+                if (t.senders.map { TextNormalizer.normalizeSender(it) }.toSet() != appSender) {
+                    throw ProviderRegistryException("${t.key} must be keyed by ${notificationSender(p.id)} only")
+                }
+                if (pt.evidence.fixtureIds.isEmpty() || pt.evidence.reviewedBy.isBlank()) {
+                    throw ProviderRegistryException("${t.key} needs fixtures and a reviewer")
+                }
+                institutionTemplates += t
+            }
+        }
+        // An SMS alias may not impersonate a notification sender.
+        for (s in senders.keys) {
+            if (s.startsWith("APP.")) throw ProviderRegistryException("Sender alias $s uses the reserved APP. prefix")
         }
         bySender = senders.mapValues { (_, id) -> providers.first { it.id == id } }
+        byPackage = packages
         templateRegistry = TemplateRegistry(GenericTemplates.V1 + institutionTemplates)
     }
 
     /** The provider whose VERIFIED sender alias this is, or null. Never guesses from text. */
     fun providerForSender(rawSender: String): ProviderProfile? = bySender[TextNormalizer.normalizeSender(rawSender)]
+
+    /** The provider and app entry for an Android package, or null. Matches the exact package name only. */
+    fun notificationAppFor(packageName: String): Pair<ProviderProfile, NotificationApp>? = byPackage[packageName]
+
+    /** Every package whose notifications may ever be inspected. */
+    val notificationPackages: Set<String> get() = byPackage.keys
 
     /** Plain data for the app's Sources screen. */
     fun describe(): List<Map<String, Any?>> = providers.map { p ->
@@ -77,10 +125,16 @@ class ProviderRegistry(val providers: List<ProviderProfile>) {
             "accountIdentifier" to p.accountIdentifier.wire,
             "rails" to p.rails.map { it.wire },
             "supportNote" to p.supportNote,
+            "notificationApps" to p.notificationApps.map {
+                mapOf("packageName" to it.packageName, "identity" to it.identity.wire)
+            },
+            "notificationTemplateCount" to p.notificationTemplates.size,
         )
     }
 
     private companion object {
         val ID = Regex("^[a-z0-9][a-z0-9-]{1,31}$")
+        val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        val CERT = Regex("^[0-9A-F]{64}$")
     }
 }

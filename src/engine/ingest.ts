@@ -4,6 +4,7 @@ import type {
   Confidence,
   Flow,
   Id,
+  ObservationSource,
   SmsObservation,
   Transaction,
   TransactionKind,
@@ -17,6 +18,7 @@ import {
   flagUnmatchedTransfer,
   linkOffset,
   resolveMerchant,
+  shortAmount,
   tryCashTransfer,
   tryInferOwnedTransfer,
   tryMatchTransfer,
@@ -41,13 +43,28 @@ export type IngestResult =
 const DUPLICATE_WINDOW = 15 * MINUTE;
 const MANUAL_MATCH_WINDOW = 36 * HOUR;
 const INFERRED_MATCH_WINDOW = 3 * HOUR;
+/** Two channels (SMS, app notification) reporting one payment: how far apart they may arrive. */
+const CROSS_SOURCE_WINDOW = 30 * MINUTE;
+/** Inside this, a unique match with no conflicting fields is merged without asking. */
+const CROSS_SOURCE_TIGHT = 10 * MINUTE;
+/** With the same transaction reference on both sides, the gap may be this long. */
+const CROSS_SOURCE_REFERENCE_WINDOW = 7 * DAY;
 
-/** Routing hints from the native queue envelope. Neither is proof of ownership. */
+/** Metadata from the native queue envelope. None of it is proof of account ownership. */
 export interface IngestHints {
-  /** Android subscription id of the receiving SIM. */
+  /** Android subscription id of the receiving SIM (SMS only). */
   subscriptionId?: number | null;
-  /** Provider whose VERIFIED sender alias sent the message. */
+  /**
+   * SMS: provider whose VERIFIED sender alias sent the message.
+   * Notification: provider whose allowlisted, user-selected app posted it.
+   */
   providerId?: string | null;
+  /** Defaults to 'sms', so existing callers keep their behaviour. */
+  source?: ObservationSource;
+  /** Notification only: Android package that posted it. */
+  packageName?: string | null;
+  /** Notification only: keyed hash of one posting, for replay detection. */
+  sourceFingerprint?: string | null;
 }
 
 /**
@@ -75,18 +92,31 @@ export function ingestValidatedEvent(ctx: EngineContext, event: SanitizedSmsEven
 
 async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints): Promise<IngestResult> {
   const { r } = o;
-  // 0. Exact replay: the same message (keyed fingerprint + sender timestamp)
-  // was stored before. Re-imports and queue redelivery end here silently.
+  const sourceType: ObservationSource = hints.source ?? 'sms';
+  const isNotification = sourceType === 'notification';
+  if (isNotification && (!hints.providerId || !hints.packageName || !hints.sourceFingerprint)) {
+    return { status: 'rejected', reason: 'notification without source metadata' };
+  }
+  // 0. Exact replay: the same message (keyed fingerprint + sender timestamp),
+  // or the same notification posting, was stored before. Re-imports, listener
+  // rebinds and queue redelivery end here silently.
+  if (isNotification && (await r.observations.isSourceReplay(hints.sourceFingerprint!))) return { status: 'replay' };
   if (await r.observations.isReplay(e.contentFingerprint, e.receivedAt)) return { status: 'replay' };
 
-  // A sender the user confirmed wins; otherwise a VERIFIED provider alias.
-  const institutionId =
-    (await r.institutions.institutionForSender(e.sender)) ??
-    (hints.providerId && (await r.institutions.get(hints.providerId)) ? hints.providerId : null);
-  const simSubscriptionId = hints.subscriptionId ?? null;
+  // Notification: the provider of the approved app; never a sender mapping.
+  // SMS: a sender the user confirmed wins; otherwise a VERIFIED provider alias.
+  const knownProvider = hints.providerId && (await r.institutions.get(hints.providerId)) ? hints.providerId : null;
+  const institutionId = isNotification
+    ? knownProvider
+    : ((await r.institutions.institutionForSender(e.sender)) ?? knownProvider);
+  const simSubscriptionId = isNotification ? null : (hints.subscriptionId ?? null);
 
   const obs: SmsObservation = {
     id: o.newId(),
+    sourceType,
+    sourcePackage: isNotification ? hints.packageName! : null,
+    sourceFingerprint: isNotification ? hints.sourceFingerprint! : null,
+    providerId: hints.providerId ?? null,
     contentFingerprint: e.contentFingerprint,
     sender: e.sender.toUpperCase(),
     receivedAt: e.receivedAt,
@@ -139,13 +169,16 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
   const account = await resolveAccount(r, institutionId, e.accountHint, simSubscriptionId);
   if (!account) {
     await r.observations.insert({ ...obs, status: 'unresolved_account' });
+    const inst = institutionId ? await r.institutions.get(institutionId) : null;
     await r.reviews.open({
       id: o.newId(),
       kind: 'unknown_account',
       transactionId: null,
       observationId: obs.id,
       relatedTransactionId: null,
-      message: `A message from ${obs.sender} could not be matched to one of your accounts.`,
+      message: isNotification
+        ? `A ${inst?.name ?? 'bank or wallet'} app notification could not be matched to one of your accounts.`
+        : `A message from ${obs.sender} could not be matched to one of your accounts.`,
       createdAt: o.now(),
     });
     return { status: 'unresolved_account', observationId: obs.id };
@@ -162,6 +195,11 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
 export async function processObservation(o: Ops, obs: SmsObservation, account: Account): Promise<IngestResult> {
   const { r } = o;
   const at = o.now();
+
+  // 2b. The same payment, already recorded from another channel ---------------
+  // (bank SMS + bank app notification, in either order). Adds evidence, not money.
+  const cross = await matchAcrossSources(o, obs, account);
+  if (cross) return cross;
 
   // 3. Merge with a leg the engine inferred earlier --------------------------
   const inferred = (
@@ -233,6 +271,12 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
 
   let confidence: Confidence = obs.parseConfidence >= 80 ? 'confirmed' : 'probable';
   if (obs.parseConfidence < 50) confidence = 'needs_review';
+  // No notification format is verified unless a provider ships a template for
+  // it; generic keyword reads of notifications stay provisional until another
+  // source or the user confirms them.
+  if (confidence === 'confirmed' && obs.sourceType === 'notification' && isGenericTemplate(obs.templateId)) {
+    confidence = 'probable';
+  }
 
   const tx: Transaction = {
     id: o.newId(),
@@ -292,6 +336,139 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
 
   const final = await r.transactions.get(tx.id);
   return { status: 'linked', observationId: obs.id, transactionId: tx.id, flow: final?.flow ?? flow, mergedWith: null };
+}
+
+function isGenericTemplate(templateId: string): boolean {
+  return templateId.startsWith('generic.');
+}
+
+type Evidence = 'strong' | 'weak' | 'conflict';
+
+/**
+ * Compares a new observation with the observations already behind a
+ * transaction. Any field both carry must agree; an equal transaction
+ * reference or an equal post-transaction balance makes the match strong.
+ */
+function compareEvidence(obs: SmsObservation, tx: Transaction, existing: readonly SmsObservation[]): Evidence {
+  const isOffset = (k: SmsObservation['kind']) => k === 'refund' || k === 'reversal';
+  if (isOffset(obs.kind) !== (tx.flow === 'refund' || tx.flow === 'reversal')) return 'conflict';
+  let strong = false;
+  for (const p of existing) {
+    if (isOffset(p.kind) !== isOffset(obs.kind)) return 'conflict';
+    if (obs.referenceFingerprint && p.referenceFingerprint) {
+      if (obs.referenceFingerprint !== p.referenceFingerprint) return 'conflict';
+      strong = true;
+    }
+    if (obs.accountHint && p.accountHint && !hintsMatch(obs.accountHint, p.accountHint)) return 'conflict';
+    if (obs.balanceMinor !== null && p.balanceMinor !== null) {
+      if (obs.balanceMinor !== p.balanceMinor) return 'conflict';
+      strong = true;
+    }
+  }
+  return strong ? 'strong' : 'weak';
+}
+
+/**
+ * Financial reconciliation across capture channels: decides whether this
+ * observation describes a payment another channel (SMS vs. an app's
+ * notification, or two different apps) already recorded on the same account.
+ *
+ * Required: same owned account, direction and amount; a different channel
+ * than every observation already on that transaction; no conflicting
+ * reference, account digits, balance or refund/reversal status; and not a
+ * pairing the user already split. Within 30 minutes (7 days when both sides
+ * carry the same reference). Amount and time alone never decide it: a
+ * channel can attach at most once per transaction, so two real payments of
+ * the same amount each keep their own transaction.
+ *
+ * A match without a shared reference or balance is merged but sent to Review
+ * when it is not unique, not within 10 minutes, or the same channel reported
+ * the same amount more than once in the window.
+ */
+async function matchAcrossSources(o: Ops, obs: SmsObservation, account: Account): Promise<IngestResult | null> {
+  const { r } = o;
+  const channel = { channelType: obs.sourceType, channelPackage: obs.sourcePackage };
+  const wide = obs.referenceFingerprint ? CROSS_SOURCE_REFERENCE_WINDOW : CROSS_SOURCE_WINDOW;
+  const candidates = await r.observations.crossSourceCandidates({
+    accountId: account.id,
+    direction: obs.direction,
+    amountMinor: obs.amountMinor,
+    from: obs.receivedAt - wide,
+    to: obs.receivedAt + wide,
+    ...channel,
+    observationId: obs.id,
+  });
+  const scored: { tx: Transaction; canonical: SmsObservation; evidence: Evidence; dt: number }[] = [];
+  for (const tx of candidates) {
+    const existing = (await r.observations.forTransaction(tx.id)).filter((p) => p.id !== obs.id);
+    const canonical = existing.find((p) => p.status === 'linked');
+    if (!canonical) continue;
+    const evidence = compareEvidence(obs, tx, existing);
+    const dt = Math.abs(tx.occurredAt - obs.receivedAt);
+    if (evidence === 'conflict' || (evidence === 'weak' && dt > CROSS_SOURCE_WINDOW)) continue;
+    scored.push({ tx, canonical, evidence, dt });
+  }
+  if (scored.length === 0) return null;
+  scored.sort((a, b) => Number(a.evidence !== 'strong') - Number(b.evidence !== 'strong') || a.dt - b.dt);
+  const best = scored[0]!;
+
+  let needsReview = false;
+  if (best.evidence !== 'strong') {
+    const repeats = await r.observations.countSameChannelAmount({
+      accountId: account.id,
+      direction: obs.direction,
+      amountMinor: obs.amountMinor,
+      from: obs.receivedAt - CROSS_SOURCE_WINDOW,
+      to: obs.receivedAt + CROSS_SOURCE_WINDOW,
+      ...channel,
+      excludeId: obs.id,
+    });
+    needsReview = best.dt > CROSS_SOURCE_TIGHT || scored.length > 1 || repeats > 0;
+  }
+
+  const at = o.now();
+  await r.observations.attachDuplicate(obs.id, account.id, best.tx.id);
+  await r.reconciliation.create(o.newId(), 'duplicate', `cross_source:${best.evidence}`, at, [
+    { transactionId: best.tx.id, role: 'canonical' },
+    { observationId: best.canonical.id, role: 'canonical' },
+    { observationId: obs.id, role: 'duplicate' },
+  ]);
+  if (needsReview) {
+    await r.reviews.open({
+      id: o.newId(),
+      kind: 'possible_duplicate',
+      transactionId: best.tx.id,
+      observationId: obs.id,
+      relatedTransactionId: null,
+      message: `An ${obs.sourceType === 'notification' ? 'app notification' : 'SMS'} and an earlier alert both show ${shortAmount(obs.amountMinor)}. Counted once; choose Two payments if they were separate.`,
+      createdAt: at,
+    });
+  } else {
+    await enrichFromSecondSource(o, best.tx, obs);
+  }
+  return { status: 'duplicate', observationId: obs.id, duplicateOf: best.canonical.id };
+}
+
+/**
+ * A second, independent channel agreeing on a payment: confirms a probable
+ * transaction and fills a missing payee. Never touches what the user set,
+ * and never changes the amount, account, flow or a transfer.
+ */
+async function enrichFromSecondSource(o: Ops, tx: Transaction, obs: SmsObservation): Promise<void> {
+  if (tx.confidence === 'user_verified' || tx.transferId !== null) return;
+  const patch: Parameters<Ops['r']['transactions']['update']>[1] = {};
+  if (tx.confidence === 'probable') patch.confidence = 'confirmed';
+  if (!tx.counterparty && obs.counterparty && tx.flow === 'expense') {
+    patch.counterparty = obs.counterparty;
+    const institutions = await o.r.institutions.list();
+    const namesInstitution = institutionsMentioned(obs.counterparty, institutions).some((i) => i.kind !== 'payment_network');
+    if (!tx.merchantId && tx.categoryId === CATEGORY.otherExpense && !namesInstitution) {
+      const m = await resolveMerchant(o, obs.counterparty);
+      patch.merchantId = m.merchantId;
+      if (m.categoryId) patch.categoryId = m.categoryId;
+    }
+  }
+  if (Object.keys(patch).length) await o.r.transactions.update(tx.id, patch, o.now());
 }
 
 function mapKind(obs: SmsObservation): TransactionKind {

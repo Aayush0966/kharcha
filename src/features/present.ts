@@ -76,12 +76,37 @@ export function money(m: Minor): string {
   return formatMinor(m);
 }
 
-/** Where a row came from; manual entries carry no label. */
+/** Where a row came from; manual entries carry no label. Prefer `originLabel`, which knows SMS from app notifications. */
 export const SOURCE_LABEL: Record<Transaction['source'], string | null> = {
   manual: null,
   sms: 'Message',
   inferred: 'Inferred',
 };
+
+/** Short origin for a list row: SMS, App, SMS + app, or nothing for a plain manual entry. */
+export function originLabel(tx: Pick<Transaction, 'source' | 'capture'>): string | null {
+  if (tx.source === 'inferred') return 'Inferred';
+  switch (tx.capture) {
+    case 'multiple':
+      return 'SMS + app';
+    case 'notification':
+      return tx.source === 'manual' ? 'Manual + app' : 'App';
+    case 'sms':
+      return tx.source === 'manual' ? 'Manual + SMS' : 'SMS';
+    default:
+      return tx.source === 'sms' ? 'SMS' : SOURCE_LABEL[tx.source];
+  }
+}
+
+/** Full origin for the detail screen. */
+export function originDetail(tx: Pick<Transaction, 'source' | 'capture'>): string {
+  if (tx.source === 'inferred') return 'Inferred by Kharcha from the other side of a transfer';
+  if (tx.capture === 'multiple') return 'Matched from multiple sources';
+  if (tx.source === 'manual') {
+    return tx.capture === 'sms' ? 'Manual, matched with an SMS' : tx.capture === 'notification' ? 'Manual, matched with an app notification' : 'Manual';
+  }
+  return tx.capture === 'notification' ? 'App notification' : 'SMS';
+}
 
 /** Text a screen reader speaks for a row. */
 export function rowAccessibilityLabel(tx: Transaction, l: Lookups, date: string): string {
@@ -92,7 +117,7 @@ export function rowAccessibilityLabel(tx: Transaction, l: Lookups, date: string)
     `${tx.direction === 'credit' ? 'received' : 'paid'} ${formatMinor(tx.amountMinor)}`,
     FLOW_LABEL[tx.flow],
     account,
-    SOURCE_LABEL[tx.source] ? `from ${SOURCE_LABEL[tx.source]!.toLowerCase()}` : null,
+    originLabel(tx) ? `from ${originLabel(tx)!.toLowerCase()}` : null,
     date,
     status.needsReview ? status.label : null,
   ]

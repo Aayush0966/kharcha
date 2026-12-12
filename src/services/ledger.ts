@@ -345,7 +345,8 @@ export async function assignObservationAccount(
     const account = await r.accounts.get(accountId);
     if (!obs || !account) throw new LedgerError('Unknown observation or account.');
     if (obs.status !== 'unresolved_account') throw new LedgerError('Observation is already resolved.');
-    if (rememberSender && account.institutionId) {
+    // Notifications are tied to a provider by their app's package, not a sender: nothing to remember.
+    if (rememberSender && account.institutionId && obs.sourceType === 'sms') {
       await r.institutions.confirmSender(obs.sender, account.institutionId, ctx.now());
     }
     // Learn which SIM this account's alerts arrive on, if the user linked the

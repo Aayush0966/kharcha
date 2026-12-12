@@ -13,7 +13,7 @@ import {
   FLOW_LABEL,
   KIND_LABEL,
   money,
-  SOURCE_LABEL,
+  originDetail,
   statusLabel,
   titleFor,
 } from '../../features/present';
@@ -210,13 +210,26 @@ export default function TransactionScreen() {
         </Highlight>
       ) : null}
       <Fact term="Type" value={KIND_LABEL[tx.kind]} />
-      <Fact term="Recorded" value={SOURCE_LABEL[tx.source]} />
+      <Fact term="Recorded" value={originDetail(tx)} />
       <Fact term="Status" value={status.label} />
       {d.observation?.referenceTail ? <Fact term="Reference" value={`····${d.observation.referenceTail}`} mono /> : null}
-      {d.observation ? <Fact term="Sender" value={d.observation.sender} mono /> : null}
-      {d.observation ? (
-        <Fact term="Read by" value={`${d.observation.templateId} v${d.observation.templateVersion}, ${Math.round(d.observation.parseConfidence * 100)}% sure`} mono />
-      ) : null}
+      {d.observations.map((o, i) => (
+        <Fact
+          key={o.id}
+          term={d.observations.length > 1 ? `Evidence ${i + 1}` : 'Evidence'}
+          value={[
+            o.sourceType === 'notification'
+              ? `App notification · ${(o.institutionId && l.institutions.get(o.institutionId)?.name) ?? o.sourcePackage ?? 'app'}`
+              : `SMS · ${o.sender}`,
+            `${shortDate(o.receivedAt, now)}, ${clockTime(o.receivedAt)}`,
+            `${o.templateId.startsWith('generic.') ? 'general rules' : `${o.templateId} v${o.templateVersion}`}, ${o.parseConfidence}% sure`,
+            o.status === 'duplicate' ? 'counted once' : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          mono
+        />
+      ))}
       {tx.note ? <Fact term="Note" value={tx.note} /> : null}
       {d.corrections > 0 ? <Fact term="Corrections" value={`${d.corrections} by you`} mono /> : null}
       {d.merchant ? (

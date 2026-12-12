@@ -7,7 +7,24 @@
     The receiver starts disabled. SmsSettingsStore enables it only while the
     user has SMS tracking switched on. android:permission makes sure only the
     system (which holds BROADCAST_SMS) can deliver to it.
+
+    Notification tracking needs no uses-permission: the user grants
+    "Notification access" in Android settings. The listener starts disabled;
+    NotificationSettingsStore enables it only while notification tracking is
+    on. Only the system (BIND_NOTIFICATION_LISTENER_SERVICE) can bind it.
+    Android 13+ honours default_filter_types: conversations and ongoing
+    notifications are not delivered by default.
+
+    <queries> lists exactly the provider apps in the parser-core registry, so
+    Kharcha can tell whether they are installed and who signed them, without
+    QUERY_ALL_PACKAGES. Keep it in sync with ProviderProfile.notificationApps.
   -->
+  <queries>
+    <package android:name="com.swifttechnology.globalsmart" />
+    <package android:name="com.f1soft.esewa" />
+    <package android:name="com.khalti" />
+  </queries>
+
   <application android:dataExtractionRules="@xml/kharcha_no_backup">
     <receiver
       android:name="np.kharcha.smsparser.SmsReceiver"
@@ -18,5 +35,19 @@
         <action android:name="android.provider.Telephony.SMS_RECEIVED" />
       </intent-filter>
     </receiver>
+
+    <service
+      android:name="np.kharcha.smsparser.KharchaNotificationListener"
+      android:label="Kharcha payment alerts"
+      android:enabled="false"
+      android:exported="true"
+      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+      <intent-filter>
+        <action android:name="android.service.notification.NotificationListenerService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.service.notification.default_filter_types"
+        android:value="alerting|silent" />
+    </service>
   </application>
 </manifest>

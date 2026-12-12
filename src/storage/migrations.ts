@@ -249,6 +249,35 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 5,
+    name: 'notification_observations',
+    async up(tx) {
+      // Phase 3.5. App notifications share the observation table with SMS.
+      // Only package names, provider ids and keyed fingerprints are added;
+      // still no column can hold message or notification text. Existing rows
+      // become source 'sms'. `transactions.capture` is derived from linked
+      // observations and filled here for existing rows.
+      await tx.exec(`
+        ALTER TABLE sms_observations ADD COLUMN source_type TEXT NOT NULL DEFAULT 'sms'
+          CHECK (source_type IN ('sms','notification'));
+        ALTER TABLE sms_observations ADD COLUMN source_package TEXT
+          CHECK (source_package IS NULL OR length(source_package) <= 100);
+        ALTER TABLE sms_observations ADD COLUMN source_fingerprint TEXT
+          CHECK (source_fingerprint IS NULL OR length(source_fingerprint) = 64);
+        ALTER TABLE sms_observations ADD COLUMN provider_id TEXT
+          CHECK (provider_id IS NULL OR length(provider_id) <= 32);
+        ALTER TABLE transactions ADD COLUMN capture TEXT
+          CHECK (capture IS NULL OR capture IN ('sms','notification','multiple'));
+        CREATE INDEX idx_obs_transaction ON sms_observations(transaction_id);
+        CREATE INDEX idx_obs_source_fp ON sms_observations(source_fingerprint);
+        UPDATE transactions SET capture = (
+          SELECT CASE WHEN COUNT(DISTINCT o.source_type) > 1 THEN 'multiple' ELSE MAX(o.source_type) END
+          FROM sms_observations o WHERE o.transaction_id = transactions.id AND o.status IN ('linked','duplicate')
+        );
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

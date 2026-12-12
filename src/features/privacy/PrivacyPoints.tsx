@@ -22,6 +22,11 @@ export const PRIVACY_POINTS: { icon: IconName; title: string; body: string }[] =
     body: 'If you allow SMS access, messages are filtered on this phone. Kharcha keeps only the amount, date, sender ID and the last digits of an account and reference. Message text, OTPs, PINs, personal chats and promotions are never stored, logged or sent.',
   },
   {
+    icon: 'shield',
+    title: 'Notifications: only the apps you pick',
+    body: 'Android’s notification access covers every app and cannot be narrowed. Kharcha narrows it itself: it ignores, without reading, all notifications except those from the bank and wallet apps you switch on, and keeps only payment fields from those. Notification text is never stored.',
+  },
+  {
     icon: 'trash',
     title: 'Yours to erase',
     body: 'Settings has one button that deletes the database and its key. After that, nothing can be recovered, by you or anyone else.',
