@@ -121,3 +121,12 @@ export interface NativeNotificationStatus {
   counts: Record<NotificationOutcome, number>;
   apps: NativeNotificationApp[];
 }
+
+/** Device-supplied hints, never a full number or proof of account ownership. */
+export interface NativeSimSuggestion {
+  slot: 1 | 2;
+  carrier: 'ntc' | 'ncell' | 'other';
+  carrierName: string;
+  numberHint: string | null;
+  subscriptionId: number;
+}

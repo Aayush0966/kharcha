@@ -1,8 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <!--
     The SMS permissions (READ_SMS, RECEIVE_SMS) are added by
-    plugins/withSmsIntake.js. SEND_SMS, MMS/WAP push, contacts and phone state
-    stay in app.config.ts blockedPermissions.
+    plugins/withSmsIntake.js. SEND_SMS, MMS/WAP push, and contacts stay in app.config.ts blockedPermissions. Optional phone
+    permissions are declared by app.config.ts for the Detect SIMs step.
 
     The receiver starts disabled. SmsSettingsStore enables it only while the
     user has SMS tracking switched on. android:permission makes sure only the

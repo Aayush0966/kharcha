@@ -54,7 +54,10 @@ data class SmsTemplate(
 
 class TemplateRegistryException(message: String) : IllegalArgumentException(message)
 
-class TemplateRegistry(templates: List<SmsTemplate>) {
+class TemplateRegistry(
+    templates: List<SmsTemplate>,
+    val normalizeSms: (sender: String, text: String) -> String = { _, text -> text },
+) {
     private val generic: List<SmsTemplate>
     private val bySender: Map<String, List<SmsTemplate>>
     val all: List<SmsTemplate>

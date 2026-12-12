@@ -2,11 +2,13 @@ package np.kharcha.smsparser
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.SmsIntake
 import np.kharcha.smsparser.core.SmsParser
+import np.kharcha.smsparser.core.SmsRejectStage
 import np.kharcha.smsparser.core.TextNormalizer
 import np.kharcha.smsparser.providers.Providers
 import org.json.JSONObject
@@ -86,12 +88,19 @@ internal object SmsPipeline {
       return@synchronized IgnoreReason.SOURCE_NOT_APPROVED
     }
     var queued: Map<String, Any?>? = null
-    val reason = SmsIntake(parser) { queued = it }.onMessage(sender, body, sentAt)
+    val debugScan = source == "import" && (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    val providerId = Providers.REGISTRY.providerForSender(sender)?.id
+    var stage: SmsRejectStage? = null
+    val diagnose: ((SmsRejectStage) -> Unit)? = if (debugScan) ({ stage = it }) else null
+    val reason = SmsIntake(parser) { queued = it }.onMessage(sender, body, sentAt, diagnose)
+    if (debugScan && stage != null) {
+      Log.i("KharchaSmsScan", "parser provider=${providerId ?: "unknown"} outcome=${reason?.wire} stage=${stage?.name}")
+    }
     val event = queued ?: return@synchronized reason
     val envelope = JSONObject()
       .put("source", source)
       .put("subscriptionId", subscriptionId ?: JSONObject.NULL)
-      .put("providerId", Providers.REGISTRY.providerForSender(sender)?.id ?: JSONObject.NULL)
+      .put("providerId", providerId ?: JSONObject.NULL)
       .put("event", JSONObject().apply { for ((k, v) in event) put(k, v ?: JSONObject.NULL) })
     PendingEventQueue.enqueue(context, envelope.toString())
     null

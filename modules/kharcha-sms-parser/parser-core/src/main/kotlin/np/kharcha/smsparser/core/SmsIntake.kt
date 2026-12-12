@@ -10,10 +10,13 @@ class SmsIntake(
     private val emit: (Map<String, Any?>) -> Unit,
 ) {
     /** Returns the ignore reason, or null if an event was emitted. Never the text. */
-    fun onMessage(sender: String, body: String, receivedAtMillis: Long): IgnoreReason? {
+    fun onMessage(sender: String, body: String, receivedAtMillis: Long, diagnose: ((SmsRejectStage) -> Unit)? = null): IgnoreReason? {
         // "APP." senders are reserved for app notifications; an SMS may never use their templates.
-        if (TextNormalizer.normalizeSender(sender).startsWith("APP.")) return IgnoreReason.NOT_FINANCIAL
-        return when (val outcome = parser.parse(RawSms(sender, body, receivedAtMillis))) {
+        if (TextNormalizer.normalizeSender(sender).startsWith("APP.")) {
+            diagnose?.invoke(SmsRejectStage.RESERVED_SENDER)
+            return IgnoreReason.NOT_FINANCIAL
+        }
+        return when (val outcome = parser.parse(RawSms(sender, body, receivedAtMillis), diagnose)) {
             is ParseOutcome.Accepted -> {
                 emit(BridgeMapper.toMap(outcome.event))
                 null

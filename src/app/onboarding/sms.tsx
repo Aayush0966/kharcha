@@ -79,20 +79,20 @@ export default function OnboardingSms() {
   return (
     <OnboardingFrame
       step={2}
-      title="How should we track payments?"
-      lede="You can change this anytime in Settings."
+      title="How do you want to track spending?"
+      lede="Choose a method now. You can switch in Settings."
       footer={<Button label={choice === 'automatic' ? 'Request SMS access' : 'Continue with manual entry'} forward busy={busy} onPress={proceed} stretch testID="onboarding-next" />}
     >
       {canRead ? null : (
         <Txt variant="body" tone="inkSoft">
-          This build cannot read messages. Add transactions yourself; everything works the same.
+          SMS tracking is unavailable in this build. You can still record payments by hand.
         </Txt>
       )}
       <View accessibilityRole="radiogroup" style={styles.choices}>
         {canRead ? (
           <Choice
             selected={choice === 'automatic'}
-            title="Track new bank and wallet alerts"
+            title="Use bank and wallet alerts"
             body="Allow SMS access for new alerts. Past messages are only scanned when you ask, from Settings."
             onPress={() => setChoice('automatic')}
             testID="sms-automatic"

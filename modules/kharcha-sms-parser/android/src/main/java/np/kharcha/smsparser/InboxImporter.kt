@@ -2,9 +2,11 @@ package np.kharcha.smsparser
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.provider.Telephony
+import android.util.Log
 import np.kharcha.smsparser.core.IgnoreReason
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -21,6 +23,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object InboxImporter {
   private const val BATCH = 50
+  private const val DIAGNOSTIC_TAG = "KharchaSmsScan"
+
+  private fun diagnosticsEnabled(context: Context): Boolean =
+    (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
   private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "kharcha-sms-import") }
   private val running = AtomicBoolean(false)
   private val cancelRequested = AtomicBoolean(false)
@@ -61,6 +67,7 @@ internal object InboxImporter {
 
   private fun launch(context: Context, job: ImportJob, fresh: Boolean): Boolean {
     if (context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+      if (diagnosticsEnabled(context)) Log.i(DIAGNOSTIC_TAG, "start refused: read_sms_not_granted")
       throw IllegalStateException("READ_SMS is not granted")
     }
     if (!running.compareAndSet(false, true)) return false
@@ -86,12 +93,19 @@ internal object InboxImporter {
 
   private fun run(context: Context, store: SmsSettingsStore, start: ImportJob, fresh: Boolean) {
     var job = start
+    // Debug builds only. Record totals and enum reasons, never SMS content,
+    // sender, amounts, account details, or per-message identifiers.
+    val reasons = if (diagnosticsEnabled(context)) IntArray(IgnoreReason.entries.size) else null
+    if (reasons != null) {
+      Log.i(DIAGNOSTIC_TAG, "started fromMs=${job.fromMs} toMs=${job.toMs} resumed=${!fresh}")
+    }
     try {
       val selection = "date <= ? AND (date > ? OR (date = ? AND _id > ?))"
       val args = arrayOf(job.toMs.toString(), job.cursorDate.toString(), job.cursorDate.toString(), job.cursorId.toString())
       if (fresh) {
-        val total = query(context, arrayOf(Telephony.Sms._ID), selection, args)?.use { it.count } ?: 0
-        job = job.copy(total = total)
+        val total = query(context, arrayOf(Telephony.Sms._ID), selection, args)?.use { it.count }
+        if (reasons != null) Log.i(DIAGNOSTIC_TAG, "inbox matches=${total ?: "count_unavailable"}")
+        job = job.copy(total = total ?: 0)
         store.writeJob(job)
       }
       val cursor = query(context, PROJECTION_WITH_SIM, selection, args)
@@ -129,6 +143,7 @@ internal object InboxImporter {
             sub,
             "import",
           )
+          if (result != null && reasons != null) reasons[result.ordinal]++
           job = job.copy(
             cursorDate = date,
             cursorId = id,
@@ -149,11 +164,23 @@ internal object InboxImporter {
       store.writeJob(job)
     } catch (e: SecurityException) {
       // Permission revoked mid-import: stop, keep the checkpoint for a later resume.
-      store.writeJob(job.copy(state = ImportJob.STATE_FAILED, failure = "permission", updatedAt = System.currentTimeMillis()))
+      job = job.copy(state = ImportJob.STATE_FAILED, failure = "permission", updatedAt = System.currentTimeMillis())
+      store.writeJob(job)
     } catch (t: Throwable) {
       SmsPipeline.logFailure("import", t)
-      store.writeJob(job.copy(state = ImportJob.STATE_FAILED, failure = "error", updatedAt = System.currentTimeMillis()))
+      job = job.copy(state = ImportJob.STATE_FAILED, failure = "error", updatedAt = System.currentTimeMillis())
+      store.writeJob(job)
     } finally {
+      if (reasons != null) {
+        val skipped = IgnoreReason.entries.filter { reasons[it.ordinal] > 0 }
+          .joinToString(",") { "${it.wire}:${reasons[it.ordinal]}" }
+        Log.i(
+          DIAGNOSTIC_TAG,
+          "finished state=${job.state} failure=${job.failure ?: "none"} total=${job.total} " +
+            "checked=${job.scanned} queued=${job.accepted} skipped=${job.ignored} " +
+            "skipReasonsThisRun=${skipped.ifEmpty { "none" }}",
+        )
+      }
       SmsPipeline.notifyPending()
     }
   }

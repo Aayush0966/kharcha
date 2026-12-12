@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.telephony.SubscriptionManager
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import np.kharcha.smsparser.core.PARSER_VERSION
@@ -24,8 +25,8 @@ import np.kharcha.smsparser.providers.Providers
  * acknowledges them once stored.
  *
  * Runtime permission prompts are shown from JavaScript (PermissionsAndroid);
- * this module only reports status. It never requests SEND_SMS, contacts or
- * phone-state access, and Kharcha never becomes the default SMS app.
+ * this module does not display permission prompts and never reads contacts
+ * or sends SMS. Kharcha never becomes the default SMS app.
  */
 class KharchaSmsParserModule : Module() {
   private val context: Context
@@ -128,6 +129,46 @@ class KharchaSmsParserModule : Module() {
       NotificationPipeline.reset(context)
       InboxImporter.reset(context)
       true
+    }
+
+    /** Active slot, carrier and optional last four digits. Full numbers never cross the bridge. */
+    AsyncFunction("getSimSuggestions") {
+      val ctx = context
+      if (ctx.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+        return@AsyncFunction emptyList<Map<String, Any?>>()
+      }
+      val manager = ctx.getSystemService(SubscriptionManager::class.java)
+        ?: return@AsyncFunction emptyList<Map<String, Any?>>()
+      val canReadNumber = Build.VERSION.SDK_INT >= 26 &&
+        ctx.checkSelfPermission(Manifest.permission.READ_PHONE_NUMBERS) == PackageManager.PERMISSION_GRANTED
+      @Suppress("DEPRECATION")
+      val subscriptions = try {
+        manager.activeSubscriptionInfoList.orEmpty()
+      } catch (_: SecurityException) {
+        emptyList()
+      } catch (_: UnsupportedOperationException) {
+        emptyList()
+      }
+      subscriptions.mapNotNull { info ->
+        if (info.simSlotIndex !in 0..1 || !SubscriptionManager.isValidSubscriptionId(info.subscriptionId)) {
+          return@mapNotNull null
+        }
+        @Suppress("DEPRECATION")
+        val hint = if (!canReadNumber) null else runCatching {
+          val number = if (Build.VERSION.SDK_INT >= 33) manager.getPhoneNumber(info.subscriptionId) else info.number
+          number.orEmpty().filter { it in '0'..'9' }.takeIf { it.length >= 7 }?.takeLast(4)
+        }.getOrNull()
+        val carrierName = info.carrierName?.toString().orEmpty().trim().take(40)
+        val carrier = when {
+          carrierName.contains("ncell", ignoreCase = true) -> "ncell"
+          carrierName.contains("nepal telecom", ignoreCase = true) ||
+            carrierName.equals("ntc", ignoreCase = true) ||
+            carrierName.equals("namaste", ignoreCase = true) -> "ntc"
+          else -> "other"
+        }
+        mapOf("slot" to info.simSlotIndex + 1, "carrier" to carrier, "carrierName" to carrierName,
+          "numberHint" to hint, "subscriptionId" to info.subscriptionId)
+      }
     }
 
     // -- App notifications (Phase 3.5) ---------------------------------------

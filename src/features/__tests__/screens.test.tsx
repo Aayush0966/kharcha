@@ -8,6 +8,7 @@ import AnalyticsScreen from '../../app/analytics';
 import DataScreen from '../../app/data';
 import MessagesScreen from '../../app/messages';
 import OnboardingReady from '../../app/onboarding/ready';
+import OnboardingAccounts from '../../app/onboarding/accounts';
 import { monthPeriodNpt, parseLocalDate } from '../../domain/time';
 import { readBudget } from '../../engine/analytics';
 import type { EngineContext } from '../../engine/context';
@@ -29,6 +30,14 @@ jest.mock('../../state/SmsProvider', () => ({
   useSms: () => ({ access: { kind: 'granted' }, tracking: true, startImport: mockStartImport, importState: null }),
 }));
 jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
+jest.mock('../../parser/native', () => ({
+  ...jest.requireActual('../../parser/native'),
+  getNativeNotificationStatus: async () => ({ apps: [
+    { installed: true, providerId: 'gibl' },
+    { installed: false, providerId: 'esewa' },
+    { installed: true, providerId: 'not-a-supported-institution' },
+  ] }),
+}));
 jest.mock('../../state/NotificationProvider', () => ({
   useNotificationTracking: () => ({ state: { kind: 'off' }, sourceError: null }),
 }));
@@ -102,6 +111,19 @@ async function mount(page: React.ReactNode) {
     </SafeAreaProvider>,
   );
 }
+
+test('installed account suggestions do not create an account before confirmation', async () => {
+  await mount(<OnboardingAccounts />);
+  await fireEvent.press(await screen.findByText('Detect automatically'));
+  const bank = await screen.findByTestId('detected-account-gibl');
+  expect(screen.queryByTestId('detected-account-esewa')).toBeNull();
+  await fireEvent.press(bank);
+  expect(await screen.findByRole('button', { name: /Global IME.*change/i })).toBeTruthy();
+  expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(0);
+  await fireEvent.press(screen.getByTestId('create-account'));
+  expect(await screen.findByText('Global IME Bank', { exact: true })).toBeTruthy();
+  expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(1);
+});
 
 test('analytics opens on the requested month, persists a budget, and switches chart selection', async () => {
   await mount(<AnalyticsScreen />);
@@ -185,6 +207,16 @@ test('history starts only after Scan messages is pressed', async () => {
   await fireEvent.press(scan);
   expect(mockStartImport).toHaveBeenCalledTimes(1);
   expect(mockStartImport).toHaveBeenCalledWith(90);
+});
+
+test('today’s SMS scan waits for an explicit tap and uses the today range', async () => {
+  mockStartImport.mockClear();
+  await mount(<MessagesScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Today' }));
+  expect(mockStartImport).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByRole('button', { name: 'Scan today’s messages' }));
+  expect(mockStartImport).toHaveBeenCalledTimes(1);
+  expect(mockStartImport).toHaveBeenCalledWith('today');
 });
 
 test('Analytics opens from the Activity header', async () => {

@@ -78,3 +78,28 @@ export function useTheme(): Theme {
   if (!t) throw new Error('useTheme must be used inside ThemeProvider');
   return t;
 }
+
+/** Controls drawn over artwork always sit on dark blue, even in day mode.
+ * Keep the user's preferences and reduced-motion setting outside this surface. */
+const overArt: Palette = {
+  ...palettes.night,
+  paper: '#071628',
+  raised: '#142C48DA',
+  sunk: '#233B56',
+  ink: '#FFFFFF',
+  inkSoft: '#EBF1FA',
+  inkMuted: '#CDD9E8',
+  accent: '#FFE2AA',
+  onAccent: '#102034',
+  accentTint: '#374351',
+  selected: '#334154EB',
+  income: '#81F0CF',
+  rule: '#FFFFFF38',
+  ruleStrong: '#FFFFFF80',
+};
+
+export function ArtworkTheme({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  const value = useMemo<Theme>(() => ({ ...theme, mode: 'dark', scheme: 'night', palette: overArt }), [theme]);
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}

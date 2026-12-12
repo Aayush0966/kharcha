@@ -9,7 +9,7 @@ import { SmsDisclosure } from '../features/sms/SmsDisclosure';
 import { forgetSender } from '../services/manage';
 import { NOTIFICATION_STATE_LABEL } from '../permissions/notificationAccess';
 import { useNotificationTracking } from '../state/NotificationProvider';
-import { useSms } from '../state/SmsProvider';
+import { useSms, type SmsImportRange } from '../state/SmsProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
 import { scenic, space } from '../theme/tokens';
@@ -25,11 +25,12 @@ import { Txt } from '../ui/Text';
 import { getNativePermissionSnapshot, nativeSmsAvailable } from '../parser/native';
 import { BUILD_PROBLEM_TEXT, isRestricted, RESTRICTED_TEXT } from '../permissions/diagnostics';
 
-const RANGES = [
-  { days: 30, label: '30 days' },
-  { days: 90, label: '3 months' },
-  { days: 180, label: '6 months' },
-  { days: 365, label: '1 year' },
+const RANGES: { value: SmsImportRange; label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 30, label: '30 days' },
+  { value: 90, label: '3 months' },
+  { value: 180, label: '6 months' },
+  { value: 365, label: '1 year' },
 ];
 
 const VERIFICATION_LABEL: Record<SourceProvider['verification'], string> = {
@@ -42,7 +43,7 @@ function ImportPanel() {
   const { palette } = useTheme();
   const snack = useSnack();
   const { access, importState, startImport, resumeImport, cancelImport, syncing } = useSms();
-  const [days, setDays] = useState(90);
+  const [range, setRange] = useState<SmsImportRange>(90);
   const [dateReference] = useState(Date.now);
   const canImport = access.kind === 'granted' || (access.kind === 'partial' && access.canImport);
   const s = importState;
@@ -51,7 +52,7 @@ function ImportPanel() {
 
   const begin = async () => {
     try {
-      const ok = await startImport(days);
+      const ok = await startImport(range);
       snack(ok ? 'Reading past messages in the background' : 'An import is already running');
     } catch (e) {
       snack(e instanceof Error ? e.message : 'Could not start the import');
@@ -99,10 +100,10 @@ function ImportPanel() {
           </Txt>
           <View style={styles.chips}>
             {RANGES.map((r) => (
-              <Chip key={r.days} label={r.label} selected={days === r.days} onPress={() => setDays(r.days)} />
+              <Chip key={r.value} label={r.label} selected={range === r.value} onPress={() => setRange(r.value)} />
             ))}
           </View>
-          <Button label={s ? 'Rescan messages' : 'Scan messages'} icon="sms" disabled={!canImport} onPress={begin} testID="import-start" />
+          <Button label={range === 'today' ? 'Scan today’s messages' : s ? 'Rescan messages' : 'Scan messages'} icon="sms" disabled={!canImport} onPress={begin} testID="import-start" />
         </>
       ) : null}
     </View>

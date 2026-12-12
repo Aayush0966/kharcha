@@ -4,14 +4,7 @@ import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { scenic, space } from '../theme/tokens';
-
-const scenes = {
-  dawn: require('../../assets/landscapes/dawn.webp'),
-  evening: require('../../assets/landscapes/evening.webp'),
-  terraces: require('../../assets/landscapes/terraces.webp'),
-};
-
-type Scene = keyof typeof scenes;
+import { scenes, type Scene } from './Scenery';
 
 // Keep the focal point clear on the right, even when a new month is selected.
 const Landscape = memo(function Landscape({ scene }: { scene: Scene }) {

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState as RNAppState } from 'react-native';
 
 import type { NativeImportState } from '../../modules/kharcha-sms-parser';
+import { DAY, startOfDayNpt } from '../domain/time';
 import {
   cancelNativeImport,
   getNativeImportState,
@@ -25,7 +26,7 @@ import { getSetting, setSetting, SETTING } from '../services/manage';
 import { drainSmsQueue } from '../sms/drain';
 import { useLedger } from './LedgerProvider';
 
-export const DAY_MS = 86_400_000;
+export type SmsImportRange = 'today' | number;
 
 interface SmsValue {
   available: boolean;
@@ -40,8 +41,8 @@ interface SmsValue {
   acceptDisclosure: () => Promise<void>;
   requestPermission: () => Promise<SmsPermissionResult>;
   setTracking: (on: boolean) => Promise<void>;
-  /** Imports messages received in the last `days` days. Returns false if one is already running. */
-  startImport: (days: number) => Promise<boolean>;
+  /** Imports from Nepal midnight or the selected number of days back. */
+  startImport: (range: SmsImportRange) => Promise<boolean>;
   resumeImport: () => Promise<boolean>;
   cancelImport: () => Promise<void>;
 }
@@ -179,9 +180,10 @@ export function SmsProvider({ children }: { children: ReactNode }) {
   );
 
   const startImport = useCallback(
-    async (days: number) => {
+    async (range: SmsImportRange) => {
       const to = Date.now();
-      const started = await startNativeImport(Math.max(0, to - days * DAY_MS), to);
+      const from = range === 'today' ? startOfDayNpt(to) : to - range * DAY;
+      const started = await startNativeImport(Math.max(0, from), to);
       setImportState(await getNativeImportState());
       return started;
     },
