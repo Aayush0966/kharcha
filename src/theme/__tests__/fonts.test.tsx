@@ -49,8 +49,8 @@ describe.each([
     const latin = StyleSheet.flatten(screen.getByTestId('latin').props.style);
     const nepali = StyleSheet.flatten(screen.getByTestId('nepali').props.style);
     const amount = StyleSheet.flatten(screen.getByTestId('amount').props.style);
-    // The Kharcha family sets display roles in the sans, one weight heavier.
-    expect(latin.fontFamily).toBe('Jakarta-Bold');
+    // Titles use Fraunces while row amounts stay in Jakarta.
+    expect(latin.fontFamily).toBe('Fraunces-SemiBold');
     expect(nepali.fontFamily).toBe('NotoDeva-SemiBold');
     expect(amount.fontFamily).toBe('Jakarta-SemiBold');
     expect(amount.fontVariant).toContain('tabular-nums');

@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
-import { Himalaya } from './Himalaya';
 import { Icon } from './Icon';
 import { Tap } from './Tap';
 import { Txt } from './Text';
@@ -14,10 +13,9 @@ import { Txt } from './Text';
 export function PageTitle({ title, trailing }: { title: string; trailing?: ReactNode }) {
   return (
     <View style={styles.pageTitle}>
-      <Txt variant="headline" accessibilityRole="header" style={styles.flex}>
+      <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.title]}>
         {title}
       </Txt>
-      {!trailing && (title === 'Activity' || title === 'Review' || title === 'Settings' || title === 'Accounts') ? <Himalaya scene={title} /> : null}
       {trailing}
     </View>
   );
@@ -92,6 +90,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   padded: { paddingHorizontal: space.xl },
   pageTitle: { flexDirection: 'row', alignItems: 'center', paddingTop: space.lg, paddingBottom: space.sm, gap: space.sm },
+  title: { fontFamily: 'Fraunces-SemiBold' },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, gap: space.xs, minHeight: 56 },
   iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });
