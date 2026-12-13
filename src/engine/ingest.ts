@@ -132,6 +132,7 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
     referenceFingerprint: e.referenceFingerprint,
     referenceTail: e.referenceTail,
     counterparty: e.counterparty,
+    counterpartyHint: e.counterpartyHint ?? null,
     channel: e.channel,
     templateId: e.templateId,
     templateVersion: e.templateVersion,
@@ -253,8 +254,22 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   }
 
   // 5. New transaction ------------------------------------------------------
-  const kind = mapKind(obs);
-  const flow = initialFlow(obs);
+  let kind = mapKind(obs);
+  let flow = initialFlow(obs);
+  // A debit to a wallet/phone number whose last digits match one of the
+  // user's saved SIMs is a transfer to their own wallet, not spending.
+  // Only last digits are ever compared or stored.
+  const ownNumber =
+    obs.direction === 'debit' &&
+    !!obs.counterpartyHint &&
+    (await r.phones.list()).some(
+      (p) => !!p.numberHint && p.numberHint.length >= 3 && obs.counterpartyHint!.endsWith(p.numberHint),
+    );
+  if (ownNumber && (obs.kind === 'wallet_load' || obs.kind === 'transfer_out' || obs.kind === 'payment' || obs.kind === 'debit')) {
+    flow = 'internal_transfer';
+    if (obs.channel === 'wallet' || /esewa|khalti|ime ?pay|wallet/i.test(obs.counterparty ?? '')) kind = 'wallet_load';
+    else if (kind === 'purchase' || kind === 'merchant_payment' || kind === 'other') kind = 'bank_transfer';
+  }
   const institutions = await r.institutions.list();
   // Payment rails (Fonepay, connectIPS) are not institutions the money went to:
   // "paid X via Fonepay" still names a merchant.
@@ -272,6 +287,10 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   if (flow === 'refund' || flow === 'reversal') {
     categoryId = null;
     categorySource = null;
+  }
+  if (flow === 'internal_transfer') {
+    categoryId = CATEGORY.transfer;
+    categorySource = 'kind';
   }
 
   let confidence: Confidence = obs.parseConfidence >= 80 ? 'confirmed' : 'probable';

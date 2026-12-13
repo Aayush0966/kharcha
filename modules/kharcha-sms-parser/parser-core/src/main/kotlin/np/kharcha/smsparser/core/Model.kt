@@ -74,6 +74,8 @@ data class SanitizedEvent(
     val referenceFingerprint: String?,
     val referenceTail: String?,
     val counterparty: String?,
+    /** Last 4 digits of the counterparty phone/wallet number, if present. */
+    val counterpartyHint: String? = null,
     val channel: Channel?,
     val confidence: Int,
 )
