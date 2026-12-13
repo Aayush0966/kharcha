@@ -1,5 +1,6 @@
 import { allCategoryPigments } from '../categoryColors';
-import { palettes, type Palette } from '../tokens';
+import { ACCENTS, withAccent } from '../themes';
+import { scenic, palettes, type Palette } from '../tokens';
 import { resolveScheme } from '../scheme';
 
 function luminance(hex: string): number {
@@ -18,7 +19,7 @@ export function contrast(a: string, b: string): number {
 
 const TEXT_ROLES: (keyof Palette)[] = ['ink', 'inkSoft', 'inkMuted', 'accent', 'income', 'transfer', 'review', 'danger'];
 
-describe.each(['ivory', 'graphite'] as const)('%s palette', (name) => {
+describe.each(['day', 'night', 'ivory', 'graphite'] as const)('%s palette', (name) => {
   const p = palettes[name];
 
   test.each(TEXT_ROLES)('%s text meets WCAG AA (4.5:1) on paper, raised and sunk surfaces', (role) => {
@@ -42,7 +43,7 @@ describe.each(['ivory', 'graphite'] as const)('%s palette', (name) => {
 
   test('every category pigment is distinguishable from the page (3:1)', () => {
     for (const [, pair] of Object.entries(allCategoryPigments())) {
-      expect(contrast(pair[name === 'ivory' ? 0 : 1], p.paper)).toBeGreaterThanOrEqual(3);
+      expect(contrast(pair[name === 'day' || name === 'ivory' ? 0 : 1], p.paper)).toBeGreaterThanOrEqual(3);
     }
   });
 });
@@ -53,4 +54,22 @@ test('system preference resolves to the matching scheme, defaulting to light', (
   expect(resolveScheme('system', null)).toBe('ivory');
   expect(resolveScheme('dark', 'light')).toBe('graphite');
   expect(resolveScheme('light', 'dark')).toBe('ivory');
+});
+
+test.each(ACCENTS)('$name actions, selected controls and navigation stay legible', ({ id }) => {
+  for (const mode of ['light', 'dark'] as const) {
+    const p = withAccent(mode === 'light' ? palettes.day : palettes.night, id, mode);
+    for (const surface of [p.paper, p.raised, p.sunk, p.selected, p.accentTint]) {
+      expect(contrast(p.accent, surface)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(p.onAccent, p.accent)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.navInactive, p.navBar)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.navActive, p.navBar)).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test('summary text on solid panels', () => {
+  for (const color of [scenic.text, scenic.secondary, scenic.income, scenic.negative, scenic.spending]) {
+    expect(contrast(color, scenic.shade)).toBeGreaterThanOrEqual(4.5);
+  }
 });

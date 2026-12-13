@@ -1,15 +1,15 @@
 /**
  * Kharcha design tokens.
  *
- * Five theme families, each with a light and a dark variant designed
- * separately rather than inverted (ten palettes in all; see themes.ts for the
+ * Six theme families, each with a light and a dark variant designed
+ * separately rather than inverted (twelve palettes in all; see themes.ts for the
  * families' names, typography and shape). Every palette defines the same
  * semantic roles: surfaces, ink, rules, interaction, money flows, navigation,
  * charts, illustration colours and the money-stack material.
  *
  * Components never use raw hex.
  * Contrast of every text role against `paper`, `raised` and `sunk` is checked
- * in src/theme/__tests__/tokens.test.ts for the Editorial pair (WCAG AA: 4.5:1
+ * in src/theme/__tests__/tokens.test.ts for Kharcha and Editorial (WCAG AA: 4.5:1
  * text, 3:1 large/UI); the other variants were checked to the same bar.
  */
 
@@ -79,62 +79,59 @@ export interface Palette {
 }
 
 export const palettes: Record<SchemeName, Palette> = {
-  // -- Kharcha (the app's theme): cool grey cards, one blue, sans ---------------
-  // Text roles meet 4.5:1 on paper, raised and sunk in both modes, except the
-  // dark accent (4.1 on raised; white on it 4.3), a compromise so one blue
-  // works both as text on dark cards and as a button fill under white text.
+  // Kharcha · warm stock, petrol ink, mint and apricot
   day: {
-    paper: '#F4F6FA',
+    paper: '#F8F7F1',
     raised: '#FFFFFF',
-    sunk: '#E9EDF3',
-    ink: '#0E1116',
-    inkSoft: '#414854',
-    inkMuted: '#5E6573',
-    rule: '#E1E5EC',
-    ruleStrong: '#7E8797',
-    accent: '#2563EB',
+    sunk: '#EEEFE7',
+    ink: '#112F30',
+    inkSoft: '#375252',
+    inkMuted: '#516565',
+    rule: '#DADFD6',
+    ruleStrong: '#758683',
+    accent: '#075C56',
     onAccent: '#FFFFFF',
-    accentTint: '#DCE7FD',
-    selected: '#E3ECFD',
-    income: '#087A52',
-    transfer: '#5B4FD6',
+    accentTint: '#CDEFE2',
+    selected: '#DDF4EB',
+    income: '#066443',
+    transfer: '#584293',
     transferTint: '#E7E5FB',
-    review: '#9A5700',
-    reviewTint: '#FDF0DC',
-    danger: '#C8233A',
+    review: '#88390D',
+    reviewTint: '#FFEACF',
+    danger: '#AD2438',
     dangerTint: '#FCE4E7',
-    focus: '#0E1116',
+    focus: '#112F30',
     scrim: 'rgba(10,12,16,0.45)',
     navBar: '#FFFFFF',
-    navActive: '#2563EB',
-    navInactive: '#5E6573',
-    navIndicator: '#2563EB',
-    chartTrack: '#E6EAF1',
-    chartGrid: '#E1E5EC',
+    navActive: '#075C56',
+    navInactive: '#516565',
+    navIndicator: '#075C56',
+    chartTrack: '#E1E7DE',
+    chartGrid: '#DADFD6',
     artPaper: '#FFFFFF',
     artLine: '#1E293B',
-    artFill: '#DCE7FD',
-    artAccent: '#2563EB',
+    artFill: '#CDEFE2',
+    artAccent: '#075C56',
     artMetal: '#B8894A',
     artShadow: '#0F172A',
     noteLight: '#FFFFFF',
     noteShadow: '#0F172A',
     noteEdge: '#E2E8F0',
-    floor: '#E6EAF1',
+    floor: '#E1E7DE',
   },
   night: {
-    paper: '#0B0C0F',
-    raised: '#16181D',
-    sunk: '#1E2127',
-    ink: '#F3F4F6',
+    paper: '#0B191A',
+    raised: '#132627',
+    sunk: '#1D3031',
+    ink: '#FBF9EF',
     inkSoft: '#C1C5CD',
-    inkMuted: '#8D93A0',
-    rule: '#262930',
-    ruleStrong: '#666C7A',
-    accent: '#3374EE',
-    onAccent: '#FFFFFF',
-    accentTint: '#16264A',
-    selected: '#1A2A4D',
+    inkMuted: '#A6BDB9',
+    rule: '#304443',
+    ruleStrong: '#809A96',
+    accent: '#8FE6CF',
+    onAccent: '#082323',
+    accentTint: '#143E39',
+    selected: '#19413B',
     income: '#34C48B',
     transfer: '#A39BF7',
     transferTint: '#221F3D',
@@ -142,18 +139,18 @@ export const palettes: Record<SchemeName, Palette> = {
     reviewTint: '#33270F',
     danger: '#FF6B7D',
     dangerTint: '#3A1720',
-    focus: '#F3F4F6',
+    focus: '#FBF9EF',
     scrim: 'rgba(0,0,0,0.6)',
-    navBar: '#111317',
-    navActive: '#5B93F7',
-    navInactive: '#8D93A0',
-    navIndicator: '#5B93F7',
-    chartTrack: '#1F2229',
-    chartGrid: '#262930',
-    artPaper: '#1E2127',
+    navBar: '#102122',
+    navActive: '#8FE6CF',
+    navInactive: '#A6BDB9',
+    navIndicator: '#8FE6CF',
+    chartTrack: '#314544',
+    chartGrid: '#304443',
+    artPaper: '#1D3031',
     artLine: '#C9D2E3',
-    artFill: '#1A2A4D',
-    artAccent: '#5B93F7',
+    artFill: '#19413B',
+    artAccent: '#8FE6CF',
     artMetal: '#B8894A',
     artShadow: '#000000',
     noteLight: '#232733',
@@ -620,13 +617,13 @@ export const touch = {
   min: 48,
 } as const;
 
-/** Constant across themes because these colors sit directly on the same paintings. */
+/** Shared ink and chart colors on the solid summary panel in both modes. */
 export const scenic = {
-  shade: '#071628',
+  shade: '#103D3D',
   text: '#FFFFFF',
-  secondary: '#E8F0FB',
-  income: '#81F0CF',
-  spending: '#FFCA86',
+  secondary: '#DAEEE9',
+  income: '#91E9CE',
+  spending: '#FFC390',
   negative: '#FFDBD7',
   line: 'rgba(255,255,255,0.28)',
   glass: 'rgba(255,255,255,0.13)',

@@ -1,15 +1,15 @@
 import { PrivacyPoints } from '../features/privacy/PrivacyPoints';
 import { scenic, space } from '../theme/tokens';
 import { SectionHead } from '../ui/Rule';
-import { ScenicCard } from '../ui/ScenicCard';
+import { SummaryCard } from '../ui/SummaryCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { Txt } from '../ui/Text';
 
 export default function PrivacyScreen() {
   return (
     <Screen header={<TopBar title="Privacy" />} testID="privacy-screen">
-      <ScenicCard
-        scene="evening"
+      <SummaryCard
+        subject="lock"
         style={{ marginBottom: space.lg }}
         heading={<Txt variant="headline" color={scenic.text} accessibilityRole="header">How Kharcha protects your data</Txt>}
       />

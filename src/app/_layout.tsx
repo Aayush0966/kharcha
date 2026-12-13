@@ -1,5 +1,4 @@
 import { useFonts } from 'expo-font';
-import { usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -15,9 +14,7 @@ function Routes() {
 
 function RouteStatusBar() {
   const { mode } = useTheme();
-  const path = usePathname();
-  const artwork = path === '/' || path === '/accounts' || path.startsWith('/onboarding');
-  return <StatusBar style={artwork || mode === 'dark' ? 'light' : 'dark'} />;
+  return <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />;
 }
 
 function Root() {

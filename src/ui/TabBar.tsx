@@ -48,7 +48,7 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
         const focused = index === state.index;
         const options = descriptors[route.key]?.options;
         const label = typeof options?.title === 'string' ? options.title : route.name;
-        const color = focused ? palette.navActive : palette.navInactive;
+        const color = focused ? palette.onAccent : palette.navInactive;
         return (
           <Tap
             key={route.key}
@@ -65,10 +65,10 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
             onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
             style={styles.item}
           >
-            <View style={[styles.indicator, { backgroundColor: focused ? palette.accentTint : 'transparent' }]}>
+            <View style={[styles.indicator, { backgroundColor: focused ? palette.navActive : 'transparent' }]}>
               <TabIcon name={ICONS[route.name] ?? 'overview'} focused={focused} color={color} />
             </View>
-            <Txt variant="meta" color={color} numberOfLines={1} style={focused ? styles.activeLabel : undefined}>
+            <Txt variant="meta" adjustsFontSizeToFit color={focused ? palette.navActive : palette.navInactive} numberOfLines={1} style={focused ? styles.activeLabel : undefined}>
               {label}
             </Txt>
           </Tap>
@@ -81,6 +81,6 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: space.sm, paddingBottom: space.xs, gap: 2, minHeight: 64 },
-  indicator: { width: 52, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  indicator: { width: 46, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   activeLabel: { fontFamily: 'Jakarta-Bold' },
 });

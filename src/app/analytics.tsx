@@ -18,7 +18,7 @@ import { Card } from '../ui/Card';
 import { CategoryMark } from '../ui/CategoryMark';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
 import { SectionHead } from '../ui/Rule';
-import { ScenicCard } from '../ui/ScenicCard';
+import { SummaryCard } from '../ui/SummaryCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { ErrorState, LoadingRows } from '../ui/States';
 import { Tap } from '../ui/Tap';
@@ -29,8 +29,8 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
   const peak = Math.max(1, ...reports.flatMap((r) => [r.income, r.spending.totalMinor]));
   const current = reports[index]!;
   return (
-    <ScenicCard
-      scene="terraces"
+    <SummaryCard
+      subject="chart"
       style={styles.trend}
       heading={
         <>
@@ -68,7 +68,7 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
           </View>
         ))}
       </View>
-    </ScenicCard>
+    </SummaryCard>
   );
 }
 

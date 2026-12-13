@@ -7,7 +7,7 @@ import type { MonthReport } from '../../engine/analytics';
 import { useTheme } from '../../theme/ThemeProvider';
 import { scenic, space } from '../../theme/tokens';
 import { Icon } from '../../ui/Icon';
-import { ScenicCard } from '../../ui/ScenicCard';
+import { SummaryCard } from '../../ui/SummaryCard';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 
@@ -49,19 +49,12 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
       </Tap>
     </>
   );
-  return accountId ? (
-    <ScenicCard scene="evening" style={styles.card} heading={heading}>{details}</ScenicCard>
-  ) : (
-    <View style={styles.panel}>
-      <View style={styles.heading}>{heading}</View>
-      {details}
-    </View>
+  return (
+    <SummaryCard subject="bank" style={accountId ? styles.card : undefined} heading={heading}>{details}</SummaryCard>
   );
 }
 
 const styles = StyleSheet.create({
-  panel: { gap: space.md },
-  heading: { gap: space.xs },
   card: { marginTop: space.md },
   row: { flexDirection: 'row', gap: space.lg },
   column: { flex: 1, gap: space.xs },
