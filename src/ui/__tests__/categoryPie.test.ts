@@ -1,6 +1,6 @@
 import { CATEGORY } from '../../domain/categories';
 import type { Category } from '../../domain/models';
-import { PIE_DEAD_RADIUS, pieOuterRadius, pieSliceIndex, pieSlicePath, shortCategoryLabel } from '../categoryPie';
+import { dragSlice, pieDrop, PIE_DEAD_RADIUS, pieOuterRadius, pieSliceIndex, pieSlicePath, shortCategoryLabel } from '../categoryPie';
 
 const R = 160;
 
@@ -60,5 +60,25 @@ describe('pieOuterRadius', () => {
   it('fits the smaller screen side with margin', () => {
     expect(pieOuterRadius(390, 840)).toBe(167);
     expect(pieOuterRadius(840, 390)).toBe(167);
+  });
+});
+
+describe('Review drag', () => {
+  it('uses the measured panel and requires movement, even when the row starts over a slice', () => {
+    const drag = (x: number, y: number) => dragSlice(4, x, y, 195, 200, 390, 600);
+    expect(drag(195, 200)).toBeNull();
+    expect(drag(201, 201)).toBeNull();
+    expect(drag(195, 300)).toBeNull();
+    expect(drag(195, 15)).toBeNull();
+    expect(drag(295, 300)).toBe(1);
+    expect(drag(195, 400)).toBe(2);
+  });
+
+  it('only saves on a matching, uninterrupted release', () => {
+    expect(pieDrop(null, 0, false)).toBeNull();
+    expect(pieDrop(0, 1, false)).toBeNull();
+    expect(pieDrop(1, null, false)).toBeNull();
+    expect(pieDrop(1, 1, true)).toBeNull();
+    expect(pieDrop(0, 0, false)).toBe(0);
   });
 });

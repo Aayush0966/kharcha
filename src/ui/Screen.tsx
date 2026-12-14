@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
+import { Himalaya } from './Himalaya';
 import { Icon } from './Icon';
 import { Tap } from './Tap';
 import { Txt } from './Text';
@@ -16,6 +17,7 @@ export function PageTitle({ title, trailing }: { title: string; trailing?: React
       <Txt variant="headline" accessibilityRole="header" style={styles.flex}>
         {title}
       </Txt>
+      {title === 'Activity' || title === 'Review' || title === 'Settings' || title === 'Accounts' ? <Himalaya scene={title} /> : null}
       {trailing}
     </View>
   );
