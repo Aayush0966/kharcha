@@ -214,21 +214,11 @@ export default function OverviewScreen() {
                 ? `${formatMinor(confirmedMinor)} is confirmed. ${formatMinor(unconfirmedMinor)} across ${unconfirmedCount} payment${unconfirmedCount === 1 ? '' : 's'} still needs a look.`
                 : `All ${summary.expenseCount} payment${summary.expenseCount === 1 ? '' : 's'} confirmed. Transfers between your own accounts are left out.`}
           </Txt>
-          <Card style={styles.section}>
-            <View style={styles.quick}>
-              <Tap accessibilityRole="button" onPress={() => router.push({ pathname: '/analytics', params: { month: month.period.from } })}
-                style={styles.action} testID="open-analytics">
-                <Icon name="bars" color={palette.accent} size={20} />
-                <Txt variant="label">Analytics</Txt>
-              </Tap>
-              <View style={[styles.divider, { backgroundColor: palette.rule }]} />
-              <Tap accessibilityRole="button" onPress={() => router.push('/data')} style={styles.action}>
-                <Icon name="transfer" color={palette.accent} size={20} />
-                <Txt variant="label" style={{ flexShrink: 1 }}>Import / export</Txt>
-              </Tap>
-            </View>
-            {d.budget ? <BudgetMeter spent={summary.totalMinor} budget={d.budget} /> : null}
-          </Card>
+          {d.budget ? (
+            <Card style={styles.section}>
+              <BudgetMeter spent={summary.totalMinor} budget={d.budget} />
+            </Card>
+          ) : null}
           {cats.length > 0 ? (
             <View
               style={[styles.strip, { backgroundColor: palette.chartTrack, borderRadius: look.radius.control / 2 }]}
@@ -368,9 +358,6 @@ export default function OverviewScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   month: { alignItems: 'center' },
-  quick: { flexDirection: 'row', alignItems: 'center', marginVertical: -space.sm },
-  action: { flex: 1, flexDirection: 'row', gap: space.sm, alignItems: 'center', justifyContent: 'center' },
-  divider: { width: 1, height: 24, marginHorizontal: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, paddingTop: space.sm, minHeight: 64 },
   heading: { fontSize: 24, lineHeight: 30 },
   addBtn: { width: 44, height: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
