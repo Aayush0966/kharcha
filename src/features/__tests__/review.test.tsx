@@ -1,0 +1,164 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import ReviewScreen from '../../app/(tabs)/review';
+import { CATEGORY } from '../../domain/categories';
+import { monthPeriodNpt } from '../../domain/time';
+import { minor } from '../../domain/money';
+import type { EngineContext } from '../../engine/context';
+import { addTransfer, createAccount } from '../../services/ledger';
+import { LedgerProvider } from '../../state/LedgerProvider';
+import type { SqlExecutor } from '../../storage/driver';
+import { migrate } from '../../storage/migrations';
+import { repos } from '../../storage/repositories';
+import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
+import { ingest } from '../../test-support/seed';
+import { ThemeProvider } from '../../theme/ThemeProvider';
+import { loadOverview, loadReview } from '../loaders';
+
+jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
+jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
+jest.mock('react-native-reanimated', () => {
+  const rn = jest.requireActual('react-native');
+  const animation = { duration: () => animation, easing: () => animation };
+  return {
+    __esModule: true, default: { View: rn.View, createAnimatedComponent: (c: unknown) => c },
+    Easing: rn.Easing, ReduceMotion: {}, FadeIn: animation, FadeOut: animation,
+    FadeOutRight: animation, LinearTransition: animation,
+    useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
+    useAnimatedStyle: () => ({}), withTiming: jest.fn(), withRepeat: jest.fn(), withSpring: jest.fn(),
+  };
+});
+
+const date = Date.UTC(2026, 11, 14);
+let ctx: EngineContext;
+let accountId: string;
+
+beforeEach(async () => {
+  const db = NodeSqliteDriver.open();
+  await migrate(db);
+  let nextId = 0;
+  ctx = { db, now: () => date, newId: () => String(++nextId) };
+  const account = await createAccount(ctx, { name: 'Bank', kind: 'cash', institutionId: null });
+  accountId = account.id;
+});
+
+afterEach(async () => { await ctx.db.close(); });
+
+async function seed(count: number, reviewed: number) {
+  await ctx.db.transaction(async (sql) => {
+    const r = repos(sql);
+    for (let i = 0; i < count; i++) {
+      const id = `payment-${i}`;
+      const time = date + i;
+      await r.transactions.insert({
+        id, accountId, amountMinor: minor(80_000), occurredAt: time, createdAt: time, updatedAt: time,
+        direction: 'debit', currency: 'NPR', flow: 'expense', kind: 'purchase', categoryId: CATEGORY.otherExpense,
+        merchantId: null, counterparty: null, note: null, source: 'sms', confidence: 'needs_review',
+        linkedTransactionId: null, transferId: null, deleted: false,
+      });
+      if (i >= count - reviewed) {
+        await r.reviews.open({
+          id: `review-${i}`, kind: 'low_confidence', transactionId: id, relatedTransactionId: null,
+          observationId: null, message: 'Check this payment', createdAt: time,
+        });
+      }
+    }
+  });
+}
+
+function countDatabaseReads() {
+  const db = ctx.db;
+  let reads = 0;
+  const countReads = (sql: SqlExecutor): SqlExecutor => ({
+    first: (query, params) => { reads++; return sql.first(query, params); },
+    all: (query, params) => { reads++; return sql.all(query, params); },
+    run: sql.run.bind(sql),
+    exec: sql.exec.bind(sql),
+  });
+  return {
+    ctx: {
+      ...ctx,
+      db: { ...countReads(db), transaction: <T,>(fn: (sql: SqlExecutor) => Promise<T>) => db.transaction((sql) => fn(countReads(sql))), close: () => db.close() },
+    },
+    get reads() { return reads; },
+  };
+}
+
+test('opening a large review queue uses a bounded number of SQLite reads', async () => {
+  await seed(400, 300);
+  const counted = countDatabaseReads();
+  const data = await loadReview(counted.ctx);
+  expect(counted.reads).toBe(6);
+  expect(data.entries).toHaveLength(300);
+  expect(data.entries[0]?.tx?.id).toBe('payment-399');
+  expect(data.uncategorized).toHaveLength(100);
+  expect(data.uncategorized[0]?.id).toBe('payment-99');
+  const overview = await loadOverview(ctx, monthPeriodNpt(date));
+  expect(overview.openReviewCount).toBe(400);
+});
+
+test('the batched queue retains related payments, transfer details and unknown-account observations', async () => {
+  await seed(2, 0);
+  const other = await createAccount(ctx, { name: 'Wallet', kind: 'wallet', institutionId: 'esewa' });
+  const transfer = await addTransfer(ctx, { fromAccountId: accountId, toAccountId: other.id, occurredAt: date, amountMinor: 80_000 });
+  const unknown = await ingest(ctx, {
+    sender: 'SAMPLEBANK', receivedAt: date, kind: 'debit', direction: 'debit', amountMinor: minor(2000), counterparty: null,
+  });
+  expect(unknown.status).toBe('unresolved_account');
+
+  const r = repos(ctx.db);
+  await r.reviews.open({
+    id: 'duplicate', kind: 'possible_duplicate', transactionId: 'payment-1', relatedTransactionId: 'payment-0',
+    observationId: null, message: 'Check for duplicates', createdAt: date,
+  });
+  await r.reviews.open({
+    id: 'transfer', kind: 'inferred_transfer', transactionId: transfer.debit.id, relatedTransactionId: null,
+    observationId: null, message: 'Check transfer', createdAt: date,
+  });
+  const queue = await loadReview(ctx);
+  expect(queue.entries).toEqual(expect.arrayContaining([
+    expect.objectContaining({ item: expect.objectContaining({ id: 'duplicate' }), related: expect.objectContaining({ id: 'payment-0' }) }),
+    expect.objectContaining({ item: expect.objectContaining({ id: 'transfer' }), transfer: expect.objectContaining({ amountMinor: 80_000 }) }),
+    expect.objectContaining({
+      item: expect.objectContaining({ kind: 'unknown_account' }),
+      observation: expect.objectContaining({ sender: 'SAMPLEBANK', amountMinor: 2000 }),
+    }),
+  ]));
+});
+
+async function openReview() {
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 840 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+  await render(
+    <SafeAreaProvider initialMetrics={metrics}>
+      <ThemeProvider forceReducedMotion>
+        <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
+          <ReviewScreen />
+        </LedgerProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+}
+
+test('the initial Review screen leaves offscreen rows and category grids unmounted', async () => {
+  await seed(40, 0);
+  await openReview();
+  await screen.findByTestId('uncat-payment-39');
+  expect(screen.queryByTestId('uncat-payment-0')).toBeNull();
+  expect(screen.queryByTestId('category-picker')).toBeNull();
+  const button = screen.getAllByRole('button', { name: 'Choose category' })[0]!;
+  await fireEvent.press(button);
+  expect(screen.getAllByTestId('category-picker')).toHaveLength(1);
+  await fireEvent.press(screen.getByRole('radio', { name: 'Food & dining' }));
+  const transaction = await repos(ctx.db).transactions.get('payment-39');
+  expect(transaction?.categoryId).toBe(CATEGORY.food);
+  expect(screen.queryByTestId('uncat-payment-39')).toBeNull();
+});
+
+test('a filter resets when its last item is resolved', async () => {
+  await seed(2, 1);
+  await openReview();
+  await fireEvent.press(await screen.findByRole('button', { name: 'Worth a check, 1' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'It’s right' }));
+  expect(await screen.findByTestId('uncat-payment-0')).toBeTruthy();
+});
