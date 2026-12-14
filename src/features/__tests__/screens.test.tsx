@@ -1,8 +1,13 @@
+import { router } from 'expo-router';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import TransactionScreen from '../../app/transaction/[id]';
+import ActivityScreen from '../../app/(tabs)/activity';
 import AnalyticsScreen from '../../app/analytics';
 import DataScreen from '../../app/data';
+import MessagesScreen from '../../app/messages';
+import OnboardingReady from '../../app/onboarding/ready';
 import { monthPeriodNpt, parseLocalDate } from '../../domain/time';
 import { readBudget } from '../../engine/analytics';
 import type { EngineContext } from '../../engine/context';
@@ -16,9 +21,24 @@ import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { SnackbarProvider } from '../../ui/Snackbar';
 
+let mockTxId: string;
+let mockFirstSetup = false;
+const mockScanSetup = jest.fn(async () => true);
+const mockStartImport = jest.fn(async () => true);
+const mockCompleteOnboarding = jest.fn(async () => undefined);
+
+jest.mock('../../state/SmsProvider', () => ({
+  useSms: () => ({ access: { kind: 'granted' }, tracking: true, scanDuringSetup: mockScanSetup, startImport: mockStartImport, importState: null }),
+}));
+jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
+jest.mock('../../state/NotificationProvider', () => ({ useNotificationTracking: () => ({ sourceError: null }) }));
+jest.mock('../../state/AppState', () => ({
+  useAppState: () => ({ firstSetup: mockFirstSetup, completeOnboarding: mockCompleteOnboarding }),
+}));
+
 jest.mock('expo-router', () => ({
   router: { push: jest.fn() },
-  useLocalSearchParams: () => ({ month: String(Date.UTC(2026, 10, 15)) }),
+  useLocalSearchParams: () => ({ id: mockTxId, month: String(Date.UTC(2026, 10, 15)), sms: 'automatic' }),
 }));
 jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
 jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: null }));
@@ -39,6 +59,11 @@ jest.mock('expo-file-system', () => ({
     async text() { return 'Date,Description,Amount\n2026-11-15,Duplicate,-800\n2026-11-15,Cafe,-45\n2026-11-15,Guess,100'; }
   },
 }));
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
+jest.mock('react-native-gesture-handler', () => ({
+  GestureDetector: jest.requireActual('react-native').View,
+  usePanGesture: jest.fn(),
+}));
 jest.mock('react-native-reanimated', () => {
   const rn = jest.requireActual('react-native');
   const animation = { duration: () => animation, easing: () => animation, withInitialValues: () => animation, delay: () => animation };
@@ -47,19 +72,22 @@ jest.mock('react-native-reanimated', () => {
     Easing: rn.Easing, ReduceMotion: {}, FadeIn: animation, FadeInDown: animation, FadeOut: animation,
     SlideInDown: animation, SlideOutDown: animation, FadeInLeft: animation, FadeInRight: animation, FadeOutRight: animation, LinearTransition: animation,
     useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
-    useAnimatedStyle: () => ({}), withTiming: jest.fn(), withRepeat: jest.fn(), withSpring: jest.fn(),
+    useAnimatedStyle: () => ({}), useAnimatedProps: () => ({}), withSequence: jest.fn(), withDelay: jest.fn(), withTiming: jest.fn(), withRepeat: jest.fn(), withSpring: jest.fn(),
   };
 });
 
 let ctx: EngineContext;
 const stamp = parseLocalDate('2026-11-15')!;
 beforeEach(async () => {
+  mockFirstSetup = false;
+  mockScanSetup.mockClear();
+  mockCompleteOnboarding.mockClear();
   let seq = 0;
   const db = NodeSqliteDriver.open();
   await migrate(db);
   ctx = { db, now: () => stamp, newId: () => String(++seq) };
   const account = await createAccount(ctx, { name: 'Cash', kind: 'cash', institutionId: null });
-  await addExpense(ctx, { occurredAt: stamp, accountId: account.id, amountMinor: 80000 });
+  mockTxId = (await addExpense(ctx, { occurredAt: stamp, accountId: account.id, amountMinor: 80000 })).id;
   await addIncome(ctx, { occurredAt: stamp, accountId: account.id, amountMinor: 200000 });
 });
 afterEach(async () => { await ctx.db.close(); });
@@ -126,4 +154,64 @@ test('activity pages reach beyond 300 entries with stable ordering for equal tim
     result.items.forEach((tx) => seen.add(tx.id));
   }
   expect(seen.size).toBe(301);
+});
+
+
+test('first setup waits for the scan before unlocking Review', async () => {
+  mockFirstSetup = true;
+  mockScanSetup.mockImplementationOnce(async () => {
+    expect(mockCompleteOnboarding).not.toHaveBeenCalled();
+    return true;
+  });
+  await mount(<OnboardingReady />);
+  await screen.findByText('Bank messages');
+  await fireEvent.press(screen.getByTestId('onboarding-finish'));
+  expect(mockScanSetup).toHaveBeenCalledTimes(1);
+  expect(mockCompleteOnboarding).toHaveBeenCalledWith('automatic');
+});
+
+test('finishing setup after erasure keeps history scans manual', async () => {
+  mockStartImport.mockClear();
+  await mount(<OnboardingReady />);
+  await screen.findByText('Bank messages');
+  await fireEvent.press(screen.getByTestId('onboarding-finish'));
+  expect(mockCompleteOnboarding).toHaveBeenCalledWith('automatic');
+  expect(mockStartImport).not.toHaveBeenCalled();
+  expect(mockScanSetup).not.toHaveBeenCalled();
+});
+
+
+test('history starts only after Scan messages is pressed', async () => {
+  mockStartImport.mockClear();
+  await mount(<MessagesScreen />);
+  const scan = await screen.findByRole('button', { name: 'Scan messages' });
+  expect(mockStartImport).not.toHaveBeenCalled();
+  await fireEvent.press(scan);
+  expect(mockStartImport).toHaveBeenCalledTimes(1);
+  expect(mockStartImport).toHaveBeenCalledWith(90);
+});
+
+test('Analytics opens from the Activity header', async () => {
+  await mount(<ActivityScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Analytics' }));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: '/analytics',
+    params: { month: expect.any(Number) },
+  });
+});
+
+test('transaction opens with a drag handle, EMI and custom categories', async () => {
+  await mount(<TransactionScreen />);
+  expect(await screen.findByTestId('category-drag')).toBeTruthy();
+  expect(screen.queryByText('Health')).toBeNull();
+  await fireEvent.press(screen.getByTestId('pick-emi'));
+  const txs = repos(ctx.db).transactions;
+  expect((await txs.get(mockTxId))?.categoryId).toBe('emi');
+  await fireEvent.press(await screen.findByText('Change category'));
+  await fireEvent.press(screen.getByText('Create category'));
+  await fireEvent.changeText(screen.getByLabelText('Category name'), 'Cycling');
+  await fireEvent.press(screen.getByText('Save category'));
+  const created = (await repos(ctx.db).categories.list()).find(c => c.name === 'Cycling');
+  expect(created).toBeDefined();
+  expect((await txs.get(mockTxId))?.categoryId).toBe(created?.id);
 });

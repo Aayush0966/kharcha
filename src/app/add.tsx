@@ -7,7 +7,7 @@ import type { Id } from '../domain/models';
 import { parseAmountToMinor } from '../domain/money';
 import { formatLocalDate, parseLocalDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
-import { addExpense, addIncome, addTransfer } from '../services/ledger';
+import { addExpense, addIncome, addTransfer, createCategory } from '../services/ledger';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useMotion } from '../theme/motion';
 import { space } from '../theme/tokens';
@@ -63,6 +63,7 @@ export default function AddScreen() {
     );
   }
   const account = accountId ?? accounts[0]!.id;
+  const selectedCategory = categoryId && q.data.categories.get(categoryId)?.kind === type ? categoryId : null;
 
   const save = async () => {
     const next: Record<string, string> = {};
@@ -88,10 +89,10 @@ export default function AddScreen() {
         return;
       }
       await (type === 'expense' ? addExpense : addIncome)(ctx, {
-            accountId: account,
-            amountMinor,
-            occurredAt,
-            categoryId,
+        accountId: account,
+        amountMinor,
+        occurredAt,
+        categoryId: selectedCategory,
         counterparty,
         note,
       });
@@ -175,8 +176,13 @@ export default function AddScreen() {
           <CategoryPicker
             categories={[...q.data.categories.values()]}
             kind={type === 'income' ? 'income' : 'expense'}
-            value={categoryId}
-            onChange={(c) => setCategoryId(c === categoryId ? null : c)}
+            value={selectedCategory}
+            onChange={(c) => setCategoryId(c === selectedCategory ? null : c)}
+            onCreate={async (name) => {
+              const result = await act((ctx) => createCategory(ctx, name, type));
+              if (result.ok) setCategoryId(result.value.id);
+              return result;
+            }}
           />
         </Animated.View>
       )}

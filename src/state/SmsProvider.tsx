@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
+import { threeMonthsAgoNpt } from '../domain/time';
 import type { NativeImportState } from '../../modules/kharcha-sms-parser';
 import {
   cancelNativeImport,
@@ -42,6 +43,7 @@ interface SmsValue {
   setTracking: (on: boolean) => Promise<void>;
   /** Imports messages received in the last `days` days. Returns false if one is already running. */
   startImport: (days: number) => Promise<boolean>;
+  scanDuringSetup: () => Promise<boolean>;
   resumeImport: () => Promise<boolean>;
   cancelImport: () => Promise<void>;
 }
@@ -73,42 +75,46 @@ export function SmsProvider({ children }: { children: ReactNode }) {
   const [importState, setImportState] = useState<NativeImportState | null>(null);
   const [syncing, setSyncing] = useState(false);
 
-  const draining = useRef(false);
+  const draining = useRef<Promise<boolean> | null>(null);
   const again = useRef(false);
   const lastReload = useRef(0);
 
-  const drain = useCallback(async () => {
-    if (!nativeSmsAvailable) return;
+  const drain = useCallback(() => {
+    if (!nativeSmsAvailable) return Promise.resolve(false);
     if (draining.current) {
       again.current = true;
-      return;
+      return draining.current;
     }
-    draining.current = true;
-    setSyncing(true);
-    try {
-      do {
-        again.current = false;
-        let storedBefore = 0;
-        const sum = await drainSmsQueue(ctx, (s) => {
-          const now = Date.now();
-          if (s.stored > storedBefore && now - lastReload.current > RELOAD_THROTTLE_MS) {
-            storedBefore = s.stored;
-            lastReload.current = now;
+    async function processQueue() {
+      setSyncing(true);
+      try {
+        do {
+          again.current = false;
+          let storedBefore = 0;
+          const sum = await drainSmsQueue(ctx, (s) => {
+            const now = Date.now();
+            if (s.stored > storedBefore && now - lastReload.current > RELOAD_THROTTLE_MS) {
+              storedBefore = s.stored;
+              lastReload.current = now;
+              changed();
+            }
+          }, Infinity);
+          if (sum.stored > storedBefore) {
+            lastReload.current = Date.now();
             changed();
           }
-        });
-        if (sum.stored > storedBefore) {
-          lastReload.current = Date.now();
-          changed();
-        }
-        if (sum.interrupted) break;
-      } while (again.current);
-    } catch {
-      // Queue left intact; the next trigger retries.
-    } finally {
-      draining.current = false;
-      setSyncing(false);
+          if (sum.interrupted) return false;
+        } while (again.current);
+        return true;
+      } catch {
+        return false;
+      } finally {
+        draining.current = null;
+        setSyncing(false);
+      }
     }
+    draining.current = processQueue();
+    return draining.current;
   }, [ctx, changed]);
 
   /** Re-reads permission state; pauses tracking if RECEIVE_SMS was revoked. */
@@ -184,6 +190,25 @@ export function SmsProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  // The protected tabs (including Review) stay closed until the final batch is stored.
+  const scanDuringSetup = useCallback(async () => {
+    const previous = await getSetting(ctx, SETTING.setupHistory);
+    if (previous === 'manual') return true;
+    if (!previous) {
+      await setSetting(ctx, SETTING.setupHistory, 'attempted');
+      const to = ctx.now();
+      if (!await startNativeImport(threeMonthsAgoNpt(to), to)) return false;
+    }
+    let job = await getNativeImportState();
+    while (job?.state === 'running') {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      job = await getNativeImportState();
+    }
+    setImportState(job);
+    const stored = await drain();
+    return job?.state === 'done' && stored;
+  }, [ctx, drain]);
+
   const resumeImport = useCallback(async () => {
     const ok = await resumeNativeImport();
     setImportState(await getNativeImportState());
@@ -211,11 +236,12 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       acceptDisclosure,
       requestPermission,
       setTracking,
+      scanDuringSetup,
       startImport,
       resumeImport,
       cancelImport,
     }),
-    [access, snapshot, refresh, tracking, pausedByRevocation, importState, syncing, acceptDisclosure, requestPermission, setTracking, startImport, resumeImport, cancelImport],
+    [access, snapshot, refresh, tracking, pausedByRevocation, importState, syncing, acceptDisclosure, requestPermission, setTracking, scanDuringSetup, startImport, resumeImport, cancelImport],
   );
 
   return <SmsContext.Provider value={value}>{children}</SmsContext.Provider>;

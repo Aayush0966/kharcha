@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -14,6 +14,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Icon, type IconName } from '../../ui/Icon';
+import { useSnack } from '../../ui/Snackbar';
 import { Rule } from '../../ui/Rule';
 import { LoadingRows } from '../../ui/States';
 import { Txt } from '../../ui/Text';
@@ -41,14 +42,28 @@ function Step({ state, title, detail, index }: { state: State; title: string; de
   );
 }
 
-/** Import preparation and status: what is set up, what arrives later. */
+/** Summarizes what the user enabled during setup. */
 export default function OnboardingReady() {
   const { sms } = useLocalSearchParams<{ sms?: string }>();
   const choice: SmsChoice = sms === 'automatic' ? 'automatic' : sms === 'later' ? 'later' : 'without_sms';
-  const { completeOnboarding } = useAppState();
-  const { access, tracking, startImport } = useSms();
+  const { completeOnboarding, firstSetup } = useAppState();
+  const { access, tracking, scanDuringSetup, importState, cancelImport } = useSms();
+  const snack = useSnack();
   const canImport = access.kind === 'granted' || (access.kind === 'partial' && access.canImport);
-  const autoImport = choice === 'automatic' && canImport;
+  const smsState = tracking || canImport ? 'done' : choice === 'automatic' ? 'later' : 'skipped';
+  const shouldScan = firstSetup && choice === 'automatic' && canImport;
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const smsDetail = shouldScan
+    ? 'We’ll scan the last three months. Unrecognized purchases go to Other expense. Check them in Review after setup.'
+    : tracking
+    ? 'New bank and wallet alerts are tracked. To scan past messages, open Automatic tracking in Settings.'
+    : canImport
+      ? 'You can scan past messages from Automatic tracking in Settings.'
+      : 'You can set up SMS access from Automatic tracking in Settings.';
   const [busy, setBusy] = useState(false);
   const q = useLedgerQuery(async (ctx) => {
     const r = repos(ctx.db);
@@ -59,21 +74,41 @@ export default function OnboardingReady() {
   return (
     <OnboardingFrame
       step={5}
-      title="Ready when you are"
+      back={!busy}
+      title={busy && shouldScan ? 'Sorting your messages' : 'Ready when you are'}
       art="insights"
       footer={
-        <Button
-          label="Open Kharcha"
-          busy={busy}
-          onPress={async () => {
-            setBusy(true);
-            // Runs natively in the background; the app opens immediately.
-            if (autoImport) await startImport(90).catch(() => false);
-            await completeOnboarding(choice);
-          }}
-          stretch
-          testID="onboarding-finish"
-        />
+        <View>
+          {busy && shouldScan ? (
+            <View>
+              <Txt variant="caption" align="center" accessibilityLiveRegion="polite">
+                {importState?.state === 'running' ? `${importState.scanned} of ${importState.total} checked · ${importState.accepted} alerts` : 'Saving transactions…'}
+              </Txt>
+              {importState?.state === 'running' ? <Button kind="quiet" label="Stop scan" onPress={cancelImport} /> : null}
+            </View>
+          ) : null}
+          <Button
+            label={shouldScan ? 'Scan and open Kharcha' : 'Open Kharcha'}
+            busy={busy}
+            onPress={async () => {
+              setBusy(true);
+              try {
+                if (shouldScan) {
+                  const finished = await scanDuringSetup().catch(() => false);
+                  if (!active.current) return;
+                  if (!finished) snack('Scan incomplete. You can scan again in Settings.');
+                }
+                await completeOnboarding(choice);
+              } catch {
+                snack('Could not finish setup. Try again.');
+              } finally {
+                setBusy(false);
+              }
+            }}
+            stretch
+            testID="onboarding-finish"
+          />
+        </View>
       }
     >
       {q.status !== 'ready' ? (
@@ -95,15 +130,9 @@ export default function OnboardingReady() {
           />
           <Step
             index={3}
-            state={autoImport ? 'done' : choice === 'automatic' ? 'later' : 'skipped'}
+            state={smsState}
             title="Bank messages"
-            detail={
-              autoImport
-                ? `The last 3 months of alerts are read in the background after you open Kharcha.${tracking ? ' New alerts are recorded as they arrive.' : ''} Anything uncertain waits in Review.`
-                : choice === 'automatic'
-                  ? 'SMS access was not allowed. Turn it on any time in Settings.'
-                  : 'You chose to add spending yourself. Turn on message tracking any time in Settings.'
-            }
+            detail={smsDetail}
           />
         </View>
       )}

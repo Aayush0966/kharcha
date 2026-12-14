@@ -85,7 +85,7 @@ function ImportPanel() {
           <View style={styles.actions}>
             {running ? <Button kind="secondary" label="Cancel" onPress={() => void cancelImport()} testID="import-cancel" /> : null}
             {!running && (s.state === 'interrupted' || s.state === 'cancelled' || s.state === 'failed') && canImport ? (
-              <Button kind="secondary" label="Resume" onPress={() => void resumeImport()} testID="import-resume" />
+              <Button kind="secondary" label="Resume scan" onPress={() => void resumeImport()} testID="import-resume" />
             ) : null}
           </View>
         </View>
@@ -93,14 +93,14 @@ function ImportPanel() {
       {!running ? (
         <>
           <Txt variant="caption" tone="inkMuted">
-            {s ? 'Rescan a period. Messages already recorded are recognised and not counted twice.' : 'Read alerts you already received. You can keep using Kharcha while it runs.'}
+            {s ? 'Rescan a period. Messages already recorded are recognised and not counted twice.' : 'Choose a date range, then tap Scan messages to check for past bank and wallet alerts.'}
           </Txt>
           <View style={styles.chips}>
             {RANGES.map((r) => (
               <Chip key={r.days} label={r.label} selected={days === r.days} onPress={() => setDays(r.days)} />
             ))}
           </View>
-          <Button label={s ? 'Rescan messages' : 'Import past messages'} icon="sms" disabled={!canImport} onPress={begin} testID="import-start" />
+          <Button label={s ? 'Rescan messages' : 'Scan messages'} icon="sms" disabled={!canImport} onPress={begin} testID="import-start" />
         </>
       ) : null}
     </View>

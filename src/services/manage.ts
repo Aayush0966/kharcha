@@ -266,6 +266,7 @@ export type SmsChoice = 'undecided' | 'automatic' | 'later' | 'without_sms';
 export type Appearance = 'system' | 'light' | 'dark';
 
 export const SETTING = {
+  setupHistory: 'setup_history',
   onboardedAt: 'onboarded_at',
   smsChoice: 'sms_choice',
   /** 'system' | 'light' | 'dark'. */

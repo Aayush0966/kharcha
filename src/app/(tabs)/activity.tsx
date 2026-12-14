@@ -59,7 +59,18 @@ export default function ActivityScreen() {
 
   const header = (
     <View style={styles.headerWrap}>
-      <PageTitle title="Activity" />
+      <PageTitle
+        title="Activity"
+        trailing={
+          <Button
+            kind="quiet"
+            icon="bars"
+            label="Analytics"
+            testID="open-analytics"
+            onPress={() => router.push({ pathname: '/analytics', params: { month: month.period.from } })}
+          />
+        }
+      />
       <View style={[styles.search, { borderColor: palette.rule, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
         <Icon name="search" size={20} color={palette.inkMuted} />
         <TextInput

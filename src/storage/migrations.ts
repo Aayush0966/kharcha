@@ -278,6 +278,26 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: 'simplify_expense_categories',
+    async up(tx) {
+      // Keep historical category labels on previously recorded purchases.
+      await tx.exec(`
+        INSERT OR IGNORE INTO categories (id, name, kind, is_builtin) VALUES ('emi', 'EMI', 'expense', 1);
+        UPDATE transactions SET category_id = 'emi' WHERE category_id IN
+          (SELECT id FROM categories WHERE kind = 'expense' AND is_builtin = 0 AND lower(trim(name)) = 'emi');
+        UPDATE merchants SET default_category_id = 'emi' WHERE default_category_id IN
+          (SELECT id FROM categories WHERE kind = 'expense' AND is_builtin = 0 AND lower(trim(name)) = 'emi');
+        DELETE FROM categories WHERE kind = 'expense' AND is_builtin = 0 AND lower(trim(name)) = 'emi';
+        UPDATE merchants SET default_category_id = NULL WHERE default_category_id IN
+          ('education','health','insurance','fees_charges','transport','taxes_government','utilities','travel');
+        DELETE FROM categories WHERE is_builtin = 1
+          AND id IN ('education','health','insurance','fees_charges','transport','taxes_government','utilities','travel')
+          AND NOT EXISTS (SELECT 1 FROM transactions WHERE category_id = categories.id);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

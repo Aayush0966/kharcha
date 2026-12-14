@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { formatMinor, ZERO } from '../../domain/money';
+import { AccountSummary } from '../../features/accounts/AccountSummary';
 import { loadAccounts } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
@@ -49,6 +50,7 @@ export default function AccountsScreen() {
         />
       ) : (
         <>
+          <AccountSummary report={d.report} />
           <SectionHead title="Yours" />
           {active.map((a) => {
             const act = d.activity.get(a.id);

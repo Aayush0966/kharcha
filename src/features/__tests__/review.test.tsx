@@ -7,7 +7,7 @@ import { CATEGORY } from '../../domain/categories';
 import { monthPeriodNpt } from '../../domain/time';
 import { minor } from '../../domain/money';
 import type { EngineContext } from '../../engine/context';
-import { addTransfer, createAccount, resolveWaitingMessages } from '../../services/ledger';
+import { addTransfer, createAccount, createCategory, createCategoryForTransaction, resolveWaitingMessages } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import type { SqlExecutor } from '../../storage/driver';
 import { migrate } from '../../storage/migrations';
@@ -27,7 +27,7 @@ jest.mock('react-native-reanimated', () => {
     Easing: rn.Easing, ReduceMotion: {}, FadeIn: animation, FadeOut: animation,
     FadeOutRight: animation, LinearTransition: animation,
     useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
-    useAnimatedStyle: () => ({}), withTiming: jest.fn(), withRepeat: jest.fn(), withSpring: jest.fn(),
+    useAnimatedStyle: () => ({}), useAnimatedProps: () => ({}), withTiming: jest.fn(), withRepeat: jest.fn(), withSequence: jest.fn(), withSpring: jest.fn(),
   };
 });
 
@@ -236,4 +236,33 @@ test('startup recovery can stop between batches and resume without duplicating p
   expect(await resolveWaitingMessages(ctx, next.signal)).toBe(1);
   expect(await resolveWaitingMessages(ctx, next.signal)).toBe(0);
   expect(await repos(ctx.db).transactions.find({ accountId: account.id })).toHaveLength(26);
+});
+
+
+test('an unknown spending purpose can become a reusable custom category', async () => {
+  await seed(1, 0);
+  await openReview();
+  await fireEvent.press(await screen.findByRole('button', { name: 'Choose category' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Create category' }));
+  await fireEvent.changeText(screen.getByLabelText('Category name'), '  Bike   repairs  ');
+  await fireEvent.press(screen.getByRole('button', { name: 'Save category' }));
+  expect(await screen.findByText('All clear')).toBeTruthy();
+
+  const r = repos(ctx.db);
+  const categories = await r.categories.list();
+  const category = categories.find((entry) => entry.name === 'Bike repairs');
+  expect(category).toMatchObject({ kind: 'expense', isBuiltin: false });
+  expect(await r.transactions.get('payment-0')).toMatchObject({ categoryId: category!.id, confidence: 'user_verified' });
+});
+
+
+test('duplicate category names leave the reviewed transaction and category list unchanged', async () => {
+  await seed(1, 0);
+  const category = await createCategory(ctx, 'Bike repairs', 'expense');
+  await expect(createCategoryForTransaction(ctx, 'payment-0', ' bike  REPAIRS ')).rejects.toThrow('already exists');
+  await expect(createCategoryForTransaction(ctx, 'missing', 'Another category')).rejects.toThrow('Choose an expense or income');
+  const r = repos(ctx.db);
+  const custom = (await r.categories.list()).filter((entry) => !entry.isBuiltin);
+  expect(custom).toEqual([category]);
+  expect(await r.transactions.get('payment-0')).toMatchObject({ categoryId: CATEGORY.otherExpense });
 });
