@@ -104,7 +104,10 @@ export interface SmsObservation {
   referenceFingerprint: string | null;
   referenceTail: string | null;
   counterparty: string | null;
-  /** Last 4 digits of counterparty phone/wallet number; ingest-time only, not persisted. */
+  reference?: string | null;
+  recipientPhone?: string | null;
+  recipientFingerprint?: string | null;
+  /** Last four digits when only a masked destination was provided. */
   counterpartyHint?: string | null;
   channel: PaymentChannel;
   templateId: string;
@@ -188,6 +191,10 @@ export interface Transaction {
   occurredAt: EpochMs;
   flow: Flow;
   kind: TransactionKind;
+  /** Prevent an unrelated later credit from overriding a known recipient mismatch. */
+  externalRecipient?: boolean;
+  /** Masked destination in Activity. */
+  recipientHint?: string | null;
   categoryId: Id | null;
   /** How categoryId was chosen; null for rows recorded before it was tracked. */
   categorySource?: CategorySource | null;
@@ -347,7 +354,9 @@ export interface PhoneNumber {
   label: string;
   carrier: Carrier;
   simSlot: 1 | 2 | null;
-  /** Last 2-4 digits only; the full number is never stored. */
+  /** Device-keyed comparison for wallet destinations, independent of SIM routing. */
+  numberFingerprint?: string | null;
+  /** Last 2-4 digits only; the full SIM number is never stored here. */
   numberHint: string | null;
   /**
    * Android subscription id learned when the user assigned a message that

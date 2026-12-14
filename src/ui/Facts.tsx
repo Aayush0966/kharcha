@@ -6,7 +6,7 @@ import { Rule } from './Rule';
 import { Txt } from './Text';
 
 /** Definition list set like a ledger: term on the left, value on the right, ruled. */
-export function Fact({ term, value, mono, children }: { term: string; value?: string | null; mono?: boolean; children?: ReactNode }) {
+export function Fact({ term, value, mono, selectable, children }: { term: string; value?: string | null; mono?: boolean; selectable?: boolean; children?: ReactNode }) {
   return (
     <View>
       <View style={styles.row} accessible accessibilityLabel={value ? `${term}: ${value}` : term}>
@@ -15,7 +15,7 @@ export function Fact({ term, value, mono, children }: { term: string; value?: st
         </Txt>
         <View style={styles.value}>
           {value !== undefined && value !== null ? (
-            <Txt variant={mono ? 'meta' : 'body'} align="right">
+            <Txt selectable={selectable} variant={mono ? 'meta' : 'body'} align="right">
               {value}
             </Txt>
           ) : null}

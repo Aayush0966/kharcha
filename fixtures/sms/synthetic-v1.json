@@ -8,15 +8,15 @@
       "sender": "SYN-BANK",
       "receivedAt": 1794716100000,
       "body": "Dear Customer, your A/C XXXXXXX1234 has been debited by NPR 1,500.00 on 15/11/2026. Avl Bal NPR 23,450.50. Ref 98765432",
-      "sensitive": ["98765432", "XXXXXXX1234"],
-      "expect": { "outcome": "accepted", "templateId": "generic.debit", "kind": "debit", "direction": "debit", "amountMinor": 150000, "balanceMinor": 2345050, "accountHint": "1234", "referenceTail": "5432", "counterparty": null, "channel": null }
+      "sensitive": ["XXXXXXX1234"],
+      "expect": { "outcome": "accepted", "templateId": "generic.debit", "kind": "debit", "direction": "debit", "amountMinor": 150000, "balanceMinor": 2345050, "accountHint": "1234", "reference": "98765432", "referenceTail": "5432", "counterparty": null, "channel": null }
     },
     {
       "id": "en-debit-basic-redelivered",
       "sender": "SYN-BANK",
       "receivedAt": 1794716220000,
       "body": "Dear Customer, your A/C XXXXXXX1234 has been debited by NPR 1,500.00 on 15/11/2026. Avl Bal NPR 23,450.50. Ref 98765432",
-      "sensitive": ["98765432"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "kind": "debit", "amountMinor": 150000, "sameFingerprintAs": "en-debit-basic" }
     },
     {
@@ -40,15 +40,15 @@
       "sender": "SYN-BANK",
       "receivedAt": 1794716100000,
       "body": "Your A/C XXXX1234 has been debited by NPR 5,000.00 for load to eSewa. Avl Bal NPR 18,450.50. Ref 55120931",
-      "sensitive": ["55120931"],
-      "expect": { "outcome": "accepted", "templateId": "generic.wallet_load", "kind": "wallet_load", "direction": "debit", "amountMinor": 500000, "balanceMinor": 1845050, "accountHint": "1234", "counterparty": "eSewa", "referenceTail": "0931" }
+      "sensitive": [],
+      "expect": { "outcome": "accepted", "templateId": "generic.wallet_load", "kind": "wallet_load", "direction": "debit", "amountMinor": 500000, "balanceMinor": 1845050, "accountHint": "1234", "counterparty": "eSewa", "reference": "55120931", "referenceTail": "0931" }
     },
     {
       "id": "scenario-esewa-wallet-credit",
       "sender": "SYN-WALLET",
       "receivedAt": 1794716160000,
       "body": "NPR 5,000.00 has been loaded to your wallet from Synthetic Bank. Ref 55120931. Balance: NPR 5,000.00",
-      "sensitive": ["55120931"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.wallet_load", "kind": "wallet_load", "direction": "credit", "amountMinor": 500000, "balanceMinor": 500000, "counterparty": "Synthetic Bank", "channel": "wallet" }
     },
     {
@@ -56,23 +56,23 @@
       "sender": "SYN-WALLET",
       "receivedAt": 1794717900000,
       "body": "Payment of NPR 800.00 to Synthetic Momo Pasal via QR is successful. Txn ID 7781234455. Balance: NPR 4,200.00",
-      "sensitive": ["7781234455"],
-      "expect": { "outcome": "accepted", "templateId": "generic.payment", "kind": "payment", "direction": "debit", "amountMinor": 80000, "balanceMinor": 420000, "counterparty": "Synthetic Momo Pasal", "channel": "qr", "referenceTail": "4455" }
+      "sensitive": [],
+      "expect": { "outcome": "accepted", "templateId": "generic.payment", "kind": "payment", "direction": "debit", "amountMinor": 80000, "balanceMinor": 420000, "counterparty": "Synthetic Momo Pasal", "channel": "qr", "reference": "7781234455", "referenceTail": "4455" }
     },
     {
       "id": "en-transfer-out-interbank",
       "sender": "SYN-BANK",
       "receivedAt": 1794719700000,
       "body": "NPR 10,000.00 transferred from your A/C XXXX1234 to A/C XXXX9876 via connectIPS on 15/11/2026. Ref IPS20261115001",
-      "sensitive": ["XXXX9876", "IPS20261115001"],
-      "expect": { "outcome": "accepted", "templateId": "generic.transfer", "kind": "transfer_out", "direction": "debit", "amountMinor": 1000000, "accountHint": "1234", "counterparty": null, "channel": "interbank", "referenceTail": "5001" }
+      "sensitive": ["XXXX9876"],
+      "expect": { "outcome": "accepted", "templateId": "generic.transfer", "kind": "transfer_out", "direction": "debit", "amountMinor": 1000000, "accountHint": "1234", "counterparty": null, "channel": "interbank", "reference": "IPS20261115001", "referenceTail": "5001" }
     },
     {
       "id": "en-transfer-in-person",
       "sender": "SYN-BANK",
       "receivedAt": 1794719700000,
       "body": "NPR 3,000.00 received in your A/C XXXX1234 from RAM B THAPA via mobile banking. Ref 66123987",
-      "sensitive": ["66123987"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.credit", "kind": "credit", "direction": "credit", "amountMinor": 300000, "accountHint": "1234", "counterparty": "RAM B THAPA", "channel": "online" }
     },
     {
@@ -80,7 +80,7 @@
       "sender": "SYN-BANK",
       "receivedAt": 1794719700000,
       "body": "NPR 2,000.00 transferred from your A/C XXXX1234 to Synthetic Traders. Charge NPR 10.00. Ref 44556677",
-      "sensitive": ["44556677"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.transfer", "kind": "transfer_out", "direction": "debit", "amountMinor": 200000, "feeMinor": 1000, "counterparty": "Synthetic Traders" }
     },
     {
@@ -104,7 +104,7 @@
       "sender": "SYN-WALLET",
       "receivedAt": 1794802500000,
       "body": "Refund of NPR 800.00 from Synthetic Momo Pasal has been credited to your wallet. Txn ID 7781239999. Balance: NPR 5,000.00",
-      "sensitive": ["7781239999"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.refund", "kind": "refund", "direction": "credit", "amountMinor": 80000, "counterparty": "Synthetic Momo Pasal" }
     },
     {
@@ -112,7 +112,7 @@
       "sender": "SYN-BANK",
       "receivedAt": 1794802500000,
       "body": "NPR 1,500.00 has been reversed to your A/C XXXX1234 for failed transaction Ref 98765432. Avl Bal NPR 24,950.50",
-      "sensitive": ["98765432"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.reversal", "kind": "reversal", "direction": "credit", "amountMinor": 150000, "accountHint": "1234" }
     },
     {
@@ -120,7 +120,7 @@
       "sender": "SYN-WALLET",
       "receivedAt": 1794802500000,
       "body": "You have paid NPR 1,200.00 to Synthetic Electricity Office for bill payment using eSewa. Txn ID 778899001",
-      "sensitive": ["778899001"],
+      "sensitive": [],
       "expect": { "outcome": "accepted", "templateId": "generic.payment", "kind": "payment", "direction": "debit", "amountMinor": 120000, "counterparty": "Synthetic Electricity Office", "channel": "wallet" }
     },
     {
@@ -168,8 +168,8 @@
       "sender": "SYN-BANK",
       "receivedAt": 1794802500000,
       "body": "Rs.500/- debited from your A/C XXXX1234, Ref 12121212",
-      "sensitive": ["12121212"],
-      "expect": { "outcome": "accepted", "kind": "debit", "amountMinor": 50000, "accountHint": "1234", "referenceTail": "1212" }
+      "sensitive": [],
+      "expect": { "outcome": "accepted", "kind": "debit", "amountMinor": 50000, "accountHint": "1234", "reference": "12121212", "referenceTail": "1212" }
     },
     {
       "id": "en-phishing-credit-with-link",

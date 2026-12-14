@@ -1,9 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Fragment, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AccountForm } from '../../features/accounts/AccountForm';
 import { loadLookups } from '../../features/loaders';
+import { DetectedRow } from '../../features/onboarding/DetectedRow';
 import { OnboardingFrame } from '../../features/onboarding/OnboardingFrame';
 import { accountLabel } from '../../features/present';
 import { getNativeNotificationStatus } from '../../parser/native';
@@ -72,7 +73,7 @@ export default function OnboardingAccounts() {
   if (editing) {
     return (
       <OnboardingFrame key="edit" step={3} editing onBack={() => setEditing(false)} title="Add an account">
-        <AccountForm suggested={suggested} onCreated={() => { setMode('list'); setEditing(false); }} />
+        <AccountForm suggested={suggested} onCreated={() => setEditing(false)} />
         <Button kind="quiet" label="Cancel" onPress={() => setEditing(false)} stretch />
       </OnboardingFrame>
     );
@@ -87,31 +88,25 @@ export default function OnboardingAccounts() {
       <OnboardingFrame key="detect" step={3} editing
         onBack={() => { detection.current++; setMode('list'); }}
         title="Apps on this phone"
-        lede="Tap Add to save a bank or wallet as detected, or Edit to change its details first. Kharcha checks only supported apps and can’t see their accounts or balances.">
+        footer={<Button label="Continue to SIM cards" forward onPress={next} stretch testID="onboarding-next"
+          disabled={addingId !== undefined || detectState === 'loading'} />}
+        lede="Add the banks and wallets you use. Tap the pencil to change details before adding.">
         {detectState === 'loading' ? <LoadingRows rows={2} /> : detectState === 'unavailable' ? (
           <Txt variant="body" tone="inkMuted">App detection isn’t available in this build. You can still add any account manually.</Txt>
         ) : institutions.length ? institutions.map((i) => {
           const isAdded = added.has(i.id) || accounts.some((a) => a.institutionId === i.id);
           return (
-            <Fragment key={i.id}>
-              <Button kind="secondary" stretch
-                icon={isAdded ? 'check' : 'plus'}
-                label={isAdded ? 'Added · ' + i.name : 'Add ' + i.name}
-                disabled={isAdded}
-                busy={addingId === i.id}
-                onPress={() => void addDetected(i)}
-                testID={'detected-account-' + i.id} />
-              {!isAdded && (
-                <Button key={i.id + '-edit'} kind="quiet" stretch
-                  label={'Edit ' + i.name}
-                  onPress={() => { setSuggested({ kind: i.kind === 'wallet' ? 'wallet' : 'bank_account', institutionId: i.id }); setEditing(true); }}
-                  testID={'detected-account-edit-' + i.id} />
-              )}
-            </Fragment>
+            <DetectedRow key={i.id} label={i.name} added={isAdded} busy={addingId === i.id}
+              locked={addingId !== undefined} testID={'detected-account-' + i.id} editID={'detected-account-edit-' + i.id}
+              onAdd={() => void addDetected(i)}
+              onEdit={() => {
+                setSuggested({ kind: i.kind === 'wallet' ? 'wallet' : 'bank_account', institutionId: i.id });
+                setEditing(true);
+              }} />
           );
         }) : <Txt variant="body" tone="inkMuted">No supported bank or wallet apps found. You can still add an account manually.</Txt>}
         {addError ? <Txt variant="body" tone="danger" accessibilityRole="alert">{addError}</Txt> : null}
-        <Button kind="quiet" label="Add manually" onPress={manual} stretch />
+        <Button kind="quiet" label="Add manually" disabled={addingId !== undefined} onPress={manual} stretch />
       </OnboardingFrame>
     );
   }

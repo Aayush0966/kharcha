@@ -10,8 +10,7 @@ enum class SmsRejectStage {
  *
  * Pipeline: normalize -> sender policy -> gates (OTP, failed, pending, promo,
  * non-financial) -> amounts -> template -> direction -> fields -> confidence.
- * Nothing in the result is a substring of the message except the masked
- * counterparty label and the last four characters of the reference.
+ * Includes only validated fields, never the message body.
  */
 class SmsParser(
     private val registry: TemplateRegistry = TemplateRegistry(GenericTemplates.V1),
@@ -56,8 +55,13 @@ class SmsParser(
             val fee = if (kind == EventKind.FEE) null else amounts.firstOrNull { it.role == AmountRole.FEE && it.currency == "NPR" }?.minor
             val balance = amounts.firstOrNull { it.role == AmountRole.BALANCE && it.currency == "NPR" }?.minor
             val reference = Extractors.reference(text)
+            val canonicalReference = reference?.uppercase()?.replace("-", "")
+            val recipient = if (direction == Direction.DEBIT && kind != EventKind.FEE)
+                Extractors.walletRecipient(text, sender) else null
+            val phone = recipient?.takeIf { it.length == 10 && it.all(Char::isDigit) }
             val accountHint = Extractors.accountHint(text)
             val counterparty = if (kind == EventKind.FEE) null else Extractors.counterparty(text, direction)
+                ?: if (recipient != null) Extractors.walletName(text) else null
 
             var confidence = template.baseConfidence
             if (template.verified) confidence += 15
@@ -82,10 +86,13 @@ class SmsParser(
                 feeMinor = fee,
                 balanceMinor = balance,
                 accountHint = accountHint,
-                referenceFingerprint = reference?.let { fingerprinter.hmacHex("reference\n$it") },
-                referenceTail = reference?.takeLast(4),
+                referenceFingerprint = canonicalReference?.let { fingerprinter.hmacHex("reference\n$it") },
+                referenceTail = canonicalReference?.takeLast(4)?.takeIf { it.all(Char::isLetterOrDigit) },
+                reference = reference,
+                recipientPhone = phone,
+                recipientFingerprint = phone?.let(fingerprinter::phoneFingerprint),
                 counterparty = counterparty,
-                counterpartyHint = if (kind == EventKind.FEE) null else Extractors.counterpartyHint(text),
+                counterpartyHint = recipient?.takeLast(4),
                 channel = Extractors.channel(text),
                 confidence = confidence.coerceIn(0, 100),
             )

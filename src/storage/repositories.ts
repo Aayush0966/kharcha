@@ -70,6 +70,8 @@ function toTransaction(r: Row): Transaction {
     occurredAt: n(r.occurred_at),
     flow: s(r.flow) as Transaction['flow'],
     kind: s(r.kind) as Transaction['kind'],
+    externalRecipient: b(r.external_recipient),
+    recipientHint: sn(r.recipient_hint),
     categoryId: sn(r.category_id),
     categorySource: sn(r.category_source) as Transaction['categorySource'],
     merchantId: sn(r.merchant_id),
@@ -122,6 +124,10 @@ function toObservation(r: Row): SmsObservation {
     accountHint: sn(r.account_hint),
     referenceFingerprint: sn(r.reference_fingerprint),
     referenceTail: sn(r.reference_tail),
+    reference: sn(r.reference_value),
+    recipientPhone: sn(r.recipient_phone),
+    recipientFingerprint: sn(r.recipient_fingerprint),
+    counterpartyHint: sn(r.counterparty_hint),
     counterparty: sn(r.counterparty),
     channel: sn(r.channel) as SmsObservation['channel'],
     templateId: s(r.template_id),
@@ -345,6 +351,7 @@ export interface TransactionQuery {
   sources?: readonly Transaction['source'][];
   excludeIds?: readonly Id[];
   withoutTransfer?: boolean;
+  withRecipientHint?: boolean;
   categoryId?: Id;
   merchantId?: Id;
   /** Case-insensitive match on counterparty or note. */
@@ -360,7 +367,7 @@ export function transactionsRepo(x: SqlExecutor) {
       await x.run(
         `INSERT INTO transactions (id, account_id, direction, amount_minor, currency, occurred_at, flow, kind,
            category_id, category_source, merchant_id, counterparty, note, source, confidence, linked_transaction_id, transfer_id,
-           deleted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           external_recipient, deleted, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           t.id,
           t.accountId,
@@ -379,6 +386,7 @@ export function transactionsRepo(x: SqlExecutor) {
           t.confidence,
           t.linkedTransactionId,
           t.transferId,
+          t.externalRecipient ? 1 : 0,
           t.deleted ? 1 : 0,
           t.createdAt,
           t.updatedAt,
@@ -403,6 +411,7 @@ export function transactionsRepo(x: SqlExecutor) {
           | 'linkedTransactionId'
           | 'transferId'
           | 'source'
+          | 'externalRecipient'
           | 'deleted'
           | 'note'
           | 'occurredAt'
@@ -423,6 +432,7 @@ export function transactionsRepo(x: SqlExecutor) {
         linkedTransactionId: 'linked_transaction_id',
         transferId: 'transfer_id',
         source: 'source',
+        externalRecipient: 'external_recipient',
         deleted: 'deleted',
         note: 'note',
         occurredAt: 'occurred_at',
@@ -480,8 +490,12 @@ export function transactionsRepo(x: SqlExecutor) {
       }
       const limit = q.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(q.limit))}` : '';
       const offset = limit && q.offset ? ` OFFSET ${Math.max(0, Math.floor(q.offset))}` : '';
+      const recipient = q.withRecipientHint ? `, (
+        SELECT o.counterparty_hint FROM sms_observations o WHERE o.transaction_id = transactions.id
+        AND o.status IN ('linked','duplicate') AND o.counterparty_hint IS NOT NULL ORDER BY o.status DESC LIMIT 1
+      ) AS recipient_hint` : '';
       const rows = await x.all<Row>(
-        `SELECT * FROM transactions WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC, created_at DESC, id DESC${limit}${offset}`,
+        `SELECT *${recipient} FROM transactions WHERE ${where.join(' AND ')} ORDER BY occurred_at DESC, created_at DESC, id DESC${limit}${offset}`,
         p,
       );
       return rows.map(toTransaction);
@@ -556,8 +570,8 @@ export function observationsRepo(x: SqlExecutor) {
            kind, direction, amount_minor, currency, fee_minor, balance_minor, account_hint, reference_fingerprint,
            reference_tail, counterparty, channel, template_id, template_version, parser_version, parse_confidence,
            sim_subscription_id, status, transaction_id, created_at, source_type, source_package, source_fingerprint,
-           provider_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           provider_id, reference_value, recipient_phone, recipient_fingerprint, counterparty_hint)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           o.id,
           o.contentFingerprint,
@@ -588,6 +602,10 @@ export function observationsRepo(x: SqlExecutor) {
           o.sourcePackage,
           o.sourceFingerprint,
           o.providerId,
+          o.reference ?? null,
+          o.recipientPhone ?? null,
+          o.recipientFingerprint ?? null,
+          o.counterpartyHint ?? null,
         ],
       );
       if (o.transactionId) await refreshCapture(x, o.transactionId);
@@ -722,13 +740,19 @@ export function observationsRepo(x: SqlExecutor) {
       );
       return n(r?.c ?? 0);
     },
-    /** True when this exact message (same keyed fingerprint and sender timestamp) is already stored. */
-    async isReplay(fp: string, receivedAt: number): Promise<boolean> {
+    /** Find the previous observation by keyed fingerprint and sender timestamp. */
+    async replay(fp: string, receivedAt: number): Promise<SmsObservation | null> {
       const r = await x.first<Row>(
-        'SELECT 1 AS one FROM sms_observations WHERE content_fingerprint = ? AND received_at = ? LIMIT 1',
+        'SELECT * FROM sms_observations WHERE content_fingerprint = ? AND received_at = ? LIMIT 1',
         [fp, receivedAt],
       );
-      return r !== null && r !== undefined;
+      return r ? toObservation(r) : null;
+    },
+    async fillDetails(id: Id, data: Pick<SmsObservation, 'reference' | 'recipientPhone' | 'recipientFingerprint' | 'counterpartyHint'>) {
+      await x.run(`UPDATE sms_observations SET reference_value = COALESCE(reference_value, ?),
+        recipient_phone = COALESCE(recipient_phone, ?), recipient_fingerprint = COALESCE(recipient_fingerprint, ?),
+        counterparty_hint = COALESCE(counterparty_hint, ?) WHERE id = ?`,
+        [data.reference ?? null, data.recipientPhone ?? null, data.recipientFingerprint ?? null, data.counterpartyHint ?? null, id]);
     },
     async countByStatus(sourceType: SmsObservation['sourceType'] = 'sms'): Promise<Record<string, number>> {
       const rows = await x.all<Row>('SELECT status, COUNT(*) AS c FROM sms_observations WHERE source_type = ? GROUP BY status', [
@@ -957,14 +981,14 @@ function toPhone(r: Row): PhoneNumber {
     carrier: s(r.carrier) as PhoneNumber['carrier'],
     simSlot: slot === 1 || slot === 2 ? slot : null,
     numberHint: sn(r.number_hint),
+    numberFingerprint: sn(r.number_fingerprint),
     subscriptionId: r.subscription_id === null || r.subscription_id === undefined ? null : n(r.subscription_id),
     createdAt: n(r.created_at),
   };
 }
 
 /**
- * Phones/SIMs. Never proof of ownership. The ingest engine reads them only to
- * break a tie between accounts the user already owns at one institution.
+ * SIM subscription IDs only route alerts. Number fingerprints identify wallet destinations.
  */
 export function phonesRepo(x: SqlExecutor) {
   return {
@@ -977,16 +1001,17 @@ export function phonesRepo(x: SqlExecutor) {
     },
     async insert(p: PhoneNumber): Promise<void> {
       await x.run(
-        'INSERT INTO phone_numbers (id, label, carrier, sim_slot, number_hint, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [p.id, p.label, p.carrier, p.simSlot, p.numberHint, p.createdAt],
+        'INSERT INTO phone_numbers (id, label, carrier, sim_slot, number_hint, number_fingerprint, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [p.id, p.label, p.carrier, p.simSlot, p.numberHint, p.numberFingerprint ?? null, p.createdAt],
       );
     },
     async update(p: PhoneNumber): Promise<void> {
-      await x.run('UPDATE phone_numbers SET label = ?, carrier = ?, sim_slot = ?, number_hint = ? WHERE id = ?', [
+      await x.run('UPDATE phone_numbers SET label = ?, carrier = ?, sim_slot = ?, number_hint = ?, number_fingerprint = ? WHERE id = ?', [
         p.label,
         p.carrier,
         p.simSlot,
         p.numberHint,
+        p.numberFingerprint ?? null,
         p.id,
       ]);
     },

@@ -9,7 +9,7 @@ export default function PhonesScreen() {
         Banks text the number registered with them. If you carry two SIMs, list both and link each account to the SIM that gets its alerts.
       </Txt>
       <Txt variant="caption" tone="inkMuted">
-        This is a hint for sorting messages later. It is never treated as proof that an account is yours.
+        For exact wallet matching, add the full mobile number. The SIM receiving an alert only helps identify the source account.
       </Txt>
       <PhoneEditor />
     </Screen>

@@ -1,3 +1,9 @@
+import type { BottomTabBarProps } from 'expo-router/js-tabs';
+import { KharchaTabBar } from '../../ui/TabBar';
+import { PhoneEditor } from '../phones/PhoneEditor';
+import { addPhone } from '../../services/manage';
+import { titleFor } from '../present';
+import { ingestEvent } from '../../engine/ingest';
 import { router } from 'expo-router';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -32,6 +38,7 @@ jest.mock('../../state/SmsProvider', () => ({
 jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
 jest.mock('../../parser/native', () => ({
   ...jest.requireActual('../../parser/native'),
+  fingerprintPhone: async () => 'e'.repeat(64),
   getNativeNotificationStatus: async () => ({ apps: [
     { installed: true, providerId: 'gibl' },
     { installed: false, providerId: 'esewa' },
@@ -115,16 +122,18 @@ async function mount(page: React.ReactNode) {
 test('detected account adds in one tap, edit still opens the form, and re-adding is prevented', async () => {
   await mount(<OnboardingAccounts />);
   await fireEvent.press(await screen.findByText('Detect automatically'));
-  const bank = await screen.findByTestId('detected-account-gibl');
+  expect(await screen.findByTestId('detected-account-gibl')).toBeTruthy();
   expect(screen.queryByTestId('detected-account-esewa')).toBeNull();
   await fireEvent.press(await screen.findByTestId('detected-account-edit-gibl'));
   expect(await screen.findByRole('button', { name: /Global IME.*change/i })).toBeTruthy();
   expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(0);
   await fireEvent.press(screen.getByText('Cancel'));
   await fireEvent.press(await screen.findByTestId('detected-account-gibl'));
-  expect(await screen.findByText(/Added · Global IME/)).toBeTruthy();
+  expect(await screen.findByText('Added')).toBeTruthy();
   expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(1);
-  await fireEvent.press(screen.getByTestId('detected-account-gibl'));
+  expect(screen.queryByTestId('detected-account-edit-gibl')).toBeNull();
+  await fireEvent.press(screen.getByTestId('onboarding-next'));
+  expect(router.push).toHaveBeenCalledWith({ pathname: '/onboarding/phones', params: { sms: 'automatic' } });
   expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(1);
 });
 
@@ -231,8 +240,11 @@ test('Analytics opens from the Activity header', async () => {
   });
 });
 
-test('transaction opens with a drag handle, EMI and custom categories', async () => {
+test('transaction hides categories until Change category, then supports EMI and custom categories', async () => {
   await mount(<TransactionScreen />);
+  expect(await screen.findByText('Change category')).toBeTruthy();
+  expect(screen.queryByTestId('category-drag')).toBeNull();
+  await fireEvent.press(screen.getByTestId('edit-category'));
   expect(await screen.findByTestId('category-drag')).toBeTruthy();
   expect(screen.queryByText('Health')).toBeNull();
   await fireEvent.press(screen.getByTestId('pick-emi'));
@@ -245,4 +257,53 @@ test('transaction opens with a drag handle, EMI and custom categories', async ()
   const created = (await repos(ctx.db).categories.list()).find(c => c.name === 'Cycling');
   expect(created).toBeDefined();
   expect((await txs.get(mockTxId))?.categoryId).toBe(created?.id);
+});
+
+test('wallet expense shows category, recipient and complete reference without parser diagnostics', async () => {
+  await createAccount(ctx, { name: 'Bank', kind: 'bank_account', institutionId: 'gibl' });
+  const result = await ingestEvent(ctx, {
+    schemaVersion: 2, parserVersion: '1.1.0', templateId: 'generic.payment', templateVersion: 1,
+    contentFingerprint: 'a'.repeat(64), receivedAt: stamp, sender: 'GBIME_ALERT', kind: 'payment',
+    direction: 'debit', amountMinor: 8000, currency: 'NPR', counterparty: 'eSewa', channel: 'wallet',
+    recipientPhone: '9800000123', reference: 'Demo-1234567890', referenceTail: '7890', confidence: 75,
+  });
+  if (result.status !== 'linked') throw Error(result.status);
+  mockTxId = result.transactionId;
+  const data = await loadActivity(ctx, { kind: 'all', search: 'eSewa', accountId: null, categoryId: null, period: null });
+  expect(titleFor(data.items[0]!, data.lookups)).toEqual('Other expense');
+  expect(data.items[0]?.recipientHint).toEqual('0123');
+  await mount(<TransactionScreen />);
+  expect(await screen.findByText('eSewa · 9800000123')).toBeTruthy();
+  expect(screen.getByText('Demo-1234567890')).toBeTruthy();
+  expect(screen.queryByText(/Evidence|general rules|% sure|generic\.payment/)).toBeNull();
+  expect(screen.queryByTestId('category-drag')).toBeNull();
+});
+
+test('island keeps all five destinations accessible and honors prevented tab presses', async () => {
+  const routes = ['index', 'activity', 'accounts', 'review', 'settings'].map(name => ({ name, key: name }));
+  const emit = jest.fn(() => ({ defaultPrevented: false }));
+  const navigateToTab = jest.fn();
+  const props = {
+    state: { index: 0, routes }, descriptors: { index: { options: { title: 'Overview' } } },
+    emitter: { emit }, navigateToTab, insets: { top: 0, left: 0, right: 0, bottom: 24 },
+  };
+  await mount(<KharchaTabBar {...(props as unknown as BottomTabBarProps)} />);
+  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
+  await fireEvent.press(screen.getByTestId('tab-activity'));
+  expect(navigateToTab).toHaveBeenCalledWith('activity');
+  emit.mockReturnValueOnce({ defaultPrevented: true });
+  await fireEvent.press(screen.getByTestId('tab-review'));
+  expect(navigateToTab).toHaveBeenCalledTimes(1);
+});
+
+test('a previously saved SIM can be upgraded to exact matching without losing its links', async () => {
+  const sim = await addPhone(ctx, { label: 'Wallet', carrier: 'ncell', simSlot: 2, numberHint: '0123' }, 5);
+  await mount(<PhoneEditor />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Edit Wallet' }));
+  await fireEvent.changeText(screen.getByTestId('phone-hint'), '9800000123');
+  await fireEvent.press(screen.getByTestId('save-phone'));
+  expect(await repos(ctx.db).phones.list()).toEqual([expect.objectContaining({
+    id: sim.id, numberFingerprint: 'e'.repeat(64), numberHint: '0123', subscriptionId: 5,
+  })]);
 });

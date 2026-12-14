@@ -11,10 +11,10 @@ import { minor, type Minor } from '../domain/money';
  * started sending extra fields (such as message text) the event is dropped
  * rather than stored.
  */
-export const SANITIZED_EVENT_SCHEMA_VERSION = 1;
+export const SANITIZED_EVENT_SCHEMA_VERSION = 2;
 
 export interface SanitizedSmsEvent {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   parserVersion: string;
   templateId: string;
   templateVersion: number;
@@ -33,9 +33,12 @@ export interface SanitizedSmsEvent {
   referenceFingerprint: string | null;
   /** Last 4 characters of the reference, for display. */
   referenceTail: string | null;
+  reference?: string | null;
+  recipientPhone?: string | null;
+  recipientFingerprint?: string | null;
   /** Merchant or counterparty label; digit runs masked; max 40 chars. */
   counterparty: string | null;
-  /** Last 4 digits of the counterparty phone/wallet number, if the message had one. Never the full number. */
+  /** Last 4 digits of the counterparty phone/wallet number, if the message had one. */
   counterpartyHint?: string | null;
   channel: PaymentChannel;
   /** 0-100. */
@@ -72,6 +75,9 @@ const ALLOWED_KEYS = new Set<keyof SanitizedSmsEvent>([
   'accountHint',
   'referenceFingerprint',
   'referenceTail',
+  'reference',
+  'recipientPhone',
+  'recipientFingerprint',
   'counterparty',
   'counterpartyHint',
   'channel',
@@ -124,13 +130,13 @@ export function parseSanitizedEvent(input: unknown): SanitizedSmsEvent {
   for (const key of Object.keys(o)) {
     if (!ALLOWED_KEYS.has(key as keyof SanitizedSmsEvent)) throw new ContractError(`unexpected key ${key}`);
   }
-  if (o.schemaVersion !== SANITIZED_EVENT_SCHEMA_VERSION) throw new ContractError('unsupported schema');
+  if (o.schemaVersion !== 1 && o.schemaVersion !== SANITIZED_EVENT_SCHEMA_VERSION) throw new ContractError('unsupported schema');
   if (o.currency !== 'NPR') throw new ContractError('bad currency');
 
   const channel = o.channel === null || o.channel === undefined ? null : oneOf(o, 'channel', CHANNELS);
 
   return {
-    schemaVersion: 1,
+    schemaVersion: o.schemaVersion,
     parserVersion: str(o, 'parserVersion', 32),
     templateId: str(o, 'templateId', 64, /^[a-z0-9_.-]+$/),
     templateVersion: int(o, 'templateVersion', 1, 10_000),
@@ -146,6 +152,9 @@ export function parseSanitizedEvent(input: unknown): SanitizedSmsEvent {
     accountHint: optStr(o, 'accountHint', 4, /^\d{2,4}$/),
     referenceFingerprint: optStr(o, 'referenceFingerprint', 64, HEX64),
     referenceTail: optStr(o, 'referenceTail', 4, /^[A-Z0-9]{1,4}$/),
+    reference: optStr(o, 'reference', 64, /^(?=.*\d)[A-Za-z0-9][A-Za-z0-9_/-]{2,62}[A-Za-z0-9]$/),
+    recipientPhone: optStr(o, 'recipientPhone', 10, /^9[678]\d{8}$/),
+    recipientFingerprint: optStr(o, 'recipientFingerprint', 64, HEX64),
     counterparty: optStr(o, 'counterparty', 40),
     counterpartyHint: optStr(o, 'counterpartyHint', 4, /^\d{4}$/),
     channel,

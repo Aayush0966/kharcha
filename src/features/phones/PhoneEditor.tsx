@@ -4,7 +4,8 @@ import Animated from 'react-native-reanimated';
 
 import type { NativeSimSuggestion } from '../../../modules/kharcha-sms-parser';
 import type { Carrier, PhoneNumber } from '../../domain/models';
-import { addPhone, removePhone } from '../../services/manage';
+import { fingerprintPhone } from '../../parser/native';
+import { addPhone, removePhone, updatePhone } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -37,6 +38,8 @@ export function PhoneEditor({ editing, onEditing, suggested }: {
   const m = useMotion();
   const act = useLedgerAction();
   const q = useLedgerQuery((ctx) => repos(ctx.db).phones.list(), []);
+  const [existing, setExisting] = useState<PhoneNumber>();
+  const [saving, setSaving] = useState(false);
   const [open, setOpen] = useState(false);
   const adding = editing ?? open;
   const setAdding = (open: boolean) => { setOpen(open); onEditing?.(open); };
@@ -46,11 +49,35 @@ export function PhoneEditor({ editing, onEditing, suggested }: {
   const [hint, setHint] = useState(suggested?.numberHint ?? '');
   const [error, setError] = useState<string | null>(null);
 
+  const edit = (phone?: PhoneNumber) => {
+    setExisting(phone);
+    setLabel(phone?.label ?? '');
+    setCarrier(phone?.carrier ?? 'ntc');
+    if (phone) setSlot(phone.simSlot);
+    setHint(phone?.numberHint ?? '');
+    setError(null);
+    setAdding(true);
+  };
+
   const save = async () => {
-    const r = await act((ctx) =>
-      addPhone(ctx, { label: label || (slot ? `SIM ${slot}` : 'My phone'), carrier, simSlot: slot, numberHint: hint || null },
-        suggested && suggested.slot === slot ? suggested.subscriptionId : null),
-    );
+    if (saving) return;
+    const digits = hint.replace(/^977(?=\d{10}$)/, '');
+    const full = /^9[678]\d{8}$/.test(digits);
+    if (digits && !full && !/^\d{2,4}$/.test(digits)) return setError('Enter a Nepal mobile number or the last 2–4 digits.');
+    setSaving(true);
+    const r = await act(async (ctx) => {
+      const numberFingerprint = full ? await fingerprintPhone(digits)
+        : suggested?.numberHint === digits ? suggested.numberFingerprint : null;
+      if (full && !numberFingerprint) throw new Error('Update the Android app to enable exact matching, or enter just the last four digits.');
+      const input = {
+        label: label || (slot ? `SIM ${slot}` : 'My phone'), carrier, simSlot: slot,
+        numberHint: digits.slice(-4) || null, numberFingerprint,
+      };
+      if (existing) return updatePhone(ctx, existing.id, input);
+      return addPhone(ctx, input, suggested && suggested.slot === slot ? suggested.subscriptionId : null);
+    });
+    setSaving(false);
+
     if (!r.ok) return setError(r.error);
     setError(null);
     setLabel('');
@@ -62,13 +89,18 @@ export function PhoneEditor({ editing, onEditing, suggested }: {
   if (q.status !== 'ready') return <LoadingRows rows={2} />;
   return (
     <View testID="phone-editor">
-      {q.data.map((p) => (
+      {!adding && q.data.map((p) => (
         <Animated.View key={p.id} layout={m.listLayout} entering={m.enter} exiting={m.exit}>
           <View style={styles.row}>
             <Icon name="phone" color={palette.inkSoft} />
             <Txt variant="body" style={styles.flex}>
               {phoneLabel(p)}
             </Txt>
+            {editing === undefined && (
+              <Tap accessibilityRole="button" accessibilityLabel={`Edit ${p.label}`} onPress={() => edit(p)} style={styles.icon}>
+                <Icon name="edit" size={18} color={palette.inkSoft} />
+              </Tap>
+            )}
             <Tap accessibilityRole="button" accessibilityLabel={`Remove ${p.label}`} onPress={() => act((ctx) => removePhone(ctx, p.id))} style={styles.icon}>
               <Icon name="trash" size={20} color={palette.inkMuted} />
             </Tap>
@@ -96,22 +128,22 @@ export function PhoneEditor({ editing, onEditing, suggested }: {
             <Chip label="Another phone" selected={slot === null} onPress={() => setSlot(null)} />
           </View>
           <Field
-            label="Last digits (optional)"
+            label="Mobile number or last digits (optional)"
             value={hint}
-            onChangeText={(t) => setHint(t.replace(/\D/g, '').slice(0, 4))}
+            onChangeText={(t) => setHint(t.replace(/\D/g, '').slice(0, 13))}
             keyboardType="number-pad"
             mono
-            hint="2–4 digits so you can tell SIMs apart. The full number is never stored."
+            hint="Use all 10 digits for exact wallet matching. Kharcha saves a secure fingerprint and the last four digits."
             error={error}
             testID="phone-hint"
           />
           <View style={styles.chips}>
-            <Button label="Save SIM" icon="check" onPress={save} testID="save-phone" />
-            <Button kind="quiet" label="Cancel" onPress={() => setAdding(false)} />
+            <Button label="Save SIM" icon="check" busy={saving} onPress={save} testID="save-phone" />
+            <Button kind="quiet" label="Cancel" disabled={saving} onPress={() => { setHint(''); setAdding(false); }} />
           </View>
         </Animated.View>
       ) : (
-        <Button kind="secondary" icon="plus" label={q.data.length ? 'Add another' : 'Add a phone or SIM'} onPress={() => setAdding(true)} testID="add-phone" />
+        <Button kind="secondary" icon="plus" label={q.data.length ? 'Add another' : 'Add a phone or SIM'} onPress={() => edit()} testID="add-phone" />
       )}
     </View>
   );

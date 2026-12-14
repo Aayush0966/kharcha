@@ -1,3 +1,5 @@
+import { addPhone } from '../../services/manage';
+import { titleFor } from '../../features/present';
 import { minor } from '../../domain/money';
 import type { SanitizedSmsEvent } from '../../parser/contract';
 import { confirmSender, createAccount } from '../../services/ledger';
@@ -118,8 +120,6 @@ test('reconciles a Global IME top-up as one transfer and counts only the eSewa m
 });
 
 test('bank debit loading an eSewa number matching a saved SIM is an own-account transfer, not spending', async () => {
-  const { addPhone } = await import('../../services/manage');
-  const { titleFor } = await import('../../features/present');
   const db = NodeSqliteDriver.open();
   try {
     const start = Date.UTC(2026, 0, 16, 12);

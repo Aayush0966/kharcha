@@ -56,9 +56,9 @@ export function categoryName(id: string | null, l: Lookups): string {
   return l.categories.get(id)?.name ?? 'Uncategorised';
 }
 
-/** Headline for a row: who was paid, else what kind of movement it was. */
+/** Spending is grouped by category. Only internal transfers show a route. */
 export function titleFor(tx: Transaction, l: Lookups): string {
-  if (tx.flow === 'internal_transfer' || tx.kind === 'wallet_load') {
+  if (tx.flow === 'internal_transfer') {
     const account = l.accounts.get(tx.accountId)?.name;
     if (tx.counterparty && account) {
       return tx.direction === 'debit' ? `${account} → ${tx.counterparty}` : `${tx.counterparty} → ${account}`;
@@ -66,8 +66,8 @@ export function titleFor(tx: Transaction, l: Lookups): string {
     if (tx.counterparty) return tx.direction === 'debit' ? `Transfer to ${tx.counterparty}` : `Transfer from ${tx.counterparty}`;
     return tx.direction === 'debit' ? 'Moved out' : 'Moved in';
   }
-  if (tx.counterparty) return tx.counterparty;
   if (tx.flow === 'expense') return categoryName(tx.categoryId, l);
+  if (tx.counterparty) return tx.counterparty;
   return KIND_LABEL[tx.kind];
 }
 
@@ -119,6 +119,8 @@ export function rowAccessibilityLabel(tx: Transaction, l: Lookups, date: string)
   const status = statusLabel(tx.confidence);
   return [
     titleFor(tx, l),
+    tx.flow === 'expense' ? tx.counterparty : null,
+    tx.recipientHint ? 'recipient ending in ' + tx.recipientHint : null,
     `${tx.direction === 'credit' ? 'received' : 'paid'} ${formatMinor(tx.amountMinor)}`,
     FLOW_LABEL[tx.flow],
     account,

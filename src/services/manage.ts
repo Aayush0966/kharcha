@@ -62,6 +62,7 @@ export interface PhoneInput {
   carrier: Carrier;
   simSlot: 1 | 2 | null;
   numberHint: string | null;
+  numberFingerprint?: string | null;
 }
 
 function validatePhone(p: PhoneInput): PhoneInput {
@@ -69,6 +70,7 @@ function validatePhone(p: PhoneInput): PhoneInput {
   if (label.length === 0 || label.length > 40) throw new LedgerError('Name the phone or SIM (1-40 characters).');
   const hint = p.numberHint?.trim() || null;
   if (hint && !HINT.test(hint)) throw new LedgerError('Enter only the last 2-4 digits of the number.');
+  if (p.numberFingerprint && (!hint || !/^[a-f0-9]{64}$/.test(p.numberFingerprint))) throw new LedgerError('Invalid SIM identifier.');
   return { ...p, label, numberHint: hint };
 }
 
@@ -93,7 +95,9 @@ export async function updatePhone(ctx: EngineContext, id: Id, input: PhoneInput)
   await inTx(ctx, async (r) => {
     const existing = await r.phones.get(id);
     if (!existing) throw new LedgerError('Unknown phone.');
-    await r.phones.update({ ...existing, ...p });
+    await r.phones.update({ ...existing, ...p,
+      numberFingerprint: p.numberFingerprint ?? (existing.numberHint === p.numberHint ? existing.numberFingerprint : null),
+    });
   });
 }
 

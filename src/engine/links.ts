@@ -107,7 +107,7 @@ export async function inferCounterpart(
  * Looks for the other leg among existing transactions; links if one candidate
  * is clearly best. Returns true if linked.
  */
-export async function tryMatchTransfer(o: Ops, tx: Transaction): Promise<boolean> {
+export async function tryMatchTransfer(o: Ops, tx: Transaction, targetId?: Id): Promise<boolean> {
   const accounts = await o.r.accounts.listActive();
   const institutions = await o.r.institutions.list();
   const self = accounts.find((a) => a.id === tx.accountId);
@@ -125,6 +125,7 @@ export async function tryMatchTransfer(o: Ops, tx: Transaction): Promise<boolean
   const selfLeg: LegContext = { tx, account: self };
   const scored = [];
   for (const cand of candidates) {
+    if (targetId && cand.accountId !== targetId) continue;
     const account = accounts.find((a) => a.id === cand.accountId);
     if (!account) continue;
     const other: LegContext = { tx: cand, account };
@@ -188,6 +189,7 @@ async function holdForReview(o: Ops, tx: Transaction, kind: 'possible_wallet_top
  */
 export async function tryInferOwnedTransfer(o: Ops, tx: Transaction): Promise<boolean> {
   if (tx.flow !== 'expense' && tx.flow !== 'income' && !(tx.flow === 'internal_transfer' && tx.transferId === null)) return false;
+  if (tx.externalRecipient) return false;
   const institutions = await o.r.institutions.list();
   const self = await o.r.accounts.get(tx.accountId);
   const mentioned = institutionsMentioned(tx.counterparty, institutions).filter((i) => i.kind !== 'payment_network');

@@ -117,9 +117,10 @@ class ParserUnitTest {
 
     @Test
     fun referenceNeedsADigitAndIsFingerprinted() {
-        assertEquals("AB12CD", Extractors.reference("Ref: AB-12-CD"))
+        assertEquals("AB-12-CD", Extractors.reference("Ref: AB-12-CD"))
         assertNull(Extractors.reference("Transaction successful"))
         val e = accept("NPR 10 debited from your A/C XX12. Ref 99887766")
+        assertEquals("99887766", e.reference)
         assertEquals("7766", e.referenceTail)
         assertEquals(64, e.referenceFingerprint?.length)
         assertFalse(e.referenceFingerprint!!.contains("99887766"))

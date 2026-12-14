@@ -320,6 +320,20 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 8,
+    name: 'wallet_recipient_and_transaction_reference',
+    async up(tx) {
+      await tx.exec(`
+        ALTER TABLE sms_observations ADD COLUMN reference_value TEXT CHECK (length(reference_value) BETWEEN 4 AND 64);
+        ALTER TABLE sms_observations ADD COLUMN recipient_phone TEXT CHECK (length(recipient_phone) = 10);
+        ALTER TABLE sms_observations ADD COLUMN recipient_fingerprint TEXT CHECK (length(recipient_fingerprint) = 64);
+        ALTER TABLE sms_observations ADD COLUMN counterparty_hint TEXT CHECK (length(counterparty_hint) = 4);
+        ALTER TABLE phone_numbers ADD COLUMN number_fingerprint TEXT CHECK (length(number_fingerprint) = 64);
+        ALTER TABLE transactions ADD COLUMN external_recipient INTEGER NOT NULL DEFAULT 0 CHECK (external_recipient IN (0,1));
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

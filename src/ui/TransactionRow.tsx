@@ -6,7 +6,7 @@ import Animated from 'react-native-reanimated';
 import type { Transaction } from '../domain/models';
 import { shortDate } from '../domain/time';
 import type { Lookups } from '../features/loaders';
-import { accountLabel, categoryName, displayAmount, originLabel, rowAccessibilityLabel, statusLabel, titleFor } from '../features/present';
+import { accountLabel, displayAmount, originLabel, rowAccessibilityLabel, statusLabel, titleFor } from '../features/present';
 import { categoryColor } from '../theme/categoryColors';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
@@ -47,7 +47,7 @@ export const TransactionRow = memo(function TransactionRow({
   const m = useMotion();
   const status = statusLabel(tx.confidence);
   const date = shortDate(tx.occurredAt, now);
-  const isTransfer = tx.flow === 'internal_transfer' || tx.kind === 'wallet_load';
+  const isTransfer = tx.flow === 'internal_transfer';
   const amountColor = isTransfer
     ? palette.transfer
     : tx.flow === 'excluded'
@@ -63,9 +63,11 @@ export const TransactionRow = memo(function TransactionRow({
         : tx.flow === 'excluded'
           ? palette.sunk
           : `${palette.income}26`;
+  const title = titleFor(tx, lookups);
   const secondary = [
-    isTransfer ? 'Transfer' : tx.flow === 'expense' ? categoryName(tx.categoryId, lookups) : null,
-    showAccount ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
+    tx.recipientHint ? '••' + tx.recipientHint : null,
+    isTransfer ? title : tx.flow === 'expense' ? tx.counterparty : null,
+    showAccount && !(isTransfer && tx.counterparty) ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
     originLabel(tx),
   ]
     .filter(Boolean)
@@ -93,7 +95,7 @@ export const TransactionRow = memo(function TransactionRow({
         </View>
         <View style={styles.body}>
           <Txt variant="bodyStrong" numberOfLines={1} style={tx.flow === 'excluded' ? styles.struck : undefined}>
-            {titleFor(tx, lookups)}
+            {isTransfer ? 'Transfer' : title}
           </Txt>
           <Txt variant="caption" tone="inkMuted" numberOfLines={1}>
             {secondary}

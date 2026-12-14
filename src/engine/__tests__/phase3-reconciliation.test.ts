@@ -94,3 +94,81 @@ test('uses a learned SIM only to choose among owned accounts at a confirmed inst
     subscriptionId: 42,
   })).toMatchObject({ status: 'unresolved_account' });
 });
+
+const walletDebit = {
+  schemaVersion: 2, parserVersion: '1.1.0', templateId: 'generic.wallet_load', templateVersion: 1,
+  contentFingerprint: 'd'.repeat(64), receivedAt: start, sender: 'TEST-GIBL', kind: 'wallet_load',
+  direction: 'debit', amountMinor: 63000, currency: 'NPR', channel: 'wallet', counterparty: 'eSewa',
+  recipientPhone: '9800000123', recipientFingerprint: 'e'.repeat(64), reference: 'DeMo-2026/79236',
+  referenceTail: '9236', confidence: 90,
+} as const;
+
+test('full number mismatch beats identical endings, a saved eSewa account and an unrelated later credit', async () => {
+  await addPhone(ctx, { label: 'Work', carrier: 'ntc', simSlot: 2, numberHint: '0123', numberFingerprint: 'a'.repeat(64) });
+  const debit = await ingestEvent(ctx, walletDebit);
+  if (debit.status !== 'linked') throw Error(debit.status);
+  expect(debit.flow).toBe('expense');
+  await ingest(ctx, {
+    sender: 'TEST-ESEWA', receivedAt: start + MINUTE, kind: 'transfer_in', direction: 'credit',
+    amountMinor: minor(63000), counterparty: 'Global IME',
+  });
+  const r = repos(ctx.db);
+  expect(await r.transactions.get(debit.transactionId)).toMatchObject({ flow: 'expense', transferId: null });
+  expect(await r.observations.get(debit.observationId)).toMatchObject({
+    reference: walletDebit.reference, recipientPhone: walletDebit.recipientPhone, counterpartyHint: '0123',
+  });
+  expect((await r.transactions.find({ withRecipientHint: true, direction: 'debit' }))[0]?.recipientHint).toBe('0123');
+  expect((await spendingWithCertainty(ctx.db, period)).summary.totalMinor).toBe(63000);
+});
+
+test('exact second SIM wallet login targets the correct wallet, then reconciles a real credit', async () => {
+  const r = repos(ctx.db);
+  const wallet = (await r.accounts.listByInstitution('esewa'))[0]!;
+  await addPhone(ctx, { label: 'Bank', carrier: 'ntc', simSlot: 1, numberHint: '9900' }, 12);
+  const phone = await addPhone(ctx, {
+    label: 'Wallet', carrier: 'ncell', simSlot: 2, numberHint: '0123', numberFingerprint: walletDebit.recipientFingerprint,
+  });
+  await linkPhone(ctx, { accountId: wallet.id, phoneId: phone.id, relation: 'wallet_login' }, true);
+  const debit = await ingestEvent(ctx, { ...walletDebit, kind: 'payment' }, { subscriptionId: 12 });
+  if (debit.status !== 'linked') throw Error(debit.status);
+  expect(debit.flow).toBe('internal_transfer');
+  const credit = await ingest(ctx, {
+    sender: 'TEST-ESEWA', receivedAt: start + MINUTE, kind: 'transfer_in', direction: 'credit',
+    amountMinor: minor(63000), counterparty: 'Global IME',
+  });
+  expect(credit).toMatchObject({ status: 'linked', mergedWith: 'inferred' });
+  expect(await r.transactions.find(period)).toHaveLength(2);
+  expect((await spendingWithCertainty(ctx.db, period)).summary.totalMinor).toBe(0);
+});
+
+test('rescan fills lost fields and undoes a mistaken inferred credit only once', async () => {
+  await addPhone(ctx, { label: 'Bank', carrier: 'ntc', simSlot: 1, numberHint: '9999' });
+  const legacy = { ...walletDebit, schemaVersion: 1, recipientPhone: null, recipientFingerprint: null, reference: null };
+  const first = await ingestEvent(ctx, legacy);
+  if (first.status !== 'linked') throw Error(first.status);
+  expect(first.flow).toBe('internal_transfer');
+  expect(await ingestEvent(ctx, walletDebit)).toEqual({ status: 'replay', enriched: true });
+  expect(await ingestEvent(ctx, walletDebit)).toEqual({ status: 'replay' });
+  const r = repos(ctx.db);
+  expect(await r.transactions.find(period)).toEqual([expect.objectContaining({ flow: 'expense', transferId: null })]);
+  expect(await r.observations.forTransaction(first.transactionId)).toEqual([
+    expect.objectContaining({ reference: walletDebit.reference, recipientPhone: walletDebit.recipientPhone }),
+  ]);
+});
+
+test('without a saved number, an addressed payment cannot infer a credit from the wallet brand alone', async () => {
+  expect(await ingestEvent(ctx, walletDebit)).toMatchObject({ status: 'linked', flow: 'expense' });
+  expect(await repos(ctx.db).transactions.find(period)).toHaveLength(1);
+});
+
+test('a masked notification cannot override an exact SMS mismatch', async () => {
+  await addPhone(ctx, { label: 'Work', carrier: 'ntc', simSlot: 2, numberHint: '0123', numberFingerprint: 'a'.repeat(64) });
+  const debit = await ingestEvent(ctx, walletDebit);
+  if (debit.status !== 'linked') throw Error(debit.status);
+  const notification = await ingestEvent(ctx, {
+    ...walletDebit, contentFingerprint: 'f'.repeat(64), sender: 'APP.GIBL', receivedAt: start + MINUTE,
+    recipientPhone: null, recipientFingerprint: null, counterpartyHint: '0123',
+  }, { source: 'notification', providerId: 'gibl', packageName: 'app.test.bank', sourceFingerprint: 'c'.repeat(64) });
+  expect(notification.status).toBe('duplicate');
+  expect(await repos(ctx.db).transactions.get(debit.transactionId)).toMatchObject({ flow: 'expense', capture: 'multiple' });
+});

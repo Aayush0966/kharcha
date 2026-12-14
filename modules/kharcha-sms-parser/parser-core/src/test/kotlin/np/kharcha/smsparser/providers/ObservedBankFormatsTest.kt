@@ -26,12 +26,31 @@ class ObservedBankFormatsTest {
         assertEquals("1234", event.accountHint)
         assertEquals("eSewa", event.counterparty)
         assertEquals("0000", event.counterpartyHint)
+        assertEquals("9800000000", event.recipientPhone)
+        assertEquals("DEMO12345", event.reference)
+        assertEquals(SoftwareHmacFingerprinter(ByteArray(32)).phoneFingerprint("+9779800000000"), event.recipientFingerprint)
         assertEquals(Direction.DEBIT, event.direction)
         assertEquals(EventKind.PAYMENT, event.kind)
         assertEquals(Channel.WALLET, event.channel)
         assertEquals(IgnoreReason.NOT_FINANCIAL, assertIs<ParseOutcome.Ignored>(parse("LAXMI", text)).reason)
         assertEquals(IgnoreReason.OTP_OR_CREDENTIAL, assertIs<ParseOutcome.Ignored>(parse("GBIME_ALERT", "$text OTP 123456")).reason)
         assertEquals(IgnoreReason.NOT_FINANCIAL, assertIs<ParseOutcome.Ignored>(parse("GBIME_ALERT", text.replace("87.50", "87.501"))).reason)
+    }
+
+    @Test
+    fun onlyExplicitDestinationsAndCompleteIdsAreExtracted() {
+        fun payment(details: String) = assertIs<ParseOutcome.Accepted>(parse("GBIME_ALERT",
+            "Your account 9800001111 debited NPR 50 to Khalti $details")).event
+        val e = payment("+977-९८००००२२२२ Txn ID: Ab-2026/01_7789")
+        assertEquals("9800002222", e.recipientPhone)
+        assertEquals("Ab-2026/01_7789", e.reference)
+        assertEquals(null, payment("Ref 9800003333. Call 9800004444").recipientPhone)
+        val outgoing = assertIs<ParseOutcome.Accepted>(parse("APP.ESEWA",
+            "NPR 50 sent from your wallet 9800001111 to 9800002222. Ref 123456")).event
+        assertEquals("9800002222", outgoing.recipientPhone)
+        val masked = payment("98XXXX5555")
+        assertEquals(null, masked.recipientPhone)
+        assertEquals("5555", masked.counterpartyHint)
     }
 
     @Test

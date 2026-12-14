@@ -1,14 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Fragment, useState } from 'react';
+import { useState } from 'react';
 import { PermissionsAndroid, Platform } from 'react-native';
 
 import type { NativeSimSuggestion } from '../../../modules/kharcha-sms-parser';
 
+import { DetectedRow } from '../../features/onboarding/DetectedRow';
 import { OnboardingFrame } from '../../features/onboarding/OnboardingFrame';
 import { CARRIER_LABEL, PhoneEditor } from '../../features/phones/PhoneEditor';
 import { listNativeSimSuggestions, simDiscoveryAvailable } from '../../parser/native';
 import { addPhone } from '../../services/manage';
-import { useLedgerAction } from '../../state/useLedgerQuery';
+import { repos } from '../../storage/repositories';
+import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { Button } from '../../ui/Button';
 import { Txt } from '../../ui/Text';
 
@@ -19,7 +21,8 @@ export default function OnboardingPhones() {
   const [sims, setSims] = useState<NativeSimSuggestion[]>([]);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string>();
-  const [added, setAdded] = useState<ReadonlySet<number>>(new Set());
+  const phones = useLedgerQuery(ctx => repos(ctx.db).phones.list(), []);
+  const saved = (id: number) => phones.data?.some(p => p.subscriptionId === id) ?? false;
   const [addingSim, setAddingSim] = useState<number>();
   const act = useLedgerAction();
   const onEditing = (value: boolean) => {
@@ -27,16 +30,13 @@ export default function OnboardingPhones() {
     setAdding(value);
   };
   const addDetected = async (sim: NativeSimSuggestion) => {
-    if (added.has(sim.subscriptionId) || addingSim !== undefined) return;
+    if (saved(sim.subscriptionId) || addingSim !== undefined) return;
     setAddingSim(sim.subscriptionId);
     const r = await act((ctx) =>
-      addPhone(ctx, { label: 'SIM ' + sim.slot, carrier: sim.carrier, simSlot: sim.slot, numberHint: sim.numberHint || null }, sim.subscriptionId),
+      addPhone(ctx, { label: 'SIM ' + sim.slot, carrier: sim.carrier, simSlot: sim.slot, numberHint: sim.numberHint || null, numberFingerprint: sim.numberFingerprint }, sim.subscriptionId),
     );
     setAddingSim(undefined);
-    if (r.ok || /already saved/.test(r.error)) {
-      setAdded((current) => new Set(current).add(sim.subscriptionId));
-      setStatus(undefined);
-    } else setStatus(r.error);
+    setStatus(r.ok ? undefined : r.error);
   };
   const detect = async () => {
     if (busy) return;
@@ -58,7 +58,7 @@ export default function OnboardingPhones() {
       }
       const found = await listNativeSimSuggestions();
       setSims(found);
-      setStatus(found.length ? 'Tap Add to save a SIM as detected, or Edit to change its details first.' : 'Android didn’t report any active SIMs. You can still add one manually.');
+      setStatus(found.length ? 'Use the pencil to check or enter your number before adding.' : 'Android didn’t report any active SIMs. You can still add one manually.');
     } catch {
       setStatus('Could not detect SIMs. You can still add one manually.');
     } finally {
@@ -72,40 +72,29 @@ export default function OnboardingPhones() {
       onBack={adding ? () => onEditing(false) : undefined}
       lede="Optional. Add a SIM if you use different numbers for your bank and wallet. Link them later in Accounts."
       footer={
-        !adding && <Button label="Review setup" forward onPress={() => router.push({ pathname: '/onboarding/ready', params: { sms: sms ?? 'without_sms' } })} stretch testID="onboarding-next" />
+        !adding && <Button label="Review setup" disabled={busy || addingSim !== undefined} forward onPress={() => router.push({ pathname: '/onboarding/ready', params: { sms: sms ?? 'without_sms' } })} stretch testID="onboarding-next" />
       }
     >
       {!adding ? (
         <>
-          <Button kind="secondary" label="Detect SIMs" stretch busy={busy} onPress={() => void detect()} testID="detect-sims" />
-          <Txt variant="caption" tone="inkMuted">Android may ask for phone access to find active slots and, when available, the last four digits. No contacts or call history are read.</Txt>
+          <Button kind="secondary" label="Detect SIMs" disabled={addingSim !== undefined} stretch busy={busy} onPress={() => void detect()} testID="detect-sims" />
+          <Txt variant="caption" tone="inkMuted">Android may ask for access to active SIMs and their numbers. No contacts or call history are read.</Txt>
           {status ? <Txt variant="caption" tone="inkMuted">{status}</Txt> : null}
           {sims.map((sim) => {
             const label = ['SIM ' + sim.slot, sim.carrierName || CARRIER_LABEL[sim.carrier], sim.numberHint ? '··' + sim.numberHint : null].filter(Boolean).join(' · ');
-            const isAdded = added.has(sim.subscriptionId);
+            const isAdded = saved(sim.subscriptionId);
             return (
-              <Fragment key={sim.subscriptionId}>
-                <Button kind="secondary" stretch
-                  icon={isAdded ? 'check' : 'plus'}
-                  label={isAdded ? 'Added · ' + label : 'Add ' + label}
-                  disabled={isAdded}
-                  busy={addingSim === sim.subscriptionId}
-                  onPress={() => void addDetected(sim)}
-                  testID={'detected-sim-' + sim.slot} />
-                {!isAdded && (
-                  <Button key={sim.subscriptionId + '-edit'} kind="quiet" stretch
-                    label={'Edit ' + label}
-                    onPress={() => { setSuggested(sim); setAdding(true); }}
-                    testID={'detected-sim-edit-' + sim.slot} />
-                )}
-              </Fragment>
+              <DetectedRow key={sim.subscriptionId} label={label} added={isAdded} busy={addingSim === sim.subscriptionId}
+                locked={addingSim !== undefined} testID={'detected-sim-' + sim.slot} editID={'detected-sim-edit-' + sim.slot}
+                onAdd={() => void addDetected(sim)}
+                onEdit={() => { setSuggested(sim); setAdding(true); }} />
             );
           })}
         </>
       ) : null}
       <PhoneEditor key={suggested?.subscriptionId ?? 'manual'} editing={adding} onEditing={onEditing} suggested={suggested} />
       <Txt variant="caption" tone="inkMuted">
-        Only the last few digits are stored. A SIM getting a bank’s alerts is never taken as proof that the account is yours.
+        Kharcha uses the last four digits and a secure fingerprint when available to match your wallet payments.
       </Txt>
     </OnboardingFrame>
   );

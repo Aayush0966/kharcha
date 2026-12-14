@@ -43,6 +43,7 @@ export function scoreTransferPair(
   const d = debit.tx;
   const c = credit.tx;
   if (d.direction !== 'debit' || c.direction !== 'credit') return null;
+  if (d.externalRecipient) return null;
   if (d.accountId === c.accountId) return null;
   if (d.transferId !== null || c.transferId !== null) return null;
   if (d.confidence === 'user_verified' || c.confidence === 'user_verified') return null;

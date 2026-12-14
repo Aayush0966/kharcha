@@ -25,6 +25,7 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
   resetSmsState(): Promise<boolean>;
   /** Absent in builds older than Phase 3.5. */
   getNotificationStatus?(): Promise<NativeNotificationStatus>;
+  fingerprintPhone?(number: string): Promise<string | null>;
   getSimSuggestions?(): Promise<NativeSimSuggestion[]>;
   setNotificationTrackingEnabled?(enabled: boolean): Promise<boolean>;
   /** Provider ids of the user's active accounts, and SMS senders the user mapped to one of their banks. */
