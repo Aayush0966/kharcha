@@ -20,6 +20,7 @@ import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { CategoryMark } from '../../ui/CategoryMark';
+import { Himalaya } from '../../ui/Himalaya';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -187,6 +188,7 @@ export default function OverviewScreen() {
               Spent in {monthName}
             </Txt>
             <AnimatedAmount value={summary.totalMinor} color={palette.onAccent} testID="month-total" />
+            <Himalaya scene="Overview" />
             <View style={[styles.heroSplit, { borderTopColor: `${palette.onAccent}33` }]}>
               <View style={styles.flex}>
                 <Txt variant="meta" tone="onAccent" style={styles.heroLabel}>
@@ -361,9 +363,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, paddingTop: space.sm, minHeight: 64 },
   heading: { fontSize: 24, lineHeight: 30 },
   addBtn: { width: 44, height: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  hero: { marginTop: space.md, padding: space.xl, gap: space.xs },
+  hero: { overflow: 'hidden', marginTop: space.md, padding: space.xl, gap: space.xs },
   heroLabel: { opacity: 0.85 },
-  heroSplit: { flexDirection: 'row', alignItems: 'center', gap: space.lg, marginTop: space.lg, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth },
+  heroSplit: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth },
   heroDivider: { width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   strip: { flexDirection: 'row', height: 8, marginTop: space.lg, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },

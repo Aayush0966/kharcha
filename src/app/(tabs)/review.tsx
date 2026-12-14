@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { SectionList, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
@@ -25,7 +25,7 @@ import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { CategoryPie } from '../../ui/CategoryPie';
-import { PIE_DEAD_RADIUS, pieOuterRadius, pieSliceIndex } from '../../ui/categoryPie';
+import { dragSlice, pieDrop, pieOuterRadius } from '../../ui/categoryPie';
 import { Chip } from '../../ui/Chip';
 import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -205,6 +205,8 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
 
 /** Shared pie state owned by the queue; cards drive it from their gesture. */
 interface PieControls {
+  left: number;
+  top: number;
   categories: Category[];
   width: number;
   height: number;
@@ -239,50 +241,53 @@ function CategoryReviewCard({
   const snack = useSnack();
   const [picking, setPicking] = useState(false);
   const threw = useRef(false);
-  const cx = pie.width / 2;
-  const cy = pie.height / 2;
-  const radius = pieOuterRadius(pie.width, pie.height);
+  const { width, height, left, top, fingerX, fingerY, hoverIndex, hover, drop } = pie;
   const count = pie.categories.length;
-  const { fingerX, fingerY, hoverIndex } = pie;
+  const startX = useSharedValue(0);
+  const startY = useSharedValue(0);
   const openPie = () => {
     threw.current = true;
     pie.open(tx);
   };
 
   const gesture = usePanGesture({
-    activateAfterLongPress: 220,
+    enabled: !busy && count > 0 && pieOuterRadius(width, height) >= 100,
+    activateAfterLongPress: 260,
     maxPointers: 1,
     onActivate: (e) => {
       'worklet';
-      fingerX.set(e.absoluteX);
-      fingerY.set(e.absoluteY);
+      startX.set(e.absoluteX - left);
+      startY.set(e.absoluteY - top);
+      fingerX.set(startX.get());
+      fingerY.set(startY.get());
       hoverIndex.set(null);
       scheduleOnRN(openPie);
     },
     onUpdate: (e) => {
       'worklet';
-      fingerX.set(e.absoluteX);
-      fingerY.set(e.absoluteY);
-      const index = pieSliceIndex(count, e.absoluteX - cx, e.absoluteY - cy, PIE_DEAD_RADIUS, radius);
+      const x = e.absoluteX - left;
+      const y = e.absoluteY - top;
+      fingerX.set(x);
+      fingerY.set(y);
+      const index = dragSlice(count, x, y, startX.get(), startY.get(), width, height);
       if (hoverIndex.get() !== index) {
         hoverIndex.set(index);
-        scheduleOnRN(pie.hover, index);
+        scheduleOnRN(hover, index);
       }
     },
     onDeactivate: (e) => {
       'worklet';
-      const index = e.canceled
-        ? null
-        : pieSliceIndex(count, e.absoluteX - cx, e.absoluteY - cy, PIE_DEAD_RADIUS, radius);
+      const release = dragSlice(count, e.absoluteX - left, e.absoluteY - top, startX.get(), startY.get(), width, height);
+      const index = pieDrop(hoverIndex.get(), release, e.canceled);
       hoverIndex.set(null);
-      scheduleOnRN(pie.drop, tx, index);
+      scheduleOnRN(drop, tx, index);
     },
   });
 
   return (
     <Card testID={variant === 'unknown' ? `uncat-${tx.id}` : `guessed-${tx.id}`}>
       <GestureDetector gesture={gesture}>
-        <View>
+        <View collapsable={false} onTouchStart={() => { threw.current = false; }}>
           <TransactionRow
             tx={tx}
             lookups={lookups}
@@ -350,7 +355,10 @@ function pieCategories(lookups: Lookups): Category[] {
 function ReviewQueue({ data }: { data: ReviewData }) {
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<ReviewSection['key'] | 'all'>('all');
-  const { width, height } = useWindowDimensions();
+  const queue = useRef<ComponentRef<typeof View>>(null);
+  const [frame, setFrame] = useState({ left: 0, top: 0, width: 0, height: 0 });
+  const { width, height } = frame;
+  const saving = useRef(false);
   const act = useLedgerAction();
   const snack = useSnack();
   const [pieTx, setPieTx] = useState<Transaction | null>(null);
@@ -364,8 +372,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   const pie: PieControls = useMemo(
     () => ({
       categories,
-      width,
-      height,
+      ...frame,
       fingerX,
       fingerY,
       hoverIndex,
@@ -382,7 +389,8 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         setPieTx(null);
         setHoverId(null);
         const category = index === null ? null : categories[index];
-        if (!category) return;
+        if (!category || saving.current) return;
+        saving.current = true;
         void (async () => {
           const result = await act((ctx) => correctCategory(ctx, tx.id, category.id));
           if (result.ok) {
@@ -391,10 +399,10 @@ function ReviewQueue({ data }: { data: ReviewData }) {
           } else {
             snack(result.error);
           }
-        })();
+        })().finally(() => { saving.current = false; });
       },
     }),
-    [categories, width, height, fingerX, fingerY, hoverIndex, act, snack],
+    [categories, frame, fingerX, fingerY, hoverIndex, act, snack],
   );
 
   const sections = useMemo(() => {
@@ -431,8 +439,16 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   };
 
   return (
-    <View style={styles.flex}>
+    <View
+      ref={queue}
+      collapsable={false}
+      style={styles.flex}
+      onLayout={() => queue.current?.measureInWindow((left, top, width, height) => {
+        setFrame({ left, top, width, height });
+      })}
+    >
       <SectionList<ReviewEntry | Transaction, ReviewSection>
+        scrollEnabled={!pieTx}
         key={filter}
         sections={selected ? [selected] : sections}
         keyExtractor={(row) => 'item' in row ? row.item.id : row.id}
@@ -453,7 +469,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
             {section.key === 'purposes' ? (
               <View style={styles.sectionActions}>
                 <Txt variant="caption" tone="inkSoft">
-                  Kharcha had no idea for these. Hold a payment and throw it into a category.
+                  Hold a payment, slide to a category and release. Return to the center to cancel.
                 </Txt>
                 <Button
                   kind="secondary"
@@ -467,7 +483,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
             ) : null}
             {section.key === 'guessed' ? (
               <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>
-                Kharcha guessed these from the payee name. Hold and throw to change one, or tap It’s right.
+                Hold and slide to change a guess, or tap It’s right.
               </Txt>
             ) : null}
           </View>
