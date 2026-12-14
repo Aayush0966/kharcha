@@ -257,8 +257,10 @@ export interface ReviewEntry {
 export interface ReviewData {
   lookups: Lookups;
   entries: ReviewEntry[];
-  /** Expenses without a custom category that the user has yet to check. */
-  uncategorized: Transaction[];
+  /** Expenses the app had no category idea for (Other expense), not yet checked. */
+  unknown: Transaction[];
+  /** Expenses the app categorised by keyword guess, not yet checked. */
+  guessed: Transaction[];
 }
 
 export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
@@ -271,8 +273,8 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
       const transactions = open.length ? await r.transactionsForOpen() : [];
       const transfers = open.some((item) => item.kind === 'inferred_transfer') ? await r.transfersForOpen() : [];
       const observations = open.some((item) => item.kind === 'unknown_account') ? await r.observationsForOpen() : [];
-      const uncategorized = await r.uncategorized();
-      return { open, transactions, transfers, observations, uncategorized };
+      const categories = await r.categoryReview();
+      return { open, transactions, transfers, observations, categories };
     }),
   ]);
 
@@ -289,7 +291,7 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
       observation: observations.get(item.observationId ?? '') ?? null,
     };
   });
-  return { lookups, entries, uncategorized: queue.uncategorized };
+  return { lookups, entries, unknown: queue.categories.unknown, guessed: queue.categories.guessed };
 }
 
 // -- Settings -------------------------------------------------------------------------

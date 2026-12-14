@@ -1,5 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -42,27 +42,20 @@ function Step({ state, title, detail, index }: { state: State; title: string; de
   );
 }
 
-/** Summarizes what the user enabled during setup. */
+/** Summarizes what the user enabled during setup. History is never scanned
+ * here: past messages are only read when the user asks, from Settings. */
 export default function OnboardingReady() {
   const { sms } = useLocalSearchParams<{ sms?: string }>();
   const choice: SmsChoice = sms === 'automatic' ? 'automatic' : sms === 'later' ? 'later' : 'without_sms';
-  const { completeOnboarding, firstSetup } = useAppState();
-  const { access, tracking, scanDuringSetup, importState, cancelImport } = useSms();
+  const { completeOnboarding } = useAppState();
+  const { access, tracking } = useSms();
   const snack = useSnack();
   const canImport = access.kind === 'granted' || (access.kind === 'partial' && access.canImport);
   const smsState = tracking || canImport ? 'done' : choice === 'automatic' ? 'later' : 'skipped';
-  const shouldScan = firstSetup && choice === 'automatic' && canImport;
-  const active = useRef(true);
-  useEffect(() => {
-    active.current = true;
-    return () => { active.current = false; };
-  }, []);
-  const smsDetail = shouldScan
-    ? 'We’ll scan the last three months. Unrecognized purchases go to Other expense. Check them in Review after setup.'
-    : tracking
+  const smsDetail = tracking
     ? 'New bank and wallet alerts are tracked. To scan past messages, open Automatic tracking in Settings.'
     : canImport
-      ? 'You can scan past messages from Automatic tracking in Settings.'
+      ? 'You can scan past messages from Automatic tracking in Settings, whenever you want.'
       : 'You can set up SMS access from Automatic tracking in Settings.';
   const [busy, setBusy] = useState(false);
   const q = useLedgerQuery(async (ctx) => {
@@ -75,40 +68,25 @@ export default function OnboardingReady() {
     <OnboardingFrame
       step={5}
       back={!busy}
-      title={busy && shouldScan ? 'Sorting your messages' : 'Ready when you are'}
+      title="Ready when you are"
       art="insights"
       footer={
-        <View>
-          {busy && shouldScan ? (
-            <View>
-              <Txt variant="caption" align="center" accessibilityLiveRegion="polite">
-                {importState?.state === 'running' ? `${importState.scanned} of ${importState.total} checked · ${importState.accepted} alerts` : 'Saving transactions…'}
-              </Txt>
-              {importState?.state === 'running' ? <Button kind="quiet" label="Stop scan" onPress={cancelImport} /> : null}
-            </View>
-          ) : null}
-          <Button
-            label={shouldScan ? 'Scan and open Kharcha' : 'Open Kharcha'}
-            busy={busy}
-            onPress={async () => {
-              setBusy(true);
-              try {
-                if (shouldScan) {
-                  const finished = await scanDuringSetup().catch(() => false);
-                  if (!active.current) return;
-                  if (!finished) snack('Scan incomplete. You can scan again in Settings.');
-                }
-                await completeOnboarding(choice);
-              } catch {
-                snack('Could not finish setup. Try again.');
-              } finally {
-                setBusy(false);
-              }
-            }}
-            stretch
-            testID="onboarding-finish"
-          />
-        </View>
+        <Button
+          label="Open Kharcha"
+          busy={busy}
+          onPress={async () => {
+            setBusy(true);
+            try {
+              await completeOnboarding(choice);
+            } catch {
+              snack('Could not finish setup. Try again.');
+            } finally {
+              setBusy(false);
+            }
+          }}
+          stretch
+          testID="onboarding-finish"
+        />
       }
     >
       {q.status !== 'ready' ? (
