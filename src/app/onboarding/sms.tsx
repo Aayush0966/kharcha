@@ -5,7 +5,6 @@ import { Alert, Linking, StyleSheet, View } from 'react-native';
 import { OnboardingFrame } from '../../features/onboarding/OnboardingFrame';
 import { SmsDisclosure } from '../../features/sms/SmsDisclosure';
 import type { SmsChoice } from '../../services/manage';
-import { useAppState } from '../../state/AppState';
 import { useSms } from '../../state/SmsProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -35,7 +34,6 @@ function Choice({ selected, title, body, onPress, testID }: { selected: boolean;
 }
 
 export default function OnboardingSms() {
-  const { firstSetup } = useAppState();
   const sms = useSms();
   const canRead = sms.available && sms.access.kind !== 'not_declared' && sms.access.kind !== 'deferred';
   const [choice, setChoice] = useState<SmsChoice>(canRead ? 'automatic' : 'without_sms');
@@ -92,9 +90,7 @@ export default function OnboardingSms() {
           <Choice
             selected={choice === 'automatic'}
             title="Track new bank and wallet alerts"
-            body={firstSetup
-              ? 'Allow SMS access to scan the last three months during setup and track new alerts.'
-              : 'Allow SMS access for new alerts. Scan older messages manually from Settings.'}
+            body="Allow SMS access for new alerts. Past messages are only scanned when you ask, from Settings."
             onPress={() => setChoice('automatic')}
             testID="sms-automatic"
           />

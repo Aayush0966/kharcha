@@ -298,6 +298,28 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: 'category_source',
+    async up(tx) {
+      // Record how each category was chosen so Review can ask about the
+      // app's guesses, not only the ones it had no idea about. Backfill is
+      // best-effort from what the old rows prove.
+      await tx.exec(`
+        ALTER TABLE transactions ADD COLUMN category_source TEXT
+          CHECK (category_source IS NULL OR category_source IN ('user','merchant','keyword','kind','fallback'));
+        UPDATE transactions SET category_source = 'user'
+          WHERE confidence = 'user_verified' OR source = 'manual';
+        UPDATE transactions SET category_source = 'fallback'
+          WHERE category_source IS NULL AND flow = 'expense' AND category_id = 'other_expense';
+        UPDATE transactions SET category_source = 'merchant'
+          WHERE category_source IS NULL AND merchant_id IS NOT NULL AND category_id IS NOT NULL
+            AND category_id = (SELECT default_category_id FROM merchants WHERE merchants.id = transactions.merchant_id);
+        UPDATE transactions SET category_source = 'keyword'
+          WHERE category_source IS NULL AND flow = 'expense' AND category_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

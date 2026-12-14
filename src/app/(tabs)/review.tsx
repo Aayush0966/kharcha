@@ -1,16 +1,31 @@
 import { router } from 'expo-router';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { SectionList, StyleSheet, View } from 'react-native';
+import { SectionList, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import { useSharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import type { Id, ReviewKind, Transaction } from '../../domain/models';
+import { BUILTIN_CATEGORIES, selectableCategory } from '../../domain/categories';
+import type { Category, Id, ReviewKind, Transaction } from '../../domain/models';
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
-import { accountLabel, money } from '../../features/present';
-import { assignObservationAccount, closeReview, confirmTransfer, correctCategory, createCategoryForTransaction, markAsTransfer, unlinkTransfer } from '../../services/ledger';
+import { accountLabel, displayAmount, money } from '../../features/present';
+import {
+  assignObservationAccount,
+  closeReview,
+  confirmTransfer,
+  correctCategory,
+  createCategoryForTransaction,
+  markAllUnknownOtherExpense,
+  markAsTransfer,
+  unlinkTransfer,
+} from '../../services/ledger';
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
+import { CategoryPie } from '../../ui/CategoryPie';
+import { PIE_DEAD_RADIUS, pieOuterRadius, pieSliceIndex } from '../../ui/categoryPie';
 import { Chip } from '../../ui/Chip';
 import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -188,21 +203,107 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
   );
 }
 
-function UncategorizedCard({ tx, lookups, now }: { tx: Transaction; lookups: Lookups; now: number }) {
+/** Shared pie state owned by the queue; cards drive it from their gesture. */
+interface PieControls {
+  categories: Category[];
+  width: number;
+  height: number;
+  fingerX: ReturnType<typeof useSharedValue<number>>;
+  fingerY: ReturnType<typeof useSharedValue<number>>;
+  hoverIndex: ReturnType<typeof useSharedValue<number | null>>;
+  open: (tx: Transaction) => void;
+  hover: (index: number | null) => void;
+  drop: (tx: Transaction, index: number | null) => void;
+}
+
+/**
+ * One expense waiting on a category decision: unknown (app had no idea) or
+ * guessed (app picked from keywords). Hold the payment and throw it into a
+ * pie slice, tap It's right on a guess, or use the category grid.
+ */
+function CategoryReviewCard({
+  tx,
+  lookups,
+  now,
+  variant,
+  pie,
+}: {
+  tx: Transaction;
+  lookups: Lookups;
+  now: number;
+  variant: 'unknown' | 'guessed';
+  pie: PieControls;
+}) {
   const { run, busy } = useReviewAction();
   const act = useLedgerAction();
   const snack = useSnack();
   const [picking, setPicking] = useState(false);
+  const threw = useRef(false);
+  const cx = pie.width / 2;
+  const cy = pie.height / 2;
+  const radius = pieOuterRadius(pie.width, pie.height);
+  const count = pie.categories.length;
+  const { fingerX, fingerY, hoverIndex } = pie;
+  const openPie = () => {
+    threw.current = true;
+    pie.open(tx);
+  };
+
+  const gesture = usePanGesture({
+    activateAfterLongPress: 220,
+    maxPointers: 1,
+    onActivate: (e) => {
+      'worklet';
+      fingerX.set(e.absoluteX);
+      fingerY.set(e.absoluteY);
+      hoverIndex.set(null);
+      scheduleOnRN(openPie);
+    },
+    onUpdate: (e) => {
+      'worklet';
+      fingerX.set(e.absoluteX);
+      fingerY.set(e.absoluteY);
+      const index = pieSliceIndex(count, e.absoluteX - cx, e.absoluteY - cy, PIE_DEAD_RADIUS, radius);
+      if (hoverIndex.get() !== index) {
+        hoverIndex.set(index);
+        scheduleOnRN(pie.hover, index);
+      }
+    },
+    onDeactivate: (e) => {
+      'worklet';
+      const index = e.canceled
+        ? null
+        : pieSliceIndex(count, e.absoluteX - cx, e.absoluteY - cy, PIE_DEAD_RADIUS, radius);
+      hoverIndex.set(null);
+      scheduleOnRN(pie.drop, tx, index);
+    },
+  });
+
   return (
-    <Card testID={`uncat-${tx.id}`}>
-      <TransactionRow tx={tx} lookups={lookups} now={now} />
+    <Card testID={variant === 'unknown' ? `uncat-${tx.id}` : `guessed-${tx.id}`}>
+      <GestureDetector gesture={gesture}>
+        <View>
+          <TransactionRow
+            tx={tx}
+            lookups={lookups}
+            now={now}
+            onPress={() => {
+              if (threw.current) {
+                threw.current = false;
+                return;
+              }
+              router.push(`/transaction/${tx.id}`);
+            }}
+          />
+        </View>
+      </GestureDetector>
       {busy ? (
         <Txt variant="caption" tone="inkMuted" accessibilityLiveRegion="polite">Saving category…</Txt>
       ) : picking ? (
         <CategoryPicker
           categories={[...lookups.categories.values()]}
           kind="expense"
-          value={null}
+          value={variant === 'guessed' ? tx.categoryId : null}
           onCreate={async (name) => {
             const result = await act((ctx) => createCategoryForTransaction(ctx, tx.id, name));
             if (result.ok) snack(`Saved under ${result.value.name}`);
@@ -214,34 +315,101 @@ function UncategorizedCard({ tx, lookups, now }: { tx: Transaction; lookups: Loo
           )}
         />
       ) : (
-        <Button kind="secondary" label="Choose category" onPress={() => setPicking(true)} />
+        <View style={styles.actions}>
+          {variant === 'guessed' && tx.categoryId ? (
+            <Button
+              disabled={busy}
+              label="It’s right"
+              icon="check"
+              onPress={() => run((ctx) => correctCategory(ctx, tx.id, tx.categoryId!), 'Category confirmed', 'confirm')}
+              testID={`guessed-right-${tx.id}`}
+            />
+          ) : null}
+          <Button kind="secondary" label="Choose category" onPress={() => setPicking(true)} />
+        </View>
       )}
     </Card>
   );
 }
 
 type ReviewSection = {
-  key: Group | 'purposes';
+  key: Group | 'purposes' | 'guessed';
   label: string;
   title: string;
   data: (ReviewEntry | Transaction)[];
 };
 
+/** Expense categories in builtin order (customs last, by name) for stable pie slices. */
+function pieCategories(lookups: Lookups): Category[] {
+  const order = new Map(BUILTIN_CATEGORIES.map((c, i) => [c.id, i]));
+  return [...lookups.categories.values()]
+    .filter((c) => c.kind === 'expense' && selectableCategory(c))
+    .sort((a, b) => (order.get(a.id) ?? 999) - (order.get(b.id) ?? 999) || a.name.localeCompare(b.name));
+}
+
 function ReviewQueue({ data }: { data: ReviewData }) {
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<ReviewSection['key'] | 'all'>('all');
+  const { width, height } = useWindowDimensions();
+  const act = useLedgerAction();
+  const snack = useSnack();
+  const [pieTx, setPieTx] = useState<Transaction | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
+  const fingerX = useSharedValue(0);
+  const fingerY = useSharedValue(0);
+  const hoverIndex = useSharedValue<number | null>(null);
+  const categories = useMemo(() => pieCategories(data.lookups), [data.lookups]);
+
+  const pie: PieControls = useMemo(
+    () => ({
+      categories,
+      width,
+      height,
+      fingerX,
+      fingerY,
+      hoverIndex,
+      open: (tx) => {
+        haptic('light');
+        setHoverId(null);
+        setPieTx(tx);
+      },
+      hover: (index) => {
+        if (index !== null) haptic('selection');
+        setHoverId(index === null ? null : (categories[index]?.id ?? null));
+      },
+      drop: (tx, index) => {
+        setPieTx(null);
+        setHoverId(null);
+        const category = index === null ? null : categories[index];
+        if (!category) return;
+        void (async () => {
+          const result = await act((ctx) => correctCategory(ctx, tx.id, category.id));
+          if (result.ok) {
+            haptic('confirm');
+            snack(tx.merchantId ? `Saved under ${category.name}. Kharcha will remember this payee.` : `Saved under ${category.name}`);
+          } else {
+            snack(result.error);
+          }
+        })();
+      },
+    }),
+    [categories, width, height, fingerX, fingerY, hoverIndex, act, snack],
+  );
+
   const sections = useMemo(() => {
     const groups: Record<Group, ReviewEntry[]> = { transfers: [], duplicates: [], unknown: [], checks: [] };
     for (const entry of data.entries) groups[GROUP_OF[entry.item.kind]].push(entry);
     const result: ReviewSection[] = (Object.keys(GROUP_TITLE) as Group[]).map((key) => ({
       key, label: GROUP_TITLE[key], title: GROUP_TITLE[key], data: groups[key],
     }));
-    result.push({
-      key: 'purposes', label: 'Unknown purposes', title: 'Unknown merchants & purposes', data: data.uncategorized,
-    });
+    result.push(
+      { key: 'purposes', label: 'Unknown purposes', title: 'Unknown merchants & purposes', data: data.unknown },
+      { key: 'guessed', label: 'Guessed', title: 'Guessed categories', data: data.guessed },
+    );
     return result.filter((section) => section.data.length > 0);
   }, [data]);
-  const total = data.entries.length + data.uncategorized.length;
+  const total = data.entries.length + data.unknown.length + data.guessed.length;
   const selected = sections.find((section) => section.key === filter);
   if (filter !== 'all' && !selected) setFilter('all');
 
@@ -249,37 +417,91 @@ function ReviewQueue({ data }: { data: ReviewData }) {
     return <EmptyState testID="review-empty" art="reviewClear" title="All clear" body="Nothing needs review." />;
   }
 
+  const makeAllOther = async () => {
+    if (markingAll) return;
+    setMarkingAll(true);
+    const result = await act((ctx) => markAllUnknownOtherExpense(ctx));
+    setMarkingAll(false);
+    if (result.ok) {
+      haptic('confirm');
+      snack(`${result.value} marked as Other expense`);
+    } else {
+      snack(result.error);
+    }
+  };
+
   return (
-    <SectionList<ReviewEntry | Transaction, ReviewSection>
-      key={filter}
-      sections={selected ? [selected] : sections}
-      keyExtractor={(row) => 'item' in row ? row.item.id : row.id}
-      renderItem={({ item }) => 'item' in item ? (
-        <EntryCard e={item} lookups={data.lookups} now={now} />
-      ) : (
-        <UncategorizedCard tx={item} lookups={data.lookups} now={now} />
-      )}
-      renderSectionHeader={({ section }) => (
-        <SectionHead title={section.title} trailing={<Txt variant="meta" tone="review">{section.data.length}</Txt>} />
-      )}
-      ListHeaderComponent={
-        <View style={styles.filterBar}>
-          <Txt variant="body" tone="inkSoft">{total} {total === 1 ? 'item' : 'items'} to review</Txt>
-          <View style={styles.chips}>
-            <Chip label="All" count={total} selected={filter === 'all'} onPress={() => setFilter('all')} />
-            {sections.map((section) => (
-              <Chip key={section.key} label={section.label} count={section.data.length} selected={filter === section.key} onPress={() => setFilter(section.key)} />
-            ))}
+    <View style={styles.flex}>
+      <SectionList<ReviewEntry | Transaction, ReviewSection>
+        key={filter}
+        sections={selected ? [selected] : sections}
+        keyExtractor={(row) => 'item' in row ? row.item.id : row.id}
+        renderItem={({ item, section }) => 'item' in item ? (
+          <EntryCard e={item} lookups={data.lookups} now={now} />
+        ) : (
+          <CategoryReviewCard
+            tx={item}
+            lookups={data.lookups}
+            now={now}
+            variant={section.key === 'guessed' ? 'guessed' : 'unknown'}
+            pie={pie}
+          />
+        )}
+        renderSectionHeader={({ section }) => (
+          <View>
+            <SectionHead title={section.title} trailing={<Txt variant="meta" tone="review">{section.data.length}</Txt>} />
+            {section.key === 'purposes' ? (
+              <View style={styles.sectionActions}>
+                <Txt variant="caption" tone="inkSoft">
+                  Kharcha had no idea for these. Hold a payment and throw it into a category.
+                </Txt>
+                <Button
+                  kind="secondary"
+                  label="Make all Other expense"
+                  busy={markingAll}
+                  disabled={markingAll}
+                  onPress={() => void makeAllOther()}
+                  testID="make-all-other"
+                />
+              </View>
+            ) : null}
+            {section.key === 'guessed' ? (
+              <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>
+                Kharcha guessed these from the payee name. Hold and throw to change one, or tap It’s right.
+              </Txt>
+            ) : null}
           </View>
-        </View>
-      }
-      contentContainerStyle={styles.list}
-      stickySectionHeadersEnabled={false}
-      initialNumToRender={8}
-      maxToRenderPerBatch={8}
-      windowSize={5}
-      keyboardShouldPersistTaps="handled"
-    />
+        )}
+        ListHeaderComponent={
+          <View style={styles.filterBar}>
+            <Txt variant="body" tone="inkSoft">{total} {total === 1 ? 'item' : 'items'} to review</Txt>
+            <View style={styles.chips}>
+              <Chip label="All" count={total} selected={filter === 'all'} onPress={() => setFilter('all')} />
+              {sections.map((section) => (
+                <Chip key={section.key} label={section.label} count={section.data.length} selected={filter === section.key} onPress={() => setFilter(section.key)} />
+              ))}
+            </View>
+          </View>
+        }
+        contentContainerStyle={styles.list}
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        keyboardShouldPersistTaps="handled"
+      />
+      {pieTx ? (
+        <CategoryPie
+          categories={categories}
+          hoverId={hoverId}
+          amount={displayAmount(pieTx)}
+          width={width}
+          height={height}
+          fingerX={fingerX}
+          fingerY={fingerY}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -299,10 +521,13 @@ export default function ReviewScreen() {
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   pad: { paddingHorizontal: space.xl },
   list: { paddingHorizontal: space.xl, paddingBottom: space.xxxl },
   filterBar: { gap: space.sm },
   card: { paddingTop: space.md, gap: space.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  sectionActions: { gap: space.sm, paddingBottom: space.sm, alignItems: 'flex-start' },
+  sectionHint: { paddingBottom: space.sm },
 });
