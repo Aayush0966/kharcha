@@ -20,7 +20,7 @@ import type {
 } from '../domain/models';
 import type { Minor } from '../domain/money';
 import type { Period } from '../domain/time';
-import { readBudget } from '../engine/analytics';
+import { monthReport, readBudget, type MonthReport } from '../engine/analytics';
 import { spendingWithCertainty, type SpendingWithCertainty } from '../engine/certainty';
 import { spendingForPeriod } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
@@ -148,7 +148,7 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     tx.linkedTransactionId ? r.transactions.get(tx.linkedTransactionId) : Promise.resolve(null),
     r.transactions.offsetsFor([tx.id]),
     r.insights.observationForTransaction(tx.id),
-    r.reviews.listOpen(),
+    r.reviews.openForTransaction(tx.id),
     r.insights.correctionCount(tx.id),
     r.observations.forTransaction(tx.id),
   ]);
@@ -162,7 +162,7 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     refunds,
     observation,
     observations,
-    reviews: open.filter((i) => i.transactionId === tx.id || i.relatedTransactionId === tx.id),
+    reviews: open,
     corrections,
   };
 }
@@ -197,6 +197,7 @@ export async function loadMerchant(ctx: EngineContext, id: Id) {
 // -- Accounts --------------------------------------------------------------------
 
 export interface AccountsData {
+  report: MonthReport;
   lookups: Lookups;
   accounts: Account[];
   balances: Map<Id, Minor>;
@@ -207,7 +208,8 @@ export interface AccountsData {
 
 export async function loadAccounts(ctx: EngineContext, period: Period): Promise<AccountsData> {
   const r = repos(ctx.db);
-  const [lookups, accounts, activity, phones, links] = await Promise.all([
+  const [report, lookups, accounts, activity, phones, links] = await Promise.all([
+    monthReport(ctx, period),
     loadLookups(ctx),
     r.accounts.listAll(),
     r.insights.accountActivity(period.from, period.to),
@@ -220,24 +222,26 @@ export async function loadAccounts(ctx: EngineContext, period: Period): Promise<
     lookups,
     accounts,
     balances,
+    report,
     activity: new Map(activity.map((x) => [x.accountId, x])),
     phones,
     links,
   };
 }
 
-export async function loadAccount(ctx: EngineContext, id: Id) {
+export async function loadAccount(ctx: EngineContext, id: Id, period: Period) {
   const r = repos(ctx.db);
   const account = await r.accounts.get(id);
   if (!account) return null;
-  const [lookups, balance, recent, phones, links] = await Promise.all([
+  const [report, lookups, balance, recent, phones, links] = await Promise.all([
+    monthReport(ctx, period, id),
     loadLookups(ctx),
     accountBalance(ctx, id),
     r.transactions.find({ accountId: id, limit: 30 }),
     r.phones.list(),
     r.phones.links(),
   ]);
-  return { lookups, account, balance, recent, phones, links: links.filter((l) => l.accountId === id) };
+  return { report, lookups, account, balance, recent, phones, links: links.filter((l) => l.accountId === id) };
 }
 
 // -- Review centre -----------------------------------------------------------------

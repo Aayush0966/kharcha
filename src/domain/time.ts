@@ -12,6 +12,13 @@ export interface Period {
   to: number;
 }
 
+// Keep the local time of day and clamp dates such as May 31 to February's last day.
+export function threeMonthsAgoNpt(at: number): number {
+  const target = shiftMonthNpt(at, -3);
+  const elapsed = at - monthPeriodNpt(at).from;
+  return Math.min(target.from + elapsed, target.to - DAY + elapsed % DAY);
+}
+
 /** The Gregorian calendar month (in Nepal time) that contains `at`. */
 export function monthPeriodNpt(at: number): Period {
   const local = new Date(at + NPT_OFFSET_MS);
