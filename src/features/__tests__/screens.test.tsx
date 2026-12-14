@@ -112,16 +112,19 @@ async function mount(page: React.ReactNode) {
   );
 }
 
-test('installed account suggestions do not create an account before confirmation', async () => {
+test('detected account adds in one tap, edit still opens the form, and re-adding is prevented', async () => {
   await mount(<OnboardingAccounts />);
   await fireEvent.press(await screen.findByText('Detect automatically'));
   const bank = await screen.findByTestId('detected-account-gibl');
   expect(screen.queryByTestId('detected-account-esewa')).toBeNull();
-  await fireEvent.press(bank);
+  await fireEvent.press(await screen.findByTestId('detected-account-edit-gibl'));
   expect(await screen.findByRole('button', { name: /Global IME.*change/i })).toBeTruthy();
   expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(0);
-  await fireEvent.press(screen.getByTestId('create-account'));
-  expect(await screen.findByText('Global IME Bank', { exact: true })).toBeTruthy();
+  await fireEvent.press(screen.getByText('Cancel'));
+  await fireEvent.press(await screen.findByTestId('detected-account-gibl'));
+  expect(await screen.findByText(/Added · Global IME/)).toBeTruthy();
+  expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId('detected-account-gibl'));
   expect(await repos(ctx.db).accounts.listByInstitution('gibl')).toHaveLength(1);
 });
 

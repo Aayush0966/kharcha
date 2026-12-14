@@ -126,6 +126,19 @@ object Extractors {
         return null
     }
 
+    private val PHONE = Regex("(?<!\d)(?:\+?977[- ]?)?(9[678]\d{8})(?!\d)")
+    private val MASKED_PHONE = Regex("(?i)(?:esewa|khalti|ime ?pay|wallet|to|towards)[^0-9]{0,24}[X*#•]{2,}[X*#•-]*?(\d{4})(?!\d)")
+
+    /**
+     * Last 4 digits of a counterparty phone/wallet number in the message
+     * (e.g. the eSewa number a bank debit loaded), or null. The full number
+     * never leaves this extractor.
+     */
+    fun counterpartyHint(text: String): String? {
+        PHONE.find(text)?.let { return it.groupValues[1].takeLast(4) }
+        return MASKED_PHONE.find(text)?.groupValues?.get(1)
+    }
+
     // -- Channel --------------------------------------------------------------
 
     private val CHANNELS = listOf(

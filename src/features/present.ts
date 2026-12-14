@@ -58,7 +58,12 @@ export function categoryName(id: string | null, l: Lookups): string {
 
 /** Headline for a row: who was paid, else what kind of movement it was. */
 export function titleFor(tx: Transaction, l: Lookups): string {
-  if (tx.flow === 'internal_transfer') {
+  if (tx.flow === 'internal_transfer' || tx.kind === 'wallet_load') {
+    const account = l.accounts.get(tx.accountId)?.name;
+    if (tx.counterparty && account) {
+      return tx.direction === 'debit' ? `${account} → ${tx.counterparty}` : `${tx.counterparty} → ${account}`;
+    }
+    if (tx.counterparty) return tx.direction === 'debit' ? `Transfer to ${tx.counterparty}` : `Transfer from ${tx.counterparty}`;
     return tx.direction === 'debit' ? 'Moved out' : 'Moved in';
   }
   if (tx.counterparty) return tx.counterparty;

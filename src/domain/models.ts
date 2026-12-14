@@ -104,6 +104,8 @@ export interface SmsObservation {
   referenceFingerprint: string | null;
   referenceTail: string | null;
   counterparty: string | null;
+  /** Last 4 digits of counterparty phone/wallet number; ingest-time only, not persisted. */
+  counterpartyHint?: string | null;
   channel: PaymentChannel;
   templateId: string;
   templateVersion: number;
