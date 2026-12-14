@@ -788,6 +788,14 @@ export function reconciliationRepo(x: SqlExecutor) {
   };
 }
 
+// Also used by the Overview badge so it counts the same queue Review displays.
+const uncategorizedForReview = `
+  deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
+  AND confidence <> 'user_verified'
+  AND id NOT IN (
+    SELECT transaction_id FROM review_items WHERE status = 'open' AND transaction_id IS NOT NULL
+  )`;
+
 export function reviewRepo(x: SqlExecutor) {
   return {
     async open(item: Omit<ReviewItem, 'status' | 'resolvedAt'>): Promise<void> {
@@ -809,6 +817,43 @@ export function reviewRepo(x: SqlExecutor) {
       return (await x.all<Row>("SELECT * FROM review_items WHERE status = 'open' ORDER BY created_at DESC")).map(
         toReview,
       );
+    },
+    async countPending(): Promise<number> {
+      const row = await x.first<{ count: number }>(
+        `SELECT (SELECT COUNT(*) FROM review_items WHERE status = 'open') +
+                (SELECT COUNT(*) FROM transactions WHERE ${uncategorizedForReview}) AS count`,
+      );
+      return row?.count ?? 0;
+    },
+    async transactionsForOpen(): Promise<Transaction[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM transactions WHERE id IN (
+           SELECT transaction_id FROM review_items WHERE status = 'open' AND transaction_id IS NOT NULL
+           UNION
+           SELECT related_transaction_id FROM review_items WHERE status = 'open' AND related_transaction_id IS NOT NULL
+         )`,
+      )).map(toTransaction);
+    },
+    async transfersForOpen(): Promise<Transfer[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM transfers WHERE id IN (
+           SELECT t.transfer_id FROM review_items r JOIN transactions t ON t.id = r.transaction_id
+           WHERE r.status = 'open' AND r.kind = 'inferred_transfer' AND t.transfer_id IS NOT NULL
+         )`,
+      )).map(toTransfer);
+    },
+    async observationsForOpen(): Promise<SmsObservation[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM sms_observations WHERE id IN (
+           SELECT observation_id FROM review_items
+           WHERE status = 'open' AND kind = 'unknown_account' AND observation_id IS NOT NULL
+         )`,
+      )).map(toObservation);
+    },
+    async uncategorized(): Promise<Transaction[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM transactions WHERE ${uncategorizedForReview} ORDER BY occurred_at DESC, id DESC`,
+      )).map(toTransaction);
     },
     async get(id: Id): Promise<ReviewItem | null> {
       const r = await x.first<Row>('SELECT * FROM review_items WHERE id = ?', [id]);
@@ -977,15 +1022,6 @@ export function insightsRepo(x: SqlExecutor) {
         needsReviewCount: Number(r.review_count ?? 0),
         lastActivityAt: r.last_at === null || r.last_at === undefined ? null : n(r.last_at),
       }));
-    },
-    /** Expenses the engine could not categorise and the user has not confirmed. */
-    async uncategorizedExpenseIds(limit = 50): Promise<Id[]> {
-      const rows = await x.all<Row>(
-        `SELECT id FROM transactions WHERE deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
-           AND confidence <> 'user_verified' ORDER BY occurred_at DESC LIMIT ?`,
-        [limit],
-      );
-      return rows.map((r) => s(r.id));
     },
     async merchantStats(merchantId: Id): Promise<{ count: number; firstAt: number | null; lastAt: number | null }> {
       const r = await x.first<Row>(

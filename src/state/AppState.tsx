@@ -22,7 +22,7 @@ export function useAppState(): AppStateValue {
 
 /** App-level settings kept in the encrypted ledger: onboarding, appearance and theme family. */
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const { ctx, version } = useLedger();
+  const { ctx } = useLedger();
   const { setPreference, setFamily } = useTheme();
   const [state, setState] = useState<{ loaded: boolean; onboarded: boolean }>({ loaded: false, onboarded: false });
 
@@ -39,8 +39,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return () => {
       live = false;
     };
-    // `version` changes after erase-all, which resets onboarding.
-  }, [ctx, version, setPreference, setFamily]);
+    // The setters below own these settings. A replacement ledger loads its own settings.
+  }, [ctx, setPreference, setFamily]);
 
   const completeOnboarding = useCallback(
     async (sms: SmsChoice) => {

@@ -62,15 +62,14 @@ export interface OverviewData {
 
 export async function loadOverview(ctx: EngineContext, period: Period): Promise<OverviewData> {
   const r = repos(ctx.db);
-  const [lookups, spending, recent, open, uncategorized, coverage] = await Promise.all([
+  const [lookups, spending, recent, openReviewCount, coverage] = await Promise.all([
     loadLookups(ctx),
     spendingWithCertainty(ctx.db, period),
     r.transactions.find({ from: period.from, to: period.to, limit: 6 }),
-    r.reviews.listOpen(),
-    r.insights.uncategorizedExpenseIds(),
+    r.reviews.countPending(),
     r.insights.accountActivity(period.from, period.to),
   ]);
-  return { lookups, spending, recent, openReviewCount: open.length + uncategorized.length, coverage };
+  return { lookups, spending, recent, openReviewCount, coverage };
 }
 
 // -- Activity ------------------------------------------------------------------
@@ -245,47 +244,45 @@ export interface ReviewEntry {
   tx: Transaction | null;
   related: Transaction | null;
   transfer: Transfer | null;
-  otherLeg: Transaction | null;
   observation: SmsObservation | null;
 }
 
 export interface ReviewData {
   lookups: Lookups;
   entries: ReviewEntry[];
-  /** Expenses with no category and no merchant rule: "unknown merchants and purposes". */
+  /** Expenses without a custom category that the user has yet to check. */
   uncategorized: Transaction[];
 }
 
 export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
-  const r = repos(ctx.db);
-  const [lookups, open, uncategorizedIds] = await Promise.all([
+  const [lookups, queue] = await Promise.all([
     loadLookups(ctx),
-    r.reviews.listOpen(),
-    r.insights.uncategorizedExpenseIds(),
+    ctx.db.transaction(async (sql) => {
+      const r = repos(sql).reviews;
+      // Read related records in bulk from the same snapshot as the review items.
+      const open = await r.listOpen();
+      const transactions = open.length ? await r.transactionsForOpen() : [];
+      const transfers = open.some((item) => item.kind === 'inferred_transfer') ? await r.transfersForOpen() : [];
+      const observations = open.some((item) => item.kind === 'unknown_account') ? await r.observationsForOpen() : [];
+      const uncategorized = await r.uncategorized();
+      return { open, transactions, transfers, observations, uncategorized };
+    }),
   ]);
-  const entries: ReviewEntry[] = [];
-  for (const item of open) {
-    const tx = item.transactionId ? await r.transactions.get(item.transactionId) : null;
-    const related = item.relatedTransactionId ? await r.transactions.get(item.relatedTransactionId) : null;
-    const transfer = tx?.transferId ? await r.transfers.get(tx.transferId) : null;
-    const otherId = transfer ? (transfer.debitTransactionId === tx!.id ? transfer.creditTransactionId : transfer.debitTransactionId) : null;
-    entries.push({
+
+  const transactions = new Map(queue.transactions.map((tx) => [tx.id, tx]));
+  const transfers = new Map(queue.transfers.map((transfer) => [transfer.id, transfer]));
+  const observations = new Map(queue.observations.map((observation) => [observation.id, observation]));
+  const entries = queue.open.map((item) => {
+    const tx = transactions.get(item.transactionId ?? '') ?? null;
+    return {
       item,
       tx,
-      related,
-      transfer,
-      otherLeg: otherId ? await r.transactions.get(otherId) : null,
-      observation: item.observationId ? await r.observations.get(item.observationId) : null,
-    });
-  }
-  const reviewed = new Set(entries.map((e) => e.item.transactionId).filter(Boolean));
-  const uncategorized: Transaction[] = [];
-  for (const id of uncategorizedIds) {
-    if (reviewed.has(id)) continue;
-    const t = await r.transactions.get(id);
-    if (t) uncategorized.push(t);
-  }
-  return { lookups, entries, uncategorized };
+      related: transactions.get(item.relatedTransactionId ?? '') ?? null,
+      transfer: tx?.transferId ? transfers.get(tx.transferId) ?? null : null,
+      observation: observations.get(item.observationId ?? '') ?? null,
+    };
+  });
+  return { lookups, entries, uncategorized: queue.uncategorized };
 }
 
 // -- Settings -------------------------------------------------------------------------
