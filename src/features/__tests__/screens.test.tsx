@@ -18,9 +18,10 @@ import OnboardingAccounts from '../../app/onboarding/accounts';
 import { monthPeriodNpt, parseLocalDate } from '../../domain/time';
 import { readBudget } from '../../engine/analytics';
 import type { EngineContext } from '../../engine/context';
+import { bankAndWallet } from '../../test-support/seed';
 import { loadActivity } from '../loaders';
 import { importRows } from '../../services/importExport';
-import { addExpense, addIncome, createAccount } from '../../services/ledger';
+import { accountBalance, addExpense, addIncome, createAccount } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
@@ -57,13 +58,15 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ id: mockTxId, month: String(Date.UTC(2026, 10, 15)), sms: 'automatic' }),
 }));
 jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
-jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: null }));
+const mockExtractPdf = jest.fn();
+jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: { extractText: (...args: unknown[]) => mockExtractPdf(...args) } }));
 jest.mock('../../import/deviceFiles', () => ({
   documentPicker: async () => jest.requireMock('expo-document-picker'),
   fileSystem: async () => jest.requireMock('expo-file-system'),
 }));
+const mockDocument = jest.fn();
 jest.mock('expo-document-picker', () => ({
-  getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///cache/test.csv', name: 'test.csv' }] }),
+  getDocumentAsync: () => mockDocument(),
 }));
 const mockWrite = jest.fn();
 jest.mock('expo-file-system', () => ({
@@ -96,6 +99,7 @@ let ctx: EngineContext;
 const stamp = parseLocalDate('2026-11-15')!;
 beforeEach(async () => {
   mockCompleteOnboarding.mockClear();
+  mockDocument.mockReset().mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///cache/test.csv', name: 'test.csv' }] });
   let seq = 0;
   const db = NodeSqliteDriver.open();
   await migrate(db);
@@ -151,18 +155,70 @@ test('analytics opens on the requested month, persists a budget, and switches ch
   expect(screen.queryByText('Rs 700 left of Rs 1,500')).toBeNull();
 });
 
-test('CSV preview defaults to new payments with known directions and saves only those chosen', async () => {
+test('statement preview Select all includes new rows but not possible duplicates', async () => {
   await mount(<DataScreen />);
   await fireEvent.press(await screen.findByTestId('import-pick'));
   expect(await screen.findByText('Import 1 of 3')).toBeTruthy();
   await fireEvent.press(screen.getByText('Clear'));
   expect(screen.getByText('Nothing selected')).toBeTruthy();
-  await fireEvent.press(screen.getByText('Select suggested'));
+  await fireEvent.press(screen.getByTestId('import-select-all'));
+  expect(screen.getByText('Import 2 of 3')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('checkbox', { name: /^Guess,/ }));
   await fireEvent.press(screen.getByTestId('import-confirm'));
   expect(await screen.findByText('Imported 1 transaction')).toBeTruthy();
   const items = await repos(ctx.db).transactions.find({});
   expect(items).toHaveLength(3);
   expect(items.find((t) => t.counterparty === 'Cafe')?.amountMinor).toBe(4500);
+});
+
+test('PDF preview shows dated balances and saves the opening separately when selected', async () => {
+  mockDocument.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file:///cache/test.pdf', name: 'test.pdf' }] });
+  mockExtractPdf.mockResolvedValueOnce({ pages: 1, text: [
+    'From Date : 2026-11-01 To Date : 2026-11-15',
+    'Opening Balance 2,000.00',
+    'Closing Balance 3,200.00',
+    'Transaction Date Description Withdraw Deposit Balance',
+    '2026-11-15 Cash out 800.00 - 1,200.00',
+    '2026-11-15 Cash in - 2,000.00 3,200.00',
+  ].join('\n') });
+  await mount(<DataScreen />);
+  await fireEvent.press(await screen.findByTestId('import-pick'));
+  expect(await screen.findByTestId('statement-opening')).toBeTruthy();
+  expect(screen.getByTestId('statement-closing')).toBeTruthy();
+  expect(screen.getByText('Balances match')).toBeTruthy();
+  const account = (await repos(ctx.db).accounts.listActive())[0]!;
+  expect(account.openingBalanceAt).toBeNull();
+  await fireEvent.press(screen.getByRole('checkbox', { name: 'Use statement opening balance', checked: false }));
+  await fireEvent.press(screen.getByTestId('import-confirm'));
+  expect(await screen.findByText('Opening balance saved')).toBeTruthy();
+  expect(await accountBalance(ctx, account.id)).toBe(320000);
+  expect(await repos(ctx.db).transactions.find({ accountId: account.id })).toHaveLength(2);
+});
+
+test('statement preview matches saved SMS and never offers to scan the inbox', async () => {
+  const { bank } = await bankAndWallet(ctx);
+  const cash = (await repos(ctx.db).accounts.listActive()).find(a => a.kind === 'cash')!;
+  await repos(ctx.db).accounts.update(cash.id, { archived: true }, stamp);
+  mockDocument.mockResolvedValueOnce({ canceled: false, assets: [{ uri: 'file:///cache/test.pdf', name: 'test.pdf' }] });
+  mockExtractPdf.mockResolvedValueOnce({ pages: 1, text: [
+    'Transaction Date Description Withdraw Deposit Balance',
+    '2026-11-15 QR payment 23.50 - 450.00',
+  ].join('\n') });
+  await ingestEvent(ctx, {
+      schemaVersion: 2, parserVersion: 'test', templateId: 'test', templateVersion: 1, receivedAt: stamp,
+      sender: 'TEST-GIBL', kind: 'payment', direction: 'debit', amountMinor: 2350, balanceMinor: 45000,
+      currency: 'NPR', contentFingerprint: 'c'.repeat(64), reference: 'TXN-TEST001', counterparty: 'Example Cafe', confidence: 100,
+  });
+  await mount(<DataScreen />);
+  await fireEvent.press(await screen.findByTestId('import-pick'));
+  expect(await screen.findByText('1 matched with SMS')).toBeTruthy();
+  expect(screen.queryByText('Check phone SMS')).toBeNull();
+  expect(await repos(ctx.db).transactions.find({ accountId: bank.id })).toHaveLength(1);
+  await fireEvent.press(screen.getByTestId('import-confirm'));
+  expect(await screen.findByText('1 SMS match saved')).toBeTruthy();
+  const txs = await repos(ctx.db).transactions.find({ accountId: bank.id });
+  expect(txs).toEqual([expect.objectContaining({ amountMinor: 2350, counterparty: 'Example Cafe', statementAt: stamp })]);
+  expect(await repos(ctx.db).observations.forTransaction(txs[0]!.id)).toEqual([expect.objectContaining({ reference: 'TXN-TEST001' })]);
 });
 
 test('saving an export writes the full CSV into the chosen directory', async () => {
@@ -270,7 +326,7 @@ test('wallet expense shows category, recipient and complete reference without pa
   if (result.status !== 'linked') throw Error(result.status);
   mockTxId = result.transactionId;
   const data = await loadActivity(ctx, { kind: 'all', search: 'eSewa', accountId: null, categoryId: null, period: null });
-  expect(titleFor(data.items[0]!, data.lookups)).toEqual('Other expense');
+  expect(titleFor(data.items[0]!, data.lookups)).toEqual('Uncategorised');
   expect(data.items[0]?.recipientHint).toEqual('0123');
   await mount(<TransactionScreen />);
   expect(await screen.findByText('eSewa · 9800000123')).toBeTruthy();

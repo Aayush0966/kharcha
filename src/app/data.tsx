@@ -9,8 +9,8 @@ import { formatLocalDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
 import { accountLabel } from '../features/present';
 import { documentPicker, fileSystem, shareSheet } from '../import/deviceFiles';
-import { parseStatementCsv, rowsFromStatementText, type ImportRow } from '../import/statement';
-import { exportCsv, findAlreadyRecorded, importRows } from '../services/importExport';
+import { parseStatementCsv, readStatementBalances, rowsFromStatementText, type ImportRow, type StatementBalances } from '../import/statement';
+import { exportCsv, commitStatement, matchStatement, type StatementMatch } from '../services/importExport';
 import { useLedger } from '../state/LedgerProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useMonth } from '../state/useMonth';
@@ -34,7 +34,7 @@ type Step =
   | { kind: 'idle' }
   | { kind: 'reading' }
   | { kind: 'password'; uri: string; name: string; wrong: boolean }
-  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; recorded: Set<number> };
+  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; matches: Map<number, StatementMatch>; balances?: StatementBalances; useOpening: boolean };
 
 /**
  * Picker, file and share modules load on first use, so a build made before
@@ -56,29 +56,34 @@ function discard(uri: string) {
     .catch(() => undefined); // Already gone.
 }
 
-function PreviewRow({ row, included, recorded, onToggle, onFlip }: { row: ImportRow; included: boolean; recorded: boolean; onToggle: () => void; onFlip: () => void }) {
+const selectable = (match?: StatementMatch) => !match;
+
+function PreviewRow({ row, included, match, onToggle, onFlip }: { row: ImportRow; included: boolean; match?: StatementMatch; onToggle: () => void; onFlip: () => void }) {
   const { palette } = useTheme();
+  const saved = match?.kind === 'sms';
   const out = row.direction === 'debit';
   return (
     <View style={styles.previewRow}>
       <Tap
         accessibilityRole="checkbox"
-        accessibilityState={{ checked: included }}
+        accessibilityState={{ checked: included || saved, disabled: saved }}
+        disabled={saved}
         accessibilityLabel={`${row.description || row.note || 'No description'}, ${formatMinor(minor(row.amountMinor))}, ${formatLocalDate(row.occurredAt)}`}
         onPress={onToggle}
         pressScale={1}
         style={styles.previewMain}
       >
-        <View style={[styles.box, { borderColor: included ? palette.accent : palette.ruleStrong, backgroundColor: included ? palette.accent : 'transparent' }]}>
-          {included ? <Icon name="check" size={14} color={palette.onAccent} strokeWidth={2.4} /> : null}
+        <View style={[styles.box, { borderColor: included || saved ? palette.accent : palette.ruleStrong, backgroundColor: included || saved ? palette.accent : 'transparent' }]}>
+          {included || saved ? <Icon name="check" size={14} color={palette.onAccent} strokeWidth={2.4} /> : null}
         </View>
         <View style={styles.flex}>
           <Txt variant="body" numberOfLines={1} tone={included ? 'ink' : 'inkMuted'}>
             {row.description || row.note || 'No description'}
           </Txt>
-          <Txt variant="meta" tone={recorded ? 'review' : 'inkMuted'}>
+          <Txt variant="meta" tone={match?.kind === 'review' ? 'review' : 'inkMuted'}>
             {formatLocalDate(row.occurredAt)}
-            {recorded ? ' · looks already recorded' : ''}
+            {saved ? ' · Matched with SMS' :
+              match?.kind === 'review' ? ' · Check match' : match?.kind === 'recorded' ? ' · Already recorded?' : ''}
           </Txt>
         </View>
         <Txt variant="amount" numberOfLines={1} adjustsFontSizeToFit style={{ maxWidth: '45%' }} color={out ? palette.ink : palette.income}>
@@ -89,6 +94,7 @@ function PreviewRow({ row, included, recorded, onToggle, onFlip }: { row: Import
         accessibilityRole="button"
         accessibilityLabel={`${out ? 'Money out' : 'Money in'}. Change direction`}
         haptics="selection"
+        disabled={saved}
         onPress={onFlip}
         style={[styles.flip, { backgroundColor: row.uncertain ? palette.reviewTint : palette.sunk }]}
       >
@@ -154,16 +160,17 @@ export default function DataScreen() {
     }
   };
 
-  const showRows = async (name: string, rows: ImportRow[], skipped = 0) => {
-    if (!rows.length || !account) {
+  const showRows = async (name: string, rows: ImportRow[], skipped = 0, balances?: StatementBalances) => {
+    if ((!rows.length && balances?.openingMinor == null && balances?.closingMinor == null) || !account) {
       setStep({ kind: 'idle' });
       snack(skipped ? `No importable payments. Skipped ${skipped} rows.` : 'No payments found. Choose a CSV or a text-based PDF with dated amounts.');
       return;
     }
     // Validate the complete total before rendering any selection.
     sumMinor(rows.map((r) => minor(r.amountMinor)));
-    const recorded = await findAlreadyRecorded(ctx, account, rows);
-    setStep({ kind: 'preview', name, rows, skipped, include: rows.map((r, i) => !recorded.has(i) && !r.uncertain), recorded });
+    const matches = await matchStatement(ctx, account, rows);
+    setStep({ kind: 'preview', name, rows, skipped, include: rows.map((r, i) => selectable(matches.get(i)) && !r.uncertain),
+      matches, balances, useOpening: false });
   };
 
   const readPdf = async (uri: string, name: string, pw: string | null) => {
@@ -180,7 +187,7 @@ export default function DataScreen() {
       if (pages > 200) throw new Error('Split the PDF into files of 200 pages or fewer.');
       discard(uri);
       setPassword('');
-      await showRows(name, rowsFromStatementText(text));
+      await showRows(name, rowsFromStatementText(text), 0, readStatementBalances(text));
     } catch (e) {
       if (errorCode(e) === 'ERR_PDF_PASSWORD') {
         setStep({ kind: 'password', uri, name, wrong: pw !== null });
@@ -244,8 +251,8 @@ export default function DataScreen() {
       const rows = [...step.rows];
       const row = rows[i]!;
       rows[i] = { ...row, direction: row.direction === 'debit' ? 'credit' : 'debit', uncertain: false, category: undefined };
-      const recorded = await findAlreadyRecorded(ctx, account, rows);
-      update((s) => ({ ...s, rows, recorded, include: s.include.map((v, j) => j === i ? !recorded.has(j) : v && (!recorded.has(j) || s.recorded.has(j))) }));
+      const matches = await matchStatement(ctx, account, rows);
+      update((s) => ({ ...s, rows, matches, include: s.include.map((v, j) => selectable(matches.get(j)) && (j === i || v)) }));
     } catch {
       snack('Could not check for duplicates. The direction was unchanged.');
     } finally {
@@ -254,22 +261,25 @@ export default function DataScreen() {
   };
 
   const runImport = async () => {
-    if (step.kind !== 'preview' || !account) return;
-    const chosen = step.rows.filter((_, i) => step.include[i]);
+    if (step.kind !== 'preview' || !account || busy) return;
     setBusy('import');
-    const r = await act(async (c) => {
-      const fresh = await findAlreadyRecorded(c, account, step.rows);
-      if (step.include.some((v, i) => v && fresh.has(i) && !step.recorded.has(i))) {
-        update((s) => ({ ...s, recorded: fresh, include: s.include.map((v, i) => v && !fresh.has(i)) }));
-        throw new Error('New matching payments arrived. Check the updated selection.');
-      }
-      return importRows(c, account, chosen, step.name);
-    });
+    const opening = step.useOpening && step.balances?.from != null && step.balances.openingMinor != null
+      ? { at: step.balances.from, amountMinor: step.balances.openingMinor } : undefined;
+    const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening));
     setBusy(null);
-    if (r.ok) {
-      setStep({ kind: 'idle' });
-      snack(`Imported ${r.value} transaction${r.value === 1 ? '' : 's'}`);
-    } else snack(r.error);
+    if (!r.ok) return snack(r.error);
+    if ('fresh' in r.value) {
+      const matches = r.value.fresh;
+      update(s => ({ ...s, matches, include: s.include.map((v, i) => v && selectable(matches.get(i))) }));
+      snack('Matches changed. Check the updated selection.');
+      return;
+    }
+    setStep({ kind: 'idle' });
+    const { count, saved } = r.value;
+    const suffix = (saved ? ' · ' + saved + ' existing matches saved' : '') + (opening ? ' · opening balance saved' : '');
+    snack(count ? 'Imported ' + count + ' transaction' + (count === 1 ? '' : 's') + suffix
+      : saved ? saved + ' SMS match' + (saved === 1 ? ' saved' : 'es saved') + (opening ? ' · opening balance saved' : '')
+      : opening ? 'Opening balance saved' : 'No duplicate transactions added');
   };
 
   if (step.kind === 'preview' && !target) {
@@ -283,16 +293,27 @@ export default function DataScreen() {
   if (step.kind === 'preview' && target) {
     const chosen = step.rows.filter((_, i) => step.include[i]);
     const total = (direction: ImportRow['direction']) => formatMinor(sumMinor(chosen.filter((r) => r.direction === direction).map((r) => minor(r.amountMinor))));
-    const safeRows = step.rows.map((r, i) => !step.recorded.has(i) && !r.uncertain);
+    const balances = step.balances;
+    const hasBalances = balances && (balances.openingMinor !== null || balances.closingMinor !== null);
+    const alreadySet = target.openingBalanceMinor !== 0 || target.openingBalanceAt !== null;
+    const canUseOpening = !alreadySet && balances?.openingMinor != null && balances.from != null && balances.from <= month.now;
+    const saveOpening = canUseOpening && step.useOpening;
+    const balanced = balances?.openingMinor != null && balances.closingMinor != null && !step.rows.some(r => r.uncertain)
+      ? sumMinor(step.rows.map(r => minor(r.direction === 'credit' ? r.amountMinor : -r.amountMinor))) === balances.closingMinor - balances.openingMinor
+      : null;
+    const matched = [...step.matches.values()].filter(m => m.kind === 'sms').length;
+    const saveMatches = [...step.matches.values()].some(m => m.kind === 'sms' && !m.confirmed);
+    const check = [...step.matches.values()].filter(m => m.kind === 'review').length;
+    const possible = [...step.matches.values()].filter(m => m.kind === 'recorded').length;
+    const guessed = step.rows.filter(r => r.uncertain).length;
     const cancel = () => setStep({ kind: 'idle' });
     return (
       <Screen scroll={false} testID="data-screen" header={<TopBar title="Review statement" onBack={busy ? () => {} : cancel} />}
         footer={
           <View style={styles.footer}>
             <Txt variant="caption" align="center">{`Out ${total('debit')}  ·  In ${total('credit')}`}</Txt>
-            <Button label={chosen.length ? `Import ${chosen.length} of ${step.rows.length}` : 'Nothing selected'}
-              disabled={!chosen.length || !!busy} busy={busy === 'import'} haptics="confirm" onPress={() => void runImport()} testID="import-confirm" />
-            <Button kind="quiet" label="Cancel" disabled={!!busy} onPress={cancel} />
+            <Button label={chosen.length ? (saveOpening ? `Import ${chosen.length} + save balance` : `Import ${chosen.length} of ${step.rows.length}`) : saveOpening ? 'Save opening balance' : saveMatches ? 'Save SMS matches' : 'Nothing selected'}
+              disabled={(!chosen.length && !saveOpening && !saveMatches) || !!busy} busy={busy === 'import'} haptics="confirm" onPress={() => void runImport()} testID="import-confirm" />
           </View>
         }>
         <FlatList
@@ -302,18 +323,64 @@ export default function DataScreen() {
             <View style={styles.block}>
               <Txt variant="label" numberOfLines={2}>{step.name}</Txt>
               <Txt variant="bodyStrong">{step.rows[0]?.sourceAccount ? `${step.rows[0].sourceAccount} → ` : ''}{accountLabel(target)}</Txt>
-              <Txt variant="caption" tone="inkSoft">{step.recorded.size} possible duplicates · {step.rows.filter((r) => r.uncertain).length} guessed directions. Both start unchecked. Tap IN or OUT to switch direction.</Txt>
-              {step.skipped ? <Txt variant="caption" tone="review">{step.skipped} CSV rows skipped. Check for invalid values, transfers, refunds or excluded entries.</Txt> : null}
-              <Txt variant="caption" tone="inkMuted">Money out becomes spending and money in becomes income. Leave transfers and refunds unchecked.</Txt>
+              {hasBalances ? (
+                <Card style={styles.balanceCard}>
+                  <View style={styles.balanceRow}>
+                    {balances.openingMinor !== null ? (
+                      <View style={styles.balanceColumn} testID="statement-opening">
+                        <Txt variant="caption" tone="inkSoft">Opening balance</Txt>
+                        <Txt variant="amountLarge">{formatMinor(minor(balances.openingMinor))}</Txt>
+                        {balances.from !== null ? <Txt variant="meta" tone="inkMuted">{formatLocalDate(balances.from)}</Txt> : null}
+                      </View>
+                    ) : null}
+                    {balances.closingMinor !== null ? (
+                      <View style={styles.balanceColumn} testID="statement-closing">
+                        <Txt variant="caption" tone="inkSoft">Closing balance</Txt>
+                        <Txt variant="amountLarge">{formatMinor(minor(balances.closingMinor))}</Txt>
+                        {balances.through !== null ? <Txt variant="meta" tone="inkMuted">{formatLocalDate(balances.through)}</Txt> : null}
+                      </View>
+                    ) : null}
+                  </View>
+                  {canUseOpening ? (
+                    <Tap
+                      accessibilityRole="checkbox"
+                      accessibilityLabel="Use statement opening balance"
+                      accessibilityState={{ checked: step.useOpening, disabled: !!busy }}
+                      accessibilityHint="Set the starting balance, not income"
+                      disabled={!!busy}
+                      onPress={() => update(s => ({ ...s, useOpening: !s.useOpening }))}
+                      style={[styles.openingAction, { backgroundColor: palette.accent }]}
+                      testID="use-statement-opening"
+                    >
+                      <Icon name={step.useOpening ? 'check' : 'plus'} size={22} color={palette.onAccent} />
+                      <Txt variant="bodyStrong" color={palette.onAccent} style={styles.flex}>
+                        {step.useOpening ? 'Opening balance selected' : 'Use as starting balance'}
+                      </Txt>
+                    </Tap>
+                  ) : balances.openingMinor !== null ? (
+                    <Txt variant="caption" tone="inkMuted">{alreadySet ? 'Opening balance already set' : 'Statement start date unavailable'}</Txt>
+                  ) : null}
+                  {balanced !== null ? <Txt variant="caption" tone={balanced ? 'inkSoft' : 'review'}>
+                    {balanced ? 'Balances match' : 'Balances don’t match. Check for missing rows.'}
+                  </Txt> : null}
+                </Card>
+              ) : null}
+              {matched || check ? <Txt variant="caption" tone={check ? 'review' : 'inkSoft'}>
+                {[matched ? matched + ' matched with SMS' : '', check ? check + ' to check' : ''].filter(Boolean).join(' · ')}
+              </Txt> : null}
+              {possible ? <Txt variant="caption" tone="inkSoft">{possible} possible duplicate{possible === 1 ? '' : 's'} left unchecked</Txt> : null}
+              {guessed > 0 ? <Txt variant="caption" tone="review">{guessed} guessed direction{guessed === 1 ? '' : 's'}. Tap IN or OUT to fix.</Txt> : null}
+              {step.skipped ? <Txt variant="caption" tone="review">{step.skipped} CSV rows skipped</Txt> : null}
+              <Txt variant="caption" tone="inkMuted">Leave transfers and refunds unchecked.</Txt>
               <View style={styles.chips}>
-                <Button kind="quiet" label="Select suggested" disabled={!!busy} onPress={() => update((s) => ({ ...s, include: safeRows }))} />
+                <Button kind="quiet" label="Select all" disabled={!!busy} onPress={() => update((s) => ({ ...s, include: s.rows.map((_, i) => selectable(s.matches.get(i))) }))} testID="import-select-all" />
                 <Button kind="quiet" label="Clear" disabled={!!busy} onPress={() => update((s) => ({ ...s, include: s.rows.map(() => false) }))} />
               </View>
             </View>
           }
           ItemSeparatorComponent={Rule}
           renderItem={({ item, index }) => (
-            <PreviewRow row={item} included={step.include[index]!} recorded={step.recorded.has(index)}
+            <PreviewRow row={item} included={step.include[index]!} match={step.matches.get(index)}
               onToggle={() => !busy && update((s) => ({ ...s, include: s.include.map((v, i) => i === index ? !v : v) }))}
               onFlip={() => void flip(index)} />
           )}
@@ -394,8 +461,7 @@ export default function DataScreen() {
             </View>
             <SectionHead title="Bank or wallet statement" />
             <Card style={styles.block}>
-              <Txt variant="body" tone="inkSoft">Choose a CSV or text-based PDF. Review payments and possible duplicates before saving.</Txt>
-              <Txt variant="caption" tone="inkMuted">Use Gregorian dates and NPR amounts. CSV files need a date and an amount or debit and credit columns. Scanned PDFs need conversion to text first.</Txt>
+              <Txt variant="caption" tone="inkSoft">CSV or text-based PDF · NPR</Txt>
               <Button label="Choose a file" icon="plus" onPress={() => void pick()} testID="import-pick" />
             </Card>
             <Button kind="quiet" label="Import past SMS alerts" icon="sms" onPress={() => router.push('/messages')} />
@@ -422,6 +488,10 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.xs },
   warn: { flexDirection: 'row', gap: space.sm, marginVertical: space.md, alignItems: 'flex-start' },
   footer: { paddingHorizontal: space.xl, paddingTop: space.sm, gap: space.xs },
+  balanceCard: { gap: space.sm },
+  balanceRow: { flexDirection: 'row', gap: space.md, flexWrap: 'wrap' },
+  balanceColumn: { flex: 1, minWidth: 112, gap: space.xs },
+  openingAction: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: 14 },
   previewRow: { flexDirection: 'row', alignItems: 'center', paddingRight: space.xs },
   previewMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, paddingLeft: space.xs, paddingRight: space.sm },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },

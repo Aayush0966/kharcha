@@ -18,11 +18,11 @@ import type {
   Transaction,
   Transfer,
 } from '../domain/models';
+import { ownedStatementWallet } from '../engine/walletRecipient';
 import type { Minor } from '../domain/money';
 import type { Period } from '../domain/time';
 import { monthReport, readBudget, type MonthReport } from '../engine/analytics';
-import { spendingWithCertainty, type SpendingWithCertainty } from '../engine/certainty';
-import { spendingForPeriod } from '../engine/spending';
+import { spendingForPeriod, UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
 import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
 import { SUPPORTED_SMS_PROVIDERS } from '../institutions/smsProviders';
@@ -55,24 +55,22 @@ export async function loadLookups(ctx: EngineContext): Promise<Lookups> {
 
 export interface OverviewData {
   lookups: Lookups;
-  spending: SpendingWithCertainty;
+  spending: SpendingSummary;
   recent: Transaction[];
-  openReviewCount: number;
   budget: Minor | null;
   coverage: AccountActivity[];
 }
 
 export async function loadOverview(ctx: EngineContext, period: Period): Promise<OverviewData> {
   const r = repos(ctx.db);
-  const [lookups, spending, recent, openReviewCount, coverage, budget] = await Promise.all([
+  const [lookups, spending, recent, coverage, budget] = await Promise.all([
     loadLookups(ctx),
-    spendingWithCertainty(ctx.db, period),
+    spendingForPeriod(ctx.db, period),
     r.transactions.find({ from: period.from, to: period.to, limit: 6 }),
-    r.reviews.countPending(),
     r.insights.accountActivity(period.from, period.to),
     readBudget(ctx, period),
   ]);
-  return { lookups, spending, recent, openReviewCount, coverage, budget };
+  return { lookups, spending, recent, coverage, budget };
 }
 
 // -- Activity ------------------------------------------------------------------
@@ -132,6 +130,7 @@ export interface TransactionDetail {
   observations: SmsObservation[];
   reviews: ReviewItem[];
   corrections: number;
+  suggestedWallet?: Account;
 }
 
 export async function loadTransaction(ctx: EngineContext, id: Id): Promise<TransactionDetail | null> {
@@ -150,10 +149,15 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     r.insights.correctionCount(tx.id),
     r.observations.forTransaction(tx.id),
   ]);
+  const suggestedWallet = tx.source === 'manual' && tx.direction === 'debit' && tx.flow === 'expense' &&
+    !tx.deleted && !tx.transferId
+    ? await ownedStatementWallet(r, tx.accountId, tx.counterparty, ctx.fingerprintPhone, 'suggest')
+    : undefined;
   return {
     lookups,
     tx,
     merchant,
+    suggestedWallet,
     transfer,
     otherLeg,
     linkedExpense,
@@ -254,10 +258,9 @@ export interface ReviewEntry {
 export interface ReviewData {
   lookups: Lookups;
   entries: ReviewEntry[];
-  /** Expenses the app had no category idea for (Other expense), not yet checked. */
-  unknown: Transaction[];
   /** Expenses the app categorised by keyword guess, not yet checked. */
   guessed: Transaction[];
+  uncategorised: Transaction[];
 }
 
 export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
@@ -270,7 +273,7 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
       const transactions = open.length ? await r.transactionsForOpen() : [];
       const transfers = open.some((item) => item.kind === 'inferred_transfer') ? await r.transfersForOpen() : [];
       const observations = open.some((item) => item.kind === 'unknown_account') ? await r.observationsForOpen() : [];
-      const categories = await r.categoryReview();
+      const categories = await r.categoriesForReview();
       return { open, transactions, transfers, observations, categories };
     }),
   ]);
@@ -288,7 +291,10 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
       observation: observations.get(item.observationId ?? '') ?? null,
     };
   });
-  return { lookups, entries, unknown: queue.categories.unknown, guessed: queue.categories.guessed };
+  return { lookups, entries,
+    guessed: queue.categories.filter(tx => tx.categoryId !== null),
+    uncategorised: queue.categories.filter(tx => tx.categoryId === null),
+  };
 }
 
 // -- Settings -------------------------------------------------------------------------
@@ -422,5 +428,5 @@ export async function loadStacks(ctx: EngineContext, period: Period): Promise<St
 
 /** Spending transactions behind one stack (drill-down). */
 export async function loadCategoryPayments(ctx: EngineContext, period: Period, categoryId: Id): Promise<Transaction[]> {
-  return repos(ctx.db).transactions.find({ from: period.from, to: period.to, flows: ['expense'], categoryId, limit: 100 });
+  return repos(ctx.db).transactions.find({ from: period.from, to: period.to, flows: ['expense'], categoryId: categoryId === UNCATEGORISED_EXPENSES ? null : categoryId, limit: 100 });
 }

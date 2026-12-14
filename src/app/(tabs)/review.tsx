@@ -16,7 +16,6 @@ import {
   confirmTransfer,
   correctCategory,
   createCategoryForTransaction,
-  markAllUnknownOtherExpense,
   markAsTransfer,
   unlinkTransfer,
 } from '../../services/ledger';
@@ -215,21 +214,17 @@ interface PieControls extends Wheel {
 }
 
 /**
- * One expense waiting on a category decision: unknown (app had no idea) or
- * guessed (app picked from keywords). Hold the payment and throw it into a
- * pie slice, tap It's right on a guess, or use the category grid.
+ * Assign a missing category or review a keyword guess.
  */
 const CategoryReviewCard = memo(function CategoryReviewCard({
   tx,
   lookups,
   now,
-  variant,
   pie,
 }: {
   tx: Transaction;
   lookups: Lookups;
   now: number;
-  variant: 'unknown' | 'guessed';
   pie: PieControls;
 }) {
   const [picking, setPicking] = useState(false);
@@ -280,7 +275,7 @@ const CategoryReviewCard = memo(function CategoryReviewCard({
   });
 
   return (
-    <Card testID={variant === 'unknown' ? `uncat-${tx.id}` : `guessed-${tx.id}`}>
+    <Card testID={`${tx.categoryId === null ? "uncategorised" : "guessed"}-${tx.id}`}>
       <GestureDetector gesture={gesture}>
         <View collapsable={false}>
           <TransactionRow tx={tx} lookups={lookups} now={now} draggable={pie.enabled} />
@@ -292,13 +287,13 @@ const CategoryReviewCard = memo(function CategoryReviewCard({
         <CategoryPicker
           categories={[...lookups.categories.values()]}
           kind="expense"
-          value={variant === 'guessed' ? tx.categoryId : null}
+          value={tx.categoryId}
           onCreate={(name) => pie.create(tx.id, name)}
           onChange={(categoryId) => choose(lookups.categories.get(categoryId))}
         />
       ) : (
         <View style={styles.actions}>
-          {variant === 'guessed' && tx.categoryId ? (
+          {tx.categoryId ? (
             <Button
               disabled={busy}
               label="It’s right"
@@ -315,7 +310,7 @@ const CategoryReviewCard = memo(function CategoryReviewCard({
 });
 
 type ReviewSection = {
-  key: Group | 'purposes' | 'guessed';
+  key: Group | 'guessed' | 'uncategorised';
   label: string;
   title: string;
   data: (ReviewEntry | Transaction)[];
@@ -339,7 +334,6 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   const saving = useRef(new Set<Id>());
   const act = useLedgerAction<ReviewData>('review');
   const snack = useSnack();
-  const [markingAll, setMarkingAll] = useState(false);
   const fingerX = useSharedValue(0);
   const fingerY = useSharedValue(0);
   const visible = useSharedValue(false);
@@ -351,8 +345,8 @@ function ReviewQueue({ data }: { data: ReviewData }) {
     try {
       const result = await act((ctx) => correctCategory(ctx, id, category.id), (current) => ({
         ...current,
-        unknown: current.unknown.filter(t => t.id !== id),
         guessed: current.guessed.filter(t => t.id !== id),
+        uncategorised: current.uncategorised.filter(t => t.id !== id),
       }));
       if (result.ok) {
         haptic('confirm');
@@ -384,31 +378,18 @@ function ReviewQueue({ data }: { data: ReviewData }) {
       key, label: GROUP_TITLE[key], title: GROUP_TITLE[key], data: groups[key],
     }));
     result.push(
-      { key: 'purposes', label: 'Unknown purposes', title: 'Unknown merchants & purposes', data: data.unknown },
+      { key: 'uncategorised', label: 'Uncategorised', title: 'Uncategorised expenses', data: data.uncategorised },
       { key: 'guessed', label: 'Guessed', title: 'Guessed categories', data: data.guessed },
     );
     return result.filter((section) => section.data.length > 0);
   }, [data]);
-  const total = data.entries.length + data.unknown.length + data.guessed.length;
+  const total = data.entries.length + data.guessed.length + data.uncategorised.length;
   const selected = sections.find((section) => section.key === filter);
   if (filter !== 'all' && !selected) setFilter('all');
 
   if (total === 0) {
     return <EmptyState testID="review-empty" art="reviewClear" title="All clear" body="Nothing needs review." />;
   }
-
-  const makeAllOther = async () => {
-    if (markingAll) return;
-    setMarkingAll(true);
-    const result = await act((ctx) => markAllUnknownOtherExpense(ctx));
-    setMarkingAll(false);
-    if (result.ok) {
-      haptic('confirm');
-      snack(`${result.value} marked as Other expense`);
-    } else {
-      snack(result.error);
-    }
-  };
 
   return (
     <View
@@ -423,34 +404,21 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         key={filter}
         sections={selected ? [selected] : sections}
         keyExtractor={(row) => 'item' in row ? row.item.id : row.id}
-        renderItem={({ item, section }) => 'item' in item ? (
+        renderItem={({ item }) => 'item' in item ? (
           <EntryCard e={item} lookups={data.lookups} now={now} />
         ) : (
           <CategoryReviewCard
             tx={item}
             lookups={data.lookups}
             now={now}
-            variant={section.key === 'guessed' ? 'guessed' : 'unknown'}
             pie={pie}
           />
         )}
         renderSectionHeader={({ section }) => (
           <View>
             <SectionHead title={section.title} trailing={<Txt variant="meta" tone="review">{section.data.length}</Txt>} />
-            {section.key === 'purposes' ? (
-              <View style={styles.sectionActions}>
-                <Txt variant="caption" tone="inkSoft">
-                  {enabled ? 'Hold a payment and slide to an icon. Release in the center to cancel.' : 'Choose a category for each payment.'}
-                </Txt>
-                <Button
-                  kind="secondary"
-                  label="Make all Other expense"
-                  busy={markingAll}
-                  disabled={markingAll}
-                  onPress={() => void makeAllOther()}
-                  testID="make-all-other"
-                />
-              </View>
+            {section.key === 'uncategorised' ? (
+              <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>Choose a category for each expense.</Txt>
             ) : null}
             {section.key === 'guessed' ? (
               <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>
@@ -480,7 +448,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         windowSize={5}
         keyboardShouldPersistTaps="handled"
       />
-      {enabled && (data.unknown.length + data.guessed.length > 0) ? <CategoryPie wheel={pie} /> : null}
+      {enabled && (data.guessed.length + data.uncategorised.length > 0) ? <CategoryPie wheel={pie} /> : null}
     </View>
   );
 }
@@ -509,6 +477,5 @@ const styles = StyleSheet.create({
   card: { paddingTop: space.md, gap: space.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  sectionActions: { gap: space.sm, paddingBottom: space.sm, alignItems: 'flex-start' },
   sectionHint: { paddingBottom: space.sm },
 });

@@ -49,6 +49,7 @@ class ExpoExecutor implements SqlExecutor {
  */
 class ExpoSqlCipherDriver extends ExpoExecutor implements SqlDriver {
   private readonly mutex = new Mutex();
+  private closed = false;
 
   override run(sql: string, params?: readonly SqlValue[]) {
     return this.mutex.lock(() => super.run(sql, params));
@@ -74,7 +75,11 @@ class ExpoSqlCipherDriver extends ExpoExecutor implements SqlDriver {
   }
 
   async close(): Promise<void> {
-    await this.db.closeAsync();
+    await this.mutex.lock(async () => {
+      if (this.closed) return;
+      await this.db.closeAsync();
+      this.closed = true;
+    });
   }
 }
 

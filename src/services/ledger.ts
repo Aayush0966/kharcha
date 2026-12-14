@@ -3,8 +3,9 @@ import type { Account, AccountKind, Category, CategorySource, Flow, Id, Transact
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
 import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
-import { inferCounterpart, linkTransfer, resolveMerchant, type Ops } from '../engine/links';
+import { inferCounterpart, linkTransfer, resolveMerchant, tryMatchTransfer, type Ops } from '../engine/links';
 import { normalizeLabel } from '../engine/text';
+import { ownedStatementWallet } from '../engine/walletRecipient';
 import type { SqlExecutor } from '../storage/driver';
 import { repos } from '../storage/repositories';
 
@@ -55,6 +56,7 @@ export async function createAccount(ctx: EngineContext, input: NewAccount): Prom
       currency: 'NPR',
       numberHint: hint,
       openingBalanceMinor: minor(input.openingBalanceMinor ?? 0),
+      openingBalanceAt: null,
       archived: false,
       createdAt: at,
       updatedAt: at,
@@ -139,7 +141,7 @@ async function insertManual(
     }
   }
   if (!categoryId && (flow === 'expense' || flow === 'income')) categorySource = 'fallback';
-  categoryId ??= flow === 'expense' ? CATEGORY.otherExpense : flow === 'income' ? CATEGORY.otherIncome : null;
+  categoryId ??= flow === 'income' ? CATEGORY.otherIncome : null;
 
   const at = o.now();
   const tx: Transaction = {
@@ -182,17 +184,41 @@ export function addIncome(ctx: EngineContext, e: ManualEntry): Promise<Transacti
  * from the payee's merchant history or keywords; a row the user should look
  * at again is easy to find by its "Imported" note.
  */
-export function addImported(
-  ctx: EngineContext,
+export async function saveImported(
+  o: Ops,
   rows: readonly (ManualEntry & { direction: 'debit' | 'credit' })[],
+  opening?: { accountId: Id; amountMinor: number; at: number },
+  fingerprintPhone?: EngineContext['fingerprintPhone'],
 ): Promise<number> {
-  return inTx(ctx, async (o) => {
-    for (const e of rows) {
-      if (e.direction === 'debit') await insertManual(o, e, 'debit', 'expense', e.counterparty ? 'purchase' : 'other');
-      else await insertManual(o, e, 'credit', 'income', 'income');
+  if (opening) {
+    const account = await o.r.accounts.get(opening.accountId);
+    if (!account || account.archived) throw new LedgerError('Choose an active account.');
+    if (account.openingBalanceMinor !== 0 || account.openingBalanceAt !== null) {
+      throw new LedgerError('This account already has an opening balance. Import without changing it.');
     }
-    return rows.length;
-  });
+    if (!Number.isSafeInteger(opening.at) || opening.at > o.now()) {
+      throw new LedgerError('The opening balance needs a valid statement start date.');
+    }
+    await o.r.accounts.update(account.id, {
+      openingBalanceMinor: minor(opening.amountMinor), openingBalanceAt: opening.at,
+    }, o.now());
+  }
+  for (const e of rows) {
+    if (e.direction === 'debit') {
+      const target = await ownedStatementWallet(o.r, e.accountId, e.counterparty ?? null, fingerprintPhone);
+      if (!target) {
+        await insertManual(o, e, 'debit', 'expense', e.counterparty ? 'purchase' : 'other');
+        continue;
+      }
+      const debit = await insertManual(
+        o, { ...e, categoryId: CATEGORY.transfer, categorySource: 'kind' }, 'debit', 'internal_transfer', 'wallet_load',
+      );
+      if (!(await tryMatchTransfer(o, debit, target.id))) {
+        await inferCounterpart(o, debit, target, 'wallet_recipient');
+      }
+    } else await insertManual(o, e, 'credit', 'income', 'income');
+  }
+  return rows.length;
 }
 
 export interface ManualTransfer {
@@ -285,28 +311,6 @@ export async function correctCategory(ctx: EngineContext, id: Id, categoryId: Id
     if (!tx) throw new LedgerError('Unknown transaction.');
     if (!(await o.r.categories.exists(categoryId))) throw new LedgerError('Unknown category.');
     await applyCategory(o, tx, categoryId);
-  });
-}
-
-/**
- * Clears the unknown-purpose queue in one go: every expense the app filed
- * under Other expense for lack of a better idea is confirmed as Other
- * expense by the user. Merchants do not learn from this — a bulk dump is
- * not a statement about each payee. Returns how many were marked.
- */
-export async function markAllUnknownOtherExpense(ctx: EngineContext): Promise<number> {
-  return inTx(ctx, async (o) => {
-    const { unknown } = await o.r.reviews.categoryReview();
-    const at = o.now();
-    for (const tx of unknown) {
-      await o.r.transactions.update(
-        tx.id,
-        { categoryId: CATEGORY.otherExpense, categorySource: 'user', confidence: 'user_verified' },
-        at,
-      );
-      await o.r.corrections.record(o.newId(), tx.id, 'category', tx.categoryId, CATEGORY.otherExpense, at);
-    }
-    return unknown.length;
   });
 }
 
@@ -417,7 +421,8 @@ export async function unlinkTransfer(ctx: EngineContext, transferId: Id): Promis
         {
           transferId: null,
           flow: leg.direction === 'debit' ? 'expense' : 'income',
-          categoryId: leg.direction === 'debit' ? CATEGORY.otherExpense : CATEGORY.otherIncome,
+          categoryId: leg.direction === 'credit' ? CATEGORY.otherIncome : null,
+          categorySource: 'fallback',
           confidence: 'user_verified',
         },
         at,
@@ -495,8 +500,9 @@ export async function accountBalance(ctx: EngineContext, accountId: Id): Promise
   if (!account) throw new LedgerError('Unknown account.');
   const row = await ctx.db.first<{ net: number | null }>(
     `SELECT SUM(CASE WHEN direction = 'credit' THEN amount_minor ELSE -amount_minor END) AS net
-     FROM transactions WHERE account_id = ? AND deleted = 0`,
-    [accountId],
+     FROM transactions WHERE account_id = ? AND deleted = 0
+     ${account.openingBalanceAt === null ? '' : 'AND occurred_at >= ?'}`,
+    account.openingBalanceAt === null ? [accountId] : [accountId, account.openingBalanceAt],
   );
   return minor(account.openingBalanceMinor + (row?.net ?? ZERO));
 }

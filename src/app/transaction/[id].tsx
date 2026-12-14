@@ -4,6 +4,7 @@ import { Alert, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { formatMinor, parseAmountToMinor } from '../../domain/money';
+import { statementWalletRecipient } from '../../engine/walletRecipient';
 import { clockTime, shortDate } from '../../domain/time';
 import { loadRefundCandidates, loadTransaction } from '../../features/loaders';
 import {
@@ -136,10 +137,13 @@ export default function TransactionScreen() {
   const tail = d.observations.find(o => o.referenceTail)?.referenceTail;
   const phone = d.observations.find(o => o.recipientPhone)?.recipientPhone;
   const hint = d.observations.find(o => o.counterpartyHint)?.counterpartyHint;
-  const recipient = phone ?? (hint ? `•••• ${hint}` : null);
+  // Older statement imports store the bank's wallet remark as the counterparty.
+  const walletRemark = statementWalletRecipient(tx.counterparty);
+  const recipient = phone ?? walletRemark?.phone ?? (hint ? `•••• ${hint}` : null);
   const otherAccount = d.otherLeg ? l.accounts.get(d.otherLeg.accountId) : undefined;
   const fromAccount = tx.direction === 'debit' ? account : otherAccount;
   const toAccount = tx.direction === 'debit' ? otherAccount : account;
+  const sentTo = [toAccount?.name ?? (walletRemark ? null : tx.counterparty), recipient].filter(Boolean).join(' · ');
 
   return (
     <Screen header={<TopBar title="Transaction" />} testID="transaction-screen">
@@ -244,20 +248,19 @@ export default function TransactionScreen() {
       <SectionHead title="Details" />
       <Fact term="Date" value={`${shortDate(tx.occurredAt, now)}, ${clockTime(tx.occurredAt)}`} mono />
       <Fact term={tx.direction === 'debit' ? 'Paid from' : 'Account'} value={accountLabel(account, l.institutions)} />
-      {tx.direction === 'debit' && (tx.counterparty || recipient || toAccount) ? (
-        <Fact term="Sent to" value={[toAccount?.name ?? tx.counterparty, recipient].filter(Boolean).join(' · ')} />
-      ) : null}
+      {tx.direction === 'debit' && sentTo ? <Fact term="To" value={sentTo} selectable /> : null}
       {tx.flow === 'expense' || tx.flow === 'income' || isOffset ? (
         <Highlight watch={tx.categoryId}>
           <Fact term="Category" value={categoryName(tx.categoryId, l)} />
         </Highlight>
       ) : null}
       <Fact term="Type" value={KIND_LABEL[tx.kind]} />
+      {tx.statementAt != null ? <Fact term="Statement date" value={shortDate(tx.statementAt, now)} mono /> : null}
       <Fact term="Recorded" value={originDetail(tx)} />
       {reference || tail ? <Fact term="Reference" value={reference ?? `••••${tail}`} mono selectable /> : null}
       {tx.note ? <Fact term="Note" value={tx.note} /> : null}
       {d.corrections > 0 ? <Fact term="Corrections" value={`${d.corrections} by you`} mono /> : null}
-      {d.merchant ? (
+      {d.merchant && !(walletRemark && d.merchant.name === tx.counterparty) ? (
         <Button kind="quiet" icon="chevron" label={`About ${d.merchant.name}`} onPress={() => router.push(`/merchant/${d.merchant!.id}`)} />
       ) : null}
 
@@ -344,8 +347,11 @@ export default function TransactionScreen() {
           <Button
             kind="quiet"
             icon="transfer"
-            label="This moved money between my accounts"
-            onPress={() => setEditing(editing === 'transfer' ? null : 'transfer')}
+            label={d.suggestedWallet ? 'Move to ' + d.suggestedWallet.name + ' as a transfer' : 'This moved money between my accounts'}
+            onPress={() => {
+              if (editing !== 'transfer' && d.suggestedWallet) setTransferTo(d.suggestedWallet.id);
+              setEditing(editing === 'transfer' ? null : 'transfer');
+            }}
             testID="mark-transfer"
           />
           {editing === 'transfer' ? (

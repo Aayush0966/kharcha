@@ -5,4 +5,5 @@ export interface EngineContext {
   db: SqlDriver;
   newId: () => string;
   now: () => number;
+  fingerprintPhone?: (number: string) => Promise<string | null>;
 }

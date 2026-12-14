@@ -334,6 +334,30 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'dated_opening_balances',
+    async up(tx) {
+      await tx.exec('ALTER TABLE accounts ADD COLUMN opening_balance_at INTEGER');
+    },
+  },
+  {
+    version: 10,
+    name: 'keep_unknown_expenses_uncategorised',
+    async up(tx) {
+      await tx.exec(`
+        UPDATE transactions SET category_id = NULL
+        WHERE deleted = 0 AND flow = 'expense' AND category_id = 'other_expense' AND category_source = 'fallback';
+      `);
+    },
+  },
+  {
+    version: 11,
+    name: 'statement_reconciliation',
+    async up(tx) {
+      await tx.exec('ALTER TABLE transactions ADD COLUMN statement_at INTEGER');
+    },
+  },
 ];
 
 export class MigrationError extends Error {

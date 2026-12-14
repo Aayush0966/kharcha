@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 
 import type { EngineContext } from '../engine/context';
 import { setSetting, SETTING } from '../services/manage';
@@ -56,6 +56,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
     setVersion(next);
     return next;
   }, []);
+  const erasing = useRef(false);
   const ctxRef = useRef<EngineContext | null>(null);
   const recovery = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
 
@@ -80,16 +81,26 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   useEffect(open, [open]);
 
   const eraseAll = useCallback(async () => {
-    const ctx = ctxRef.current;
+    if (erasing.current) return;
+    erasing.current = true;
     ctxRef.current = null;
     const task = recovery.current;
     task?.controller.abort();
     setBoot({ state: 'loading' });
-    await task?.done;
-    if (ctx) await ctx.db.close();
-    await backend.erase();
-    changed();
-    open(true);
+    try {
+      await task?.done;
+      await backend.erase();
+      changed();
+      open(true);
+    } catch {
+      setBoot({
+        state: 'error',
+        message: 'Could not finish erasing the ledger. Close and reopen Kharcha, or tap Try again to open your data. No erase will be retried automatically.',
+        canWipe: false,
+      });
+    } finally {
+      erasing.current = false;
+    }
   }, [backend, open, changed]);
 
   // Stable while the ledger is unchanged, so a theme change does not re-render every ledger consumer.
@@ -143,11 +154,11 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
           <Button
             kind="danger"
             label="Erase local data and start over"
-            onPress={async () => {
-              await backend.erase();
-              setBoot({ state: 'loading' });
-              open(true);
-            }}
+            onPress={() => Alert.alert(
+              'Erase local data?',
+              'This permanently deletes the ledger on this phone.',
+              [{ text: 'Cancel', style: 'cancel' }, { text: 'Erase', style: 'destructive', onPress: () => void eraseAll() }],
+            )}
           />
         ) : (
           <Button

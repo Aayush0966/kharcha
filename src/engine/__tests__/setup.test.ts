@@ -3,6 +3,7 @@ import { parseLocalDate, threeMonthsAgoNpt } from '../../domain/time';
 import { MIGRATIONS, migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
+import { addExpense, createAccount } from '../../services/ledger';
 import { categoryAt } from '../../ui/categoryDrop';
 import { categorizeByKeywords } from '../categorizer';
 
@@ -43,4 +44,23 @@ test('only dropping inside a category tile commits a selection', () => {
   expect(categoryAt(tiles, 130, 80)).toBe('emi');
   expect(categoryAt(tiles, 96, 56)).toBe('food');
   expect(categoryAt(tiles, 10, 104)).toBeNull();
+});
+
+test('upgrading queues previous automatic Other expense but keeps an explicit Other expense choice', async () => {
+  const db = NodeSqliteDriver.open();
+  try {
+    await migrate(db, MIGRATIONS.slice(0, 9));
+    let id = 0;
+    const ctx = { db, newId: () => String(++id), now: () => 100 };
+    const a = await createAccount(ctx, { name: 'Cash', kind: 'cash', institutionId: null });
+    const guessed = await addExpense(ctx, { accountId: a.id, amountMinor: 200, occurredAt: 100, categoryId: CATEGORY.otherExpense, categorySource: 'fallback' });
+    const chosen = await addExpense(ctx, { accountId: a.id, amountMinor: 300, occurredAt: 100, categoryId: CATEGORY.otherExpense });
+    await migrate(db);
+    const r = repos(db);
+    expect(await r.transactions.get(guessed.id)).toMatchObject({ categoryId: null, amountMinor: 200 });
+    expect(await r.transactions.get(chosen.id)).toMatchObject({ categoryId: CATEGORY.otherExpense, amountMinor: 300 });
+    expect((await r.reviews.categoriesForReview()).map(t => t.id)).toEqual([guessed.id]);
+  } finally {
+    await db.close();
+  }
 });

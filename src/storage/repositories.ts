@@ -54,6 +54,7 @@ function toAccount(r: Row): Account {
     currency: 'NPR',
     numberHint: sn(r.number_hint),
     openingBalanceMinor: m(r.opening_balance_minor),
+    openingBalanceAt: r.opening_balance_at == null ? null : n(r.opening_balance_at),
     archived: b(r.archived),
     createdAt: n(r.created_at),
     updatedAt: n(r.updated_at),
@@ -81,6 +82,7 @@ function toTransaction(r: Row): Transaction {
     confidence: s(r.confidence) as Confidence,
     linkedTransactionId: sn(r.linked_transaction_id),
     transferId: sn(r.transfer_id),
+    statementAt: r.statement_at == null ? null : n(r.statement_at),
     capture: sn(r.capture) as Transaction['capture'],
     deleted: b(r.deleted),
     createdAt: n(r.created_at),
@@ -208,7 +210,7 @@ export function accountsRepo(x: SqlExecutor) {
     async insert(a: Account): Promise<void> {
       await x.run(
         `INSERT INTO accounts (id, institution_id, name, kind, currency, number_hint, opening_balance_minor,
-           archived, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           archived, created_at, updated_at, opening_balance_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           a.id,
           a.institutionId,
@@ -220,6 +222,7 @@ export function accountsRepo(x: SqlExecutor) {
           a.archived ? 1 : 0,
           a.createdAt,
           a.updatedAt,
+          a.openingBalanceAt,
         ],
       );
     },
@@ -242,7 +245,7 @@ export function accountsRepo(x: SqlExecutor) {
     },
     async update(
       id: Id,
-      patch: Partial<Pick<Account, 'name' | 'numberHint' | 'archived' | 'openingBalanceMinor' | 'institutionId' | 'kind'>>,
+      patch: Partial<Pick<Account, 'name' | 'numberHint' | 'archived' | 'openingBalanceMinor' | 'openingBalanceAt' | 'institutionId' | 'kind'>>,
       at: number,
     ): Promise<void> {
       const cols: Record<string, string> = {
@@ -250,6 +253,7 @@ export function accountsRepo(x: SqlExecutor) {
         numberHint: 'number_hint',
         archived: 'archived',
         openingBalanceMinor: 'opening_balance_minor',
+        openingBalanceAt: 'opening_balance_at',
         institutionId: 'institution_id',
         kind: 'kind',
       };
@@ -352,7 +356,7 @@ export interface TransactionQuery {
   excludeIds?: readonly Id[];
   withoutTransfer?: boolean;
   withRecipientHint?: boolean;
-  categoryId?: Id;
+  categoryId?: Id | null;
   merchantId?: Id;
   /** Case-insensitive match on counterparty or note. */
   search?: string;
@@ -464,7 +468,8 @@ export function transactionsRepo(x: SqlExecutor) {
       eq('amount_minor = ?', q.amountMinor);
       eq('occurred_at >= ?', q.from);
       eq('occurred_at < ?', q.to);
-      eq('category_id = ?', q.categoryId);
+      if (q.categoryId === null) where.push('category_id IS NULL');
+      else eq('category_id = ?', q.categoryId);
       eq('merchant_id = ?', q.merchantId);
       if (q.search !== undefined && q.search.trim() !== '') {
         const like = `%${q.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -499,6 +504,9 @@ export function transactionsRepo(x: SqlExecutor) {
         p,
       );
       return rows.map(toTransaction);
+    },
+    async confirmStatement(id: Id, at: number): Promise<void> {
+      await x.run('UPDATE transactions SET statement_at = ? WHERE id = ? AND statement_at IS NULL AND deleted = 0', [at, id]);
     },
     /** Refunds/reversals pointing at any of `ids`. */
     async offsetsFor(ids: readonly Id[]): Promise<Transaction[]> {
@@ -655,6 +663,15 @@ export function observationsRepo(x: SqlExecutor) {
         sourceFingerprint,
       ]);
       return r !== null && r !== undefined;
+    },
+    /** Financial SMS already captured on this account, including secondary evidence. */
+    async statementSms(accountId: Id, from: number, to: number): Promise<SmsObservation[]> {
+      return (await x.all<Row>(
+        "SELECT o.* FROM sms_observations o JOIN transactions t ON t.id = o.transaction_id " +
+        "WHERE t.account_id = ? AND t.deleted = 0 AND o.source_type = 'sms' " +
+        "AND o.status IN ('linked','duplicate') AND o.received_at >= ? AND o.received_at < ?",
+        [accountId, from, to],
+      )).map(toObservation);
     },
     /** Every observation supporting a transaction (linked first, then duplicates), oldest first. */
     async forTransaction(transactionId: Id): Promise<SmsObservation[]> {
@@ -827,15 +844,13 @@ export function reconciliationRepo(x: SqlExecutor) {
   };
 }
 
-// Also used by the Overview badge so it counts the same queue Review displays.
-// Unknown: the app had no idea and filed it under Other expense.
+// Keep category work and explicit ledger checks from showing the same expense twice.
 // Guessed: the app picked a category from keywords; the user has not checked it.
 const notInOpenReview = `id NOT IN (
     SELECT transaction_id FROM review_items WHERE status = 'open' AND transaction_id IS NOT NULL
   )`;
-const unknownForReview = `
-  deleted = 0 AND flow = 'expense' AND category_id = 'other_expense'
-  AND confidence <> 'user_verified'
+const uncategorisedForReview = `
+  deleted = 0 AND flow = 'expense' AND category_id IS NULL
   AND ${notInOpenReview}`;
 const guessedForReview = `
   deleted = 0 AND flow = 'expense' AND category_source = 'keyword'
@@ -874,8 +889,7 @@ export function reviewRepo(x: SqlExecutor) {
     async countPending(): Promise<number> {
       const row = await x.first<{ count: number }>(
         `SELECT (SELECT COUNT(*) FROM review_items WHERE status = 'open') +
-                (SELECT COUNT(*) FROM transactions WHERE ${unknownForReview}) +
-                (SELECT COUNT(*) FROM transactions WHERE ${guessedForReview}) AS count`,
+                (SELECT COUNT(*) FROM transactions WHERE (${uncategorisedForReview}) OR (${guessedForReview})) AS count`,
       );
       return row?.count ?? 0;
     },
@@ -922,17 +936,11 @@ export function reviewRepo(x: SqlExecutor) {
         ids,
       )).map((row) => ({ reviewId: s(row.review_id), observation: toObservation(row) }));
     },
-    /** Expenses waiting on a category decision, split unknown vs guessed, in one read. */
-    async categoryReview(): Promise<{ unknown: Transaction[]; guessed: Transaction[] }> {
-      const rows = await x.all<Row>(
-        `SELECT *, CASE WHEN ${guessedForReview} THEN 1 ELSE 0 END AS guessed FROM transactions
-         WHERE (${unknownForReview}) OR (${guessedForReview})
+    async categoriesForReview(): Promise<Transaction[]> {
+      return (await x.all<Row>(
+        `SELECT * FROM transactions WHERE (${uncategorisedForReview}) OR (${guessedForReview})
          ORDER BY occurred_at DESC, id DESC`,
-      );
-      const unknown: Transaction[] = [];
-      const guessed: Transaction[] = [];
-      for (const row of rows) (n(row.guessed) === 1 ? guessed : unknown).push(toTransaction(row));
-      return { unknown, guessed };
+      )).map(toTransaction);
     },
     async get(id: Id): Promise<ReviewItem | null> {
       const r = await x.first<Row>('SELECT * FROM review_items WHERE id = ?', [id]);
