@@ -30,7 +30,7 @@ jobs:
           set +o pipefail
           yes | "$sdkmanager_bin" --licenses >/dev/null
           set -o pipefail
-          "$sdkmanager_bin" --channel=3 "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+          "$sdkmanager_bin" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
       - run: pnpm install --frozen-lockfile
       - name: Generate native production project
         run: |
