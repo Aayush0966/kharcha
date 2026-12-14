@@ -20,6 +20,7 @@ import type {
 } from '../domain/models';
 import type { Minor } from '../domain/money';
 import type { Period } from '../domain/time';
+import { readBudget } from '../engine/analytics';
 import { spendingWithCertainty, type SpendingWithCertainty } from '../engine/certainty';
 import { spendingForPeriod } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
@@ -57,19 +58,21 @@ export interface OverviewData {
   spending: SpendingWithCertainty;
   recent: Transaction[];
   openReviewCount: number;
+  budget: Minor | null;
   coverage: AccountActivity[];
 }
 
 export async function loadOverview(ctx: EngineContext, period: Period): Promise<OverviewData> {
   const r = repos(ctx.db);
-  const [lookups, spending, recent, openReviewCount, coverage] = await Promise.all([
+  const [lookups, spending, recent, openReviewCount, coverage, budget] = await Promise.all([
     loadLookups(ctx),
     spendingWithCertainty(ctx.db, period),
     r.transactions.find({ from: period.from, to: period.to, limit: 6 }),
     r.reviews.countPending(),
     r.insights.accountActivity(period.from, period.to),
+    readBudget(ctx, period),
   ]);
-  return { lookups, spending, recent, openReviewCount, coverage };
+  return { lookups, spending, recent, openReviewCount, coverage, budget };
 }
 
 // -- Activity ------------------------------------------------------------------
@@ -93,7 +96,9 @@ export interface ActivityFilter {
   period: Period | null;
 }
 
-export async function loadActivity(ctx: EngineContext, f: ActivityFilter): Promise<{ lookups: Lookups; items: Transaction[] }> {
+export const ACTIVITY_PAGE_SIZE = 100;
+
+export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page = 0) {
   const r = repos(ctx.db);
   const [lookups, items] = await Promise.all([
     loadLookups(ctx),
@@ -105,10 +110,11 @@ export async function loadActivity(ctx: EngineContext, f: ActivityFilter): Promi
       categoryId: f.categoryId ?? undefined,
       from: f.period?.from,
       to: f.period?.to,
-      limit: 300,
+      limit: ACTIVITY_PAGE_SIZE + 1,
+      offset: page * ACTIVITY_PAGE_SIZE,
     }),
   ]);
-  return { lookups, items };
+  return { lookups, items: items.slice(0, ACTIVITY_PAGE_SIZE), hasMore: items.length > ACTIVITY_PAGE_SIZE };
 }
 
 // -- Transaction detail ----------------------------------------------------------
@@ -197,18 +203,16 @@ export interface AccountsData {
   activity: Map<Id, AccountActivity>;
   phones: PhoneNumber[];
   links: AccountPhoneLink[];
-  unresolved: SmsObservation[];
 }
 
 export async function loadAccounts(ctx: EngineContext, period: Period): Promise<AccountsData> {
   const r = repos(ctx.db);
-  const [lookups, accounts, activity, phones, links, unresolved] = await Promise.all([
+  const [lookups, accounts, activity, phones, links] = await Promise.all([
     loadLookups(ctx),
     r.accounts.listAll(),
     r.insights.accountActivity(period.from, period.to),
     r.phones.list(),
     r.phones.links(),
-    r.observations.listUnresolved(),
   ]);
   const balances = new Map<Id, Minor>();
   for (const a of accounts) balances.set(a.id, await accountBalance(ctx, a.id));
@@ -219,7 +223,6 @@ export async function loadAccounts(ctx: EngineContext, period: Period): Promise<
     activity: new Map(activity.map((x) => [x.accountId, x])),
     phones,
     links,
-    unresolved,
   };
 }
 

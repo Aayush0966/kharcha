@@ -11,6 +11,7 @@ import {
   resetNativeSmsState,
   resumeNativeImport,
   setNativeTrackingEnabled,
+  setNativeIntakeSources,
   startNativeImport,
 } from '../native';
 
@@ -33,4 +34,8 @@ test('native wrappers tolerate an installed bridge missing newer methods', async
   await expect(resetNativeSmsState()).resolves.toBeUndefined();
   expect(() => onNativePending(jest.fn())).not.toThrow();
   expect(() => onNativeImportProgress(jest.fn())).not.toThrow();
+});
+
+test('an older bridge cannot silently claim to have synced account sources', async () => {
+  await expect(setNativeIntakeSources(['gibl'], [])).rejects.toThrow('newer Kharcha build');
 });

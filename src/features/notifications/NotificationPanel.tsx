@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 
-import type { NativeNotificationApp, NotificationOutcome } from '../../../modules/kharcha-sms-parser';
+import type { NotificationOutcome } from '../../../modules/kharcha-sms-parser';
 import { shortDate } from '../../domain/time';
 import { NOTIFICATION_STATE_LABEL } from '../../permissions/notificationAccess';
 import { useNotificationTracking } from '../../state/NotificationProvider';
@@ -12,6 +12,7 @@ import { Fact } from '../../ui/Facts';
 import { Rule } from '../../ui/Rule';
 import { useSnack } from '../../ui/Snackbar';
 import { Txt } from '../../ui/Text';
+import { BUILD_PROBLEM_TEXT, isRestricted, notificationBuildProblem, RESTRICTED_TEXT } from '../../permissions/diagnostics';
 
 const OUTCOME_LABEL: Record<NotificationOutcome, string> = {
   processed: 'Financial notification processed',
@@ -35,20 +36,36 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
   const s = n.status;
   const state = n.state;
 
-  if (state.kind === 'unavailable' || !s) {
+  if (state.kind === 'checking') return <Txt tone="inkSoft">Checking notification access…</Txt>;
+  if (state.kind === 'check_failed') {
     return (
-      <Txt variant="body" tone="inkSoft">
-        This build cannot read app notifications (it needs the Kharcha development or release build, not Expo Go).
+      <View style={styles.block}>
+        <Txt tone="review">Could not read notification status from Android.</Txt>
+        <Button label="Check again" kind="secondary" onPress={() => void n.refresh()} />
+      </View>
+    );
+  }
+  if (state.kind === 'unavailable' || !s) {
+    const problem = notificationBuildProblem(s);
+    return (
+      <Txt variant="body" tone="inkSoft" testID="notif-build-problem">
+        {problem ? BUILD_PROBLEM_TEXT[problem] : 'Android could not report notification support. Check access in system settings.'}
       </Txt>
     );
   }
+
+  const openAccess = async () => {
+    if (!(await n.openAccessSettings().catch(() => false))) {
+      snack('Open Android Settings and search for Notification access.');
+    }
+  };
 
   const toggle = async (on: boolean) => {
     try {
       await n.setTracking(on);
       if (on && !s.accessGranted) {
         snack('Now allow notification access for Kharcha');
-        await n.openAccessSettings();
+        await openAccess();
       } else {
         snack(on ? 'Notification tracking is on' : 'Tracking off. Everything already recorded stays.');
       }
@@ -57,22 +74,15 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
     }
   };
 
-  const select = async (app: NativeNotificationApp, on: boolean) => {
-    try {
-      const ok = await n.setAppSelected(app.packageName, on);
-      if (!ok) snack(`${app.displayName} is not installed, or its identity could not be checked`);
-    } catch (e) {
-      snack(e instanceof Error ? e.message : 'Could not change the app selection');
-    }
-  };
-
-  const installed = s.apps.filter((a) => a.installed || a.selected);
-  const missing = s.apps.filter((a) => !a.installed && !a.selected);
+  // Older native builds do not report `allowed`; treat their selection as the source of truth.
+  const mine = s.apps.filter((a) => a.allowed ?? a.selected);
+  const reading = mine.filter((a) => a.installed);
+  const missing = mine.filter((a) => !a.installed);
 
   return (
     <View style={styles.block}>
       <Txt variant="body" tone="inkSoft">
-        Android gives a notification reader access to every app’s notifications; it cannot be limited to chosen apps. Kharcha ignores, without reading, everything except the bank and wallet apps you switch on below, and from those it keeps only payment fields. Notification text, OTPs and other apps’ notifications are never stored.
+        Android gives a notification reader access to every app’s notifications; it cannot be limited to chosen apps. Kharcha ignores, without reading, everything except the apps of the banks and wallets you added as accounts, and from those it keeps only payment fields. Notification text, OTPs and other apps’ notifications are never stored.
       </Txt>
 
       <View style={styles.switchRow}>
@@ -97,15 +107,21 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
           <Txt variant="caption" tone="review">
             Notification access is not granted, or was removed. Kharcha reads nothing until you allow it in Android settings.
           </Txt>
+          {isRestricted(s.restrictedSettings) ? (
+            <Txt variant="caption" tone="review" testID="notif-restricted">
+              {RESTRICTED_TEXT}
+            </Txt>
+          ) : null}
           <View style={styles.actions}>
-            <Button label="Open notification access" icon="shield" onPress={() => void n.openAccessSettings()} testID="notif-open-access" />
+            <Button label="Open notification access" icon="shield" onPress={() => void openAccess()} testID="notif-open-access" />
           </View>
         </>
       ) : null}
       {state.kind === 'disconnected' ? (
-        <Txt variant="caption" tone="review">
-          Access is granted but Android has not connected Kharcha’s listener. It usually reconnects on its own; turning tracking off and on again also helps. Notifications posted while disconnected cannot be recovered once dismissed.
-        </Txt>
+        <>
+          <Txt variant="caption" tone="review">Android has granted access but the listener is disconnected. Dismissed notifications cannot be recovered.</Txt>
+          <Button label="Reconnect listener" kind="secondary" onPress={() => void n.setTracking(true).catch(() => snack('Could not reconnect. Check notification access.'))} />
+        </>
       ) : null}
       {s.accessGranted && !s.trackingEnabled ? (
         <Txt variant="caption" tone="inkMuted">
@@ -115,37 +131,29 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
 
       <Rule />
       <Txt variant="bodyStrong">Apps</Txt>
-      {installed.length === 0 ? (
-        <Txt variant="body" tone="inkSoft">
-          None of the supported apps (Global IME Smart Plus, eSewa, Khalti) is installed on this phone.
+      {mine.length === 0 ? (
+        <Txt variant="body" tone="inkSoft" testID="notif-no-account-apps">
+          None of your accounts has a supported app. Add a Global IME, Laxmi Sunrise, eSewa or Khalti account to read its app’s notifications.
         </Txt>
       ) : (
-        installed.map((a) => (
-          <View key={a.packageName} style={styles.app}>
+        reading.map((a) => (
+          <View key={a.packageName} style={styles.app} testID={`notif-app-${a.providerId}`}>
             <View style={styles.flex}>
               <Txt variant="body">{a.displayName}</Txt>
               <Txt variant="caption" tone="inkMuted">
                 {a.packageName}
               </Txt>
-              <Txt variant="caption" tone={a.signerMatches === false ? 'danger' : 'inkMuted'}>
+              <Txt variant="caption" tone={a.signerMatches === false || !a.selected ? 'danger' : 'inkMuted'}>
                 {[
-                  a.identity === 'signature_pinned' ? 'Publisher certificate verified' : 'Store package name; signer pinned on this phone when you turn it on',
-                  a.signerMatches === false ? 'signer changed since you turned it on: ignored until you turn it off and on' : null,
+                  a.selected && a.signerMatches !== false ? 'Linked to your account' : 'Identity check failed. Ignored',
+                  a.selected && a.signerMatches ? (a.identity === 'signature_pinned' ? 'publisher certificate verified' : 'signer pinned on this phone') : null,
+                  a.signerMatches === false ? 'signer changed since it was pinned: ignored until you remove and re-add the account' : null,
                   a.formatVerified ? 'notification format verified' : 'format not verified: entries stay provisional',
                 ]
                   .filter(Boolean)
                   .join(' · ')}
               </Txt>
             </View>
-            <Switch
-              value={a.selected}
-              disabled={!a.installed && !a.selected}
-              onValueChange={(v) => void select(a, v)}
-              accessibilityLabel={`Read ${a.displayName} notifications`}
-              trackColor={{ true: palette.accent, false: palette.ruleStrong }}
-              thumbColor={palette.raised}
-              testID={`notif-app-${a.providerId}`}
-            />
           </View>
         ))
       )}

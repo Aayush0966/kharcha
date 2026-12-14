@@ -5,15 +5,11 @@ import Animated from 'react-native-reanimated';
 import type { Id, SmsObservation } from '../../domain/models';
 import { formatMinor } from '../../domain/money';
 import { shortDate } from '../../domain/time';
-import { assignObservationAccount } from '../../services/ledger';
-import { useLedgerAction } from '../../state/useLedgerQuery';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { AccountPicker } from '../../ui/Pickers';
-import { useSnack } from '../../ui/Snackbar';
-import { haptic } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import type { Lookups } from '../loaders';
 
@@ -22,11 +18,17 @@ import type { Lookups } from '../loaders';
  * Shows only sanitised fields (sender ID, amount, last digits); the message
  * text itself was never stored.
  */
-export function UnknownAccount({ obs, lookups, now }: { obs: SmsObservation; lookups: Lookups; now: number }) {
+export function UnknownAccount({
+  obs, lookups, now, busy, onAssign,
+}: {
+  obs: SmsObservation;
+  lookups: Lookups;
+  now: number;
+  busy: boolean;
+  onAssign: (accountId: Id, remember: boolean) => void;
+}) {
   const { palette } = useTheme();
   const m = useMotion();
-  const act = useLedgerAction();
-  const snack = useSnack();
   const [open, setOpen] = useState(false);
   const [accountId, setAccountId] = useState<Id | null>(null);
   const [remember, setRemember] = useState(true);
@@ -60,19 +62,14 @@ export function UnknownAccount({ obs, lookups, now }: { obs: SmsObservation; loo
           )}
           <Button
             label="Assign"
-            disabled={!accountId}
-            onPress={async () => {
-              const r = await act((ctx) => assignObservationAccount(ctx, obs.id, accountId!, remember && !isNotification));
-              if (r.ok) {
-                haptic('confirm');
-                snack('Assigned to your account');
-              } else snack(r.error);
-            }}
+            disabled={!accountId || busy}
+            busy={busy}
+            onPress={() => { if (accountId) onAssign(accountId, remember && !isNotification); }}
           />
         </Animated.View>
       ) : (
         <View style={styles.actions}>
-          <Button kind="secondary" label="It’s my account" onPress={() => setOpen(true)} testID={`assign-${obs.id}`} />
+          <Button disabled={busy} kind="secondary" label="It’s my account" onPress={() => setOpen(true)} testID={`assign-${obs.id}`} />
         </View>
       )}
     </View>

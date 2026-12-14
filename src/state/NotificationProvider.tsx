@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
 import type { NativeNotificationStatus } from '../../modules/kharcha-sms-parser';
@@ -6,20 +6,21 @@ import {
   getNativeNotificationStatus,
   onNativeListenerState,
   openNativeNotificationAccess,
-  setNativeNotificationApp,
+  setNativeIntakeSources,
   setNativeNotificationTracking,
+  UnsupportedSourceSync,
 } from '../parser/native';
 import { deriveNotificationState, type NotificationTrackingState } from '../permissions/notificationAccess';
-import { setSetting, SETTING } from '../services/manage';
+import { loadIntakeSources, setSetting, SETTING } from '../services/manage';
 import { useLedger } from './LedgerProvider';
 
 interface NotificationValue {
   status: NativeNotificationStatus | null;
   state: NotificationTrackingState;
   refresh: () => Promise<void>;
+  sourceError: string | null;
+  retrySources: () => void;
   setTracking: (on: boolean) => Promise<void>;
-  /** False when the app is not installed or its signer does not qualify. */
-  setAppSelected: (packageName: string, selected: boolean) => Promise<boolean>;
   openAccessSettings: () => Promise<boolean>;
 }
 
@@ -39,28 +40,70 @@ export function useNotificationTracking(): NotificationValue {
  * when the listener reports a change; only screens that read it re-render.
  */
 export function NotificationProvider({ children }: { children: ReactNode }) {
-  const { ctx } = useLedger();
+  const { ctx, version } = useLedger();
   const [status, setStatus] = useState<NativeNotificationStatus | null>(null);
+  const [foreground, setForeground] = useState(0);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const retrySources = useCallback(() => setForeground((f) => f + 1), []);
 
+  const [check, setCheck] = useState<'checking' | 'ready' | 'check_failed'>('checking');
+  const latest = useRef(0);
   const refresh = useCallback(async () => {
+    const id = ++latest.current;
     try {
-      setStatus(await getNativeNotificationStatus());
+      const next = await getNativeNotificationStatus();
+      if (id !== latest.current) return;
+      setStatus(next);
+      setCheck('ready');
     } catch {
-      // Keep the last known status; the next foreground retries.
+      if (id === latest.current) setCheck('check_failed');
     }
   }, []);
 
   useEffect(() => {
-    void refresh();
+    void Promise.resolve().then(refresh);
     const off = onNativeListenerState(() => void refresh());
     const sub = RNAppState.addEventListener('change', (st) => {
-      if (st === 'active') void refresh();
+      if (st !== 'active') return;
+      void refresh();
+      setForeground((f) => f + 1);
     });
     return () => {
       off();
       sub.remove();
     };
   }, [refresh]);
+
+  // SMS and notification intake read only the sources of the user's own accounts.
+  // Re-synced after every ledger write (account added, archived, sender mapped,
+  // erase-all) and on return to the foreground (a provider app installed since).
+  const synced = useRef<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const src = await loadIntakeSources(ctx);
+        const key = `${foreground}|${JSON.stringify(src)}`;
+        if (!live || synced.current === key) return;
+        await setNativeIntakeSources(src.providerIds, src.smsSenders);
+        if (live) {
+          synced.current = key;
+          setSourceError(null);
+          await refresh();
+        }
+      } catch (error) {
+        if (live) {
+          synced.current = null;
+          setSourceError(error instanceof UnsupportedSourceSync
+            ? error.message
+            : 'Could not update Android’s list of banks and wallets. Tracking may still use your previous accounts.');
+        }
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [ctx, version, foreground, refresh]);
 
   const setTracking = useCallback(
     async (on: boolean) => {
@@ -71,20 +114,11 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     [ctx, refresh],
   );
 
-  const setAppSelected = useCallback(
-    async (packageName: string, selected: boolean) => {
-      const ok = await setNativeNotificationApp(packageName, selected);
-      await refresh();
-      return ok;
-    },
-    [refresh],
-  );
-
   const openAccessSettings = useCallback(() => openNativeNotificationAccess(), []);
 
   const value = useMemo<NotificationValue>(
-    () => ({ status, state: deriveNotificationState(status), refresh, setTracking, setAppSelected, openAccessSettings }),
-    [status, refresh, setTracking, setAppSelected, openAccessSettings],
+    () => ({ status, sourceError, retrySources, state: check === 'ready' ? deriveNotificationState(status) : { kind: check }, refresh, setTracking, openAccessSettings }),
+    [status, check, sourceError, retrySources, refresh, setTracking, openAccessSettings],
   );
 
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;

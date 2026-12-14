@@ -11,18 +11,16 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { CategoryMark } from '../../ui/CategoryMark';
 import { Icon } from '../../ui/Icon';
-import { SampleTag } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import { buildStackScene, type StackInput } from '../../visual/stackGeometry';
 import { MoneyStacks } from './MoneyStacks';
-import { HOME_SAMPLE_STACKS } from './sample';
 
 const HEIGHT = 280;
 
 /**
  * The Overview's money-stack scene: this month's real category totals as note
- * piles, or a labelled sample when nothing is recorded. The 3D canvas mounts a
+ * piles. With no spending yet it says so; it never shows made-up figures. The 3D canvas mounts a
  * frame after the page so the page's first paint never waits on it.
  */
 export const HomeStacks = memo(function HomeStacks({
@@ -31,7 +29,7 @@ export const HomeStacks = memo(function HomeStacks({
   totalMinor,
   monthFrom,
 }: {
-  /** Category totals above zero; empty means show the sample. */
+  /** Category totals above zero; empty means nothing spent yet. */
   inputs: readonly StackInput[];
   names: (categoryId: string) => string;
   totalMinor: number;
@@ -39,8 +37,8 @@ export const HomeStacks = memo(function HomeStacks({
 }) {
   const { palette, look, scheme } = useTheme();
   const m = useMotion();
-  const sample = inputs.length === 0;
-  const scene = useMemo(() => buildStackScene(sample ? HOME_SAMPLE_STACKS : inputs), [inputs, sample]);
+  const empty = inputs.length === 0;
+  const scene = useMemo(() => buildStackScene(inputs), [inputs]);
   const colors = useMemo(() => {
     const out: Record<string, string> = {};
     for (const s of scene.stacks) out[s.categoryId] = categoryColor(s.categoryId, scheme);
@@ -74,23 +72,34 @@ export const HomeStacks = memo(function HomeStacks({
   );
 
   const pick = scene.stacks.find((s) => s.categoryId === selected) ?? null;
-  const total = sample ? scene.stacks.reduce((n, s) => n + s.amountMinor, 0) : totalMinor;
+  const total = totalMinor;
   const denom = (scene.denominationMinor / 100).toLocaleString('en-IN');
   const largest = scene.stacks[0];
   const a11y = largest
-    ? `${sample ? 'Sample, not your spending. ' : ''}${scene.stacks.length} stacks of Rs ${denom} notes. Largest: ${names(largest.categoryId)}, ${formatMinor(largest.amountMinor)}.`
+    ? `${scene.stacks.length} stacks of Rs ${denom} notes. Largest: ${names(largest.categoryId)}, ${formatMinor(largest.amountMinor)}.`
     : 'No stacks';
 
   return (
     <View style={styles.wrap} testID="home-stacks">
       <View style={styles.head}>
-        {sample ? <SampleTag label="SAMPLE · NOT YOUR SPENDING" /> : <Txt variant="meta" tone="inkMuted">{`ONE STACK PER CATEGORY · RS ${denom} NOTES`}</Txt>}
+        <Txt variant="meta" tone="inkMuted">
+          {empty ? 'YOUR SPENDING, AS NOTE STACKS' : `ONE STACK PER CATEGORY · RS ${denom} NOTES`}
+        </Txt>
       </View>
       <View
         onLayout={onLayout}
         style={[styles.stage, { backgroundColor: palette.sunk, borderRadius: look.radius.card }]}
       >
-        {ready && width > 0 ? (
+        {empty ? (
+          <View style={styles.emptyStage} testID="home-stacks-empty">
+            <Txt variant="bodyStrong" align="center">
+              Nothing spent this month yet
+            </Txt>
+            <Txt variant="caption" tone="inkMuted" align="center">
+              Each payment you record stacks up here by category.
+            </Txt>
+          </View>
+        ) : ready && width > 0 ? (
           <MoneyStacks
             embedded
             scene={scene}
@@ -130,7 +139,7 @@ export const HomeStacks = memo(function HomeStacks({
         testID="open-stacks"
       >
         <Txt variant="label" tone="inkSoft" style={styles.flex}>
-          {sample ? 'Rs 5,000 beside Rs 800, at the same note scale' : pick ? 'Tap another stack, or open all stacks' : 'Tap a stack to inspect it'}
+          {empty ? 'See other months' : pick ? 'Tap another stack, or open all stacks' : 'Tap a stack to inspect it'}
         </Txt>
         <Txt variant="label" color={palette.accent}>
           Open stacks
@@ -146,6 +155,7 @@ const styles = StyleSheet.create({
   wrap: { marginTop: space.xl },
   head: { flexDirection: 'row', alignItems: 'center', marginBottom: space.sm },
   stage: { height: HEIGHT, overflow: 'hidden' },
+  emptyStage: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs, padding: space.xl },
   card: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm, padding: space.md, borderWidth: StyleSheet.hairlineWidth },
   link: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 44, marginTop: space.xs },
 });

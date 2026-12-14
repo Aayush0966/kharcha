@@ -23,7 +23,9 @@ export type SchemeName =
   | 'sandstone'
   | 'ember'
   | 'arctic'
-  | 'navy';
+  | 'navy'
+  | 'day'
+  | 'night';
 
 export interface Palette {
   /** Screen background. */
@@ -77,6 +79,88 @@ export interface Palette {
 }
 
 export const palettes: Record<SchemeName, Palette> = {
+  // -- Kharcha (the app's theme): cool grey cards, one blue, sans ---------------
+  // Text roles meet 4.5:1 on paper, raised and sunk in both modes, except the
+  // dark accent (4.1 on raised; white on it 4.3), a compromise so one blue
+  // works both as text on dark cards and as a button fill under white text.
+  day: {
+    paper: '#F4F6FA',
+    raised: '#FFFFFF',
+    sunk: '#E9EDF3',
+    ink: '#0E1116',
+    inkSoft: '#414854',
+    inkMuted: '#5E6573',
+    rule: '#E1E5EC',
+    ruleStrong: '#7E8797',
+    accent: '#2563EB',
+    onAccent: '#FFFFFF',
+    accentTint: '#DCE7FD',
+    selected: '#E3ECFD',
+    income: '#087A52',
+    transfer: '#5B4FD6',
+    transferTint: '#E7E5FB',
+    review: '#9A5700',
+    reviewTint: '#FDF0DC',
+    danger: '#C8233A',
+    dangerTint: '#FCE4E7',
+    focus: '#0E1116',
+    scrim: 'rgba(10,12,16,0.45)',
+    navBar: '#FFFFFF',
+    navActive: '#2563EB',
+    navInactive: '#5E6573',
+    navIndicator: '#2563EB',
+    chartTrack: '#E6EAF1',
+    chartGrid: '#E1E5EC',
+    artPaper: '#FFFFFF',
+    artLine: '#1E293B',
+    artFill: '#DCE7FD',
+    artAccent: '#2563EB',
+    artMetal: '#B8894A',
+    artShadow: '#0F172A',
+    noteLight: '#FFFFFF',
+    noteShadow: '#0F172A',
+    noteEdge: '#E2E8F0',
+    floor: '#E6EAF1',
+  },
+  night: {
+    paper: '#0B0C0F',
+    raised: '#16181D',
+    sunk: '#1E2127',
+    ink: '#F3F4F6',
+    inkSoft: '#C1C5CD',
+    inkMuted: '#8D93A0',
+    rule: '#262930',
+    ruleStrong: '#666C7A',
+    accent: '#3374EE',
+    onAccent: '#FFFFFF',
+    accentTint: '#16264A',
+    selected: '#1A2A4D',
+    income: '#34C48B',
+    transfer: '#A39BF7',
+    transferTint: '#221F3D',
+    review: '#F2B248',
+    reviewTint: '#33270F',
+    danger: '#FF6B7D',
+    dangerTint: '#3A1720',
+    focus: '#F3F4F6',
+    scrim: 'rgba(0,0,0,0.6)',
+    navBar: '#111317',
+    navActive: '#5B93F7',
+    navInactive: '#8D93A0',
+    navIndicator: '#5B93F7',
+    chartTrack: '#1F2229',
+    chartGrid: '#262930',
+    artPaper: '#1E2127',
+    artLine: '#C9D2E3',
+    artFill: '#1A2A4D',
+    artAccent: '#5B93F7',
+    artMetal: '#B8894A',
+    artShadow: '#000000',
+    noteLight: '#232733',
+    noteShadow: '#000000',
+    noteEdge: '#2C3240',
+    floor: '#13151A',
+  },
   // -- Editorial: warm paper, forest green, serif ---------------------------------
   ivory: {
     paper: '#F3EFE6',

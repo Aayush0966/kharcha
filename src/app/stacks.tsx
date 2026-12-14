@@ -9,7 +9,6 @@ import { loadCategoryPayments, loadStacks } from '../features/loaders';
 import { categoryName } from '../features/present';
 import { FlatStacks } from '../features/stacks/FlatStacks';
 import { MoneyStacks, type StackCameraControls } from '../features/stacks/MoneyStacks';
-import { SAMPLE_STACKS } from '../features/stacks/sample';
 import { SpecimenNote } from '../features/stacks/SpecimenNote';
 import { useLedgerQuery } from '../state/useLedgerQuery';
 import { useMonth } from '../state/useMonth';
@@ -21,7 +20,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../ui/Rule';
 import { Screen, TopBar } from '../ui/Screen';
-import { ErrorState, LoadingRows, SampleTag } from '../ui/States';
+import { EmptyState, ErrorState, LoadingRows } from '../ui/States';
 import { Tap } from '../ui/Tap';
 import { Txt } from '../ui/Text';
 import { TransactionRow } from '../ui/TransactionRow';
@@ -86,12 +85,9 @@ export default function StacksScreen() {
     controls.current = c;
   }, []);
 
-  const q = useLedgerQuery((ctx) => loadStacks(ctx, month.period), [month.period.from]);
-  const sample = q.status === 'ready' && q.data.summary.byCategory.every((c) => c.amountMinor <= 0);
-  const inputs: StackInput[] = useMemo(() => {
-    if (q.data === null) return [];
-    return sample ? [...SAMPLE_STACKS] : q.data.summary.byCategory.filter((c) => c.amountMinor > 0);
-  }, [q.data, sample]);
+  const q = useLedgerQuery((ctx) => loadStacks(ctx, month.period), [month.period.from], `stacks:${month.period.from}`);
+  const inputs: StackInput[] = useMemo(() => (q.data ? q.data.summary.byCategory.filter((c) => c.amountMinor > 0) : []), [q.data]);
+  const empty = q.status === 'ready' && inputs.length === 0;
   const scene = useMemo(() => buildStackScene(inputs), [inputs]);
   const names = useMemo(() => {
     const out: Record<string, string> = {};
@@ -106,15 +102,15 @@ export default function StacksScreen() {
 
 
   const drill = useLedgerQuery(
-    (ctx) => (selected && !sample ? loadCategoryPayments(ctx, month.period, selected) : Promise.resolve([])),
-    [selected, sample, month.period.from],
+    (ctx) => (selected ? loadCategoryPayments(ctx, month.period, selected) : Promise.resolve([])),
+    [selected, month.period.from],
   );
 
   const canvasH = Math.min(Math.round(height * 0.44), 420);
   const denomRupees = scene.denominationMinor / 100;
   const largest = scene.stacks[0];
   const a11ySummary = scene.stacks.length
-    ? `${sample ? 'Sample data. ' : ''}${scene.stacks.length} stacks of Rs ${denomRupees} notes. Largest: ${names[largest!.categoryId]}, ${formatMinor(largest!.amountMinor)}.`
+    ? `${scene.stacks.length} stacks of Rs ${denomRupees} notes. Largest: ${names[largest!.categoryId]}, ${formatMinor(largest!.amountMinor)}.`
     : 'No stacks';
   const selectedStack = scene.stacks.find((s) => s.categoryId === selected) ?? null;
 
@@ -147,16 +143,17 @@ export default function StacksScreen() {
         <View style={styles.pad}>
           <LoadingRows />
         </View>
+      ) : empty ? (
+        <View style={styles.pad}>
+          <EmptyState
+            testID="stacks-empty"
+            art="noSpending"
+            title={`No spending in ${monthLabel(month.period)}`}
+            body="Stacks show your own spending by category. Record a payment, or pick another month."
+          />
+        </View>
       ) : (
         <ScrollView contentContainerStyle={styles.scroll} scrollEnabled>
-          {sample ? (
-            <View style={[styles.pad, styles.sampleNote]}>
-              <SampleTag />
-              <Txt variant="caption" tone="inkSoft">
-                No spending recorded for {monthLabel(month.period)}. This preview shows how Rs 5,000 stands beside Rs 800 at the same note scale.
-              </Txt>
-            </View>
-          ) : null}
           {!flat ? (
             <View>
               <MoneyStacks
@@ -165,7 +162,7 @@ export default function StacksScreen() {
                 width={width}
                 height={canvasH}
                 selectedId={selected}
-                onSelect={sample ? () => undefined : setSelected}
+                onSelect={setSelected}
                 controlsRef={setControls}
                 accessibilityLabel={a11ySummary}
               />
@@ -198,9 +195,9 @@ export default function StacksScreen() {
               colors={colors}
               selectedId={selected}
               onSelect={setSelected}
-              interactive={!sample}
+              interactive
             />
-            {selectedStack && !sample ? (
+            {selectedStack ? (
               <Animated.View entering={m.enter} layout={m.listLayout}>
                 <SectionHead
                   title={names[selectedStack.categoryId] ?? ''}
@@ -243,7 +240,6 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: space.xl },
   scroll: { paddingBottom: space.xxxl },
   monthRow: { alignItems: 'center', paddingBottom: space.xs },
-  sampleNote: { gap: space.sm, paddingBottom: space.sm },
   controls: { flexDirection: 'row', gap: space.sm, paddingHorizontal: space.xl, marginTop: -space.sm },
   ctrl: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth },
   legend: { flexDirection: 'row', gap: space.lg, alignItems: 'center', marginTop: space.xl },

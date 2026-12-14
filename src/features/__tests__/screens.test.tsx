@@ -1,0 +1,129 @@
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+
+import AnalyticsScreen from '../../app/analytics';
+import DataScreen from '../../app/data';
+import { monthPeriodNpt, parseLocalDate } from '../../domain/time';
+import { readBudget } from '../../engine/analytics';
+import type { EngineContext } from '../../engine/context';
+import { loadActivity } from '../loaders';
+import { importRows } from '../../services/importExport';
+import { addExpense, addIncome, createAccount } from '../../services/ledger';
+import { LedgerProvider } from '../../state/LedgerProvider';
+import { migrate } from '../../storage/migrations';
+import { repos } from '../../storage/repositories';
+import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
+import { ThemeProvider } from '../../theme/ThemeProvider';
+import { SnackbarProvider } from '../../ui/Snackbar';
+
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn() },
+  useLocalSearchParams: () => ({ month: String(Date.UTC(2026, 10, 15)) }),
+}));
+jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
+jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: null }));
+jest.mock('../../import/deviceFiles', () => ({
+  documentPicker: async () => jest.requireMock('expo-document-picker'),
+  fileSystem: async () => jest.requireMock('expo-file-system'),
+}));
+jest.mock('expo-document-picker', () => ({
+  getDocumentAsync: async () => ({ canceled: false, assets: [{ uri: 'file:///cache/test.csv', name: 'test.csv' }] }),
+}));
+const mockWrite = jest.fn();
+jest.mock('expo-file-system', () => ({
+  Directory: { pickDirectoryAsync: async () => ({ createFile: () => ({ write: mockWrite }) }) },
+  Paths: { cache: { uri: 'file:///cache/' } },
+  File: class {
+    size = 100;
+    delete() {}
+    async text() { return 'Date,Description,Amount\n2026-11-15,Duplicate,-800\n2026-11-15,Cafe,-45\n2026-11-15,Guess,100'; }
+  },
+}));
+jest.mock('react-native-reanimated', () => {
+  const rn = jest.requireActual('react-native');
+  const animation = { duration: () => animation, easing: () => animation, withInitialValues: () => animation, delay: () => animation };
+  return {
+    __esModule: true, default: { View: rn.View, createAnimatedComponent: (c: unknown) => c },
+    Easing: rn.Easing, ReduceMotion: {}, FadeIn: animation, FadeInDown: animation, FadeOut: animation,
+    SlideInDown: animation, SlideOutDown: animation, FadeInLeft: animation, FadeInRight: animation, FadeOutRight: animation, LinearTransition: animation,
+    useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
+    useAnimatedStyle: () => ({}), withTiming: jest.fn(), withRepeat: jest.fn(), withSpring: jest.fn(),
+  };
+});
+
+let ctx: EngineContext;
+const stamp = parseLocalDate('2026-11-15')!;
+beforeEach(async () => {
+  let seq = 0;
+  const db = NodeSqliteDriver.open();
+  await migrate(db);
+  ctx = { db, now: () => stamp, newId: () => String(++seq) };
+  const account = await createAccount(ctx, { name: 'Cash', kind: 'cash', institutionId: null });
+  await addExpense(ctx, { occurredAt: stamp, accountId: account.id, amountMinor: 80000 });
+  await addIncome(ctx, { occurredAt: stamp, accountId: account.id, amountMinor: 200000 });
+});
+afterEach(async () => { await ctx.db.close(); });
+
+async function mount(page: React.ReactNode) {
+  const metrics = { frame: { x: 0, y: 0, width: 390, height: 840 }, insets: { top: 0, left: 0, bottom: 0, right: 0 } };
+  await render(
+    <SafeAreaProvider initialMetrics={metrics}>
+      <ThemeProvider initialPreference="dark">
+        <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
+          <SnackbarProvider>{page}</SnackbarProvider>
+        </LedgerProvider>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+}
+
+test('analytics opens on the requested month, persists a budget, and switches chart selection', async () => {
+  await mount(<AnalyticsScreen />);
+  expect(await screen.findByText('Rs 1,200')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Set budget'));
+  await fireEvent.changeText(screen.getByLabelText('Limit for November 2026 (Rs)'), '1,500');
+  await fireEvent.press(screen.getByText('Save budget'));
+  expect(await screen.findByText('Rs 700 left of Rs 1,500')).toBeTruthy();
+  expect(await readBudget(ctx, monthPeriodNpt(stamp))).toBe(150000);
+  await fireEvent.press(screen.getByText('Oct'));
+  expect(screen.getByText('October 2026 · Income minus spending')).toBeTruthy();
+  expect(screen.queryByText('Rs 700 left of Rs 1,500')).toBeNull();
+});
+
+test('CSV preview defaults to new payments with known directions and saves only those chosen', async () => {
+  await mount(<DataScreen />);
+  await fireEvent.press(await screen.findByTestId('import-pick'));
+  expect(await screen.findByText('Import 1 of 3')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Clear'));
+  expect(screen.getByText('Nothing selected')).toBeTruthy();
+  await fireEvent.press(screen.getByText('Select suggested'));
+  await fireEvent.press(screen.getByTestId('import-confirm'));
+  expect(await screen.findByText('Imported 1 transaction')).toBeTruthy();
+  const items = await repos(ctx.db).transactions.find({});
+  expect(items).toHaveLength(3);
+  expect(items.find((t) => t.counterparty === 'Cafe')?.amountMinor).toBe(4500);
+});
+
+test('saving an export writes the full CSV into the chosen directory', async () => {
+  await mount(<DataScreen />);
+  await fireEvent.press(await screen.findByText('Export'));
+  await fireEvent.press(screen.getByTestId('export-csv'));
+  expect(await screen.findByText(/Saved 2 transactions/)).toBeTruthy();
+  expect(mockWrite).toHaveBeenCalledTimes(1);
+  expect(mockWrite.mock.calls[0][0]).toContain('Cash,debit,800.00,expense');
+  expect(mockWrite.mock.calls[0][0]).toContain('Cash,credit,2000.00,income');
+});
+
+test('activity pages reach beyond 300 entries with stable ordering for equal timestamps', async () => {
+  const accountId = (await repos(ctx.db).accounts.listActive())[0]!.id;
+  const row = { amountMinor: 125, occurredAt: stamp, direction: 'debit' as const, description: 'Tea', uncertain: false };
+  await importRows(ctx, accountId, Array(301).fill(row), 'test.csv');
+  const filter = { kind: 'all' as const, search: 'Tea', accountId, categoryId: null, period: null };
+  const seen = new Set<string>();
+  for (let page = 0; page < 4; page++) {
+    const result = await loadActivity(ctx, filter, page);
+    expect(result.hasMore).toBe(page < 3);
+    result.items.forEach((tx) => seen.add(tx.id));
+  }
+  expect(seen.size).toBe(301);
+});

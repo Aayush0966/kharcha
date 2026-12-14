@@ -36,7 +36,7 @@ export function MonthSwitcher({
         <Icon name="prev" color={palette.ink} />
       </Tap>
       <Animated.View key={period.from} entering={entering} style={styles.label}>
-        <Txt variant="label" accessibilityLiveRegion="polite" testID="month-label" align="center">
+        <Txt variant="label" numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite" testID="month-label" align="center">
           {label}
         </Txt>
       </Animated.View>
@@ -58,5 +58,5 @@ export function MonthSwitcher({
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center' },
   btn: { width: 48, alignItems: 'center', justifyContent: 'center' },
-  label: { minWidth: 128 },
+  label: { width: 148, flexShrink: 1 },
 });

@@ -20,6 +20,8 @@ import type { NativeNotificationStatus } from '../../modules/kharcha-sms-parser'
 export type NotificationTrackingState =
   /** No native module, or a build older than Phase 3.5. */
   | { kind: 'unavailable' }
+  | { kind: 'checking' }
+  | { kind: 'check_failed' }
   | { kind: 'off' }
   /** Switch on, Android access not granted (never granted, or revoked). */
   | { kind: 'needs_access' }
@@ -34,23 +36,29 @@ export type NotificationTrackingState =
   | { kind: 'active' };
 
 export function deriveNotificationState(s: NativeNotificationStatus | null): NotificationTrackingState {
-  if (!s || !s.supported) return { kind: 'unavailable' };
+  if (!s || !s.supported || s.listenerDeclared === false) return { kind: 'unavailable' };
   if (!s.trackingEnabled) return { kind: 'off' };
   if (!s.accessGranted) return { kind: 'needs_access' };
-  if (!s.apps.some((a) => a.installed)) return { kind: 'no_apps_installed' };
-  if (!s.apps.some((a) => a.selected)) return { kind: 'no_apps_selected' };
-  const changed = s.apps.filter((a) => a.selected && a.signerMatches === false).map((a) => a.packageName);
+  const eligible = s.apps.filter((a) => a.allowed ?? a.selected);
+  if (!eligible.length) return { kind: 'no_apps_selected' };
+  const installed = eligible.filter((a) => a.installed);
+  if (!installed.length) return { kind: 'no_apps_installed' };
+  const selected = installed.filter((a) => a.selected);
+  if (!selected.length) return { kind: 'no_apps_selected' };
+  const changed = selected.filter((a) => a.signerMatches === false).map((a) => a.packageName);
   if (changed.length) return { kind: 'signer_changed', packages: changed };
   if (!s.listenerConnected) return { kind: 'disconnected' };
   return { kind: 'active' };
 }
 
 export const NOTIFICATION_STATE_LABEL: Record<NotificationTrackingState['kind'], string> = {
-  unavailable: 'Not available in this build',
+  checking: 'Checking access…',
+  check_failed: 'Could not check access',
+  unavailable: 'Not in the installed build',
   off: 'Off',
   needs_access: 'Notification access not granted',
-  no_apps_installed: 'No supported app installed',
-  no_apps_selected: 'No app selected',
+  no_apps_installed: 'Install the app for your account',
+  no_apps_selected: 'No matching account and verified app',
   signer_changed: 'An app changed; check it',
   disconnected: 'Listener not connected',
   active: 'On',

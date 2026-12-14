@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { getSetting, setSetting, SETTING, type Appearance, type SmsChoice } from '../services/manage';
-import { isFamilyId, type FamilyId } from '../theme/themes';
+import { isAccentId, type AccentId } from '../theme/themes';
 import { useTheme } from '../theme/ThemeProvider';
 import { useLedger } from './LedgerProvider';
 
@@ -9,7 +9,7 @@ interface AppStateValue {
   onboarded: boolean;
   completeOnboarding: (sms: SmsChoice) => Promise<void>;
   setAppearance: (a: Appearance) => Promise<void>;
-  setThemeFamily: (f: FamilyId) => Promise<void>;
+  setThemeAccent: (a: AccentId) => Promise<void>;
 }
 
 const AppStateContext = createContext<AppStateValue | null>(null);
@@ -20,27 +20,27 @@ export function useAppState(): AppStateValue {
   return v;
 }
 
-/** App-level settings kept in the encrypted ledger: onboarding, appearance and theme family. */
+/** App-level settings kept in the encrypted ledger: onboarding, appearance and colour theme. */
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const { ctx } = useLedger();
-  const { setPreference, setFamily } = useTheme();
+  const { setPreference, setAccent } = useTheme();
   const [state, setState] = useState<{ loaded: boolean; onboarded: boolean }>({ loaded: false, onboarded: false });
 
   useEffect(() => {
     let live = true;
-    Promise.all([getSetting(ctx, SETTING.onboardedAt), getSetting(ctx, SETTING.appearance), getSetting(ctx, SETTING.themeFamily)])
-      .then(([onboardedAt, appearance, themeFamily]) => {
+    Promise.all([getSetting(ctx, SETTING.onboardedAt), getSetting(ctx, SETTING.appearance), getSetting(ctx, SETTING.themeAccent)])
+      .then(([onboardedAt, appearance, accent]) => {
         if (!live) return;
         if (appearance === 'light' || appearance === 'dark' || appearance === 'system') setPreference(appearance);
-        if (isFamilyId(themeFamily)) setFamily(themeFamily);
+        if (isAccentId(accent)) setAccent(accent);
         setState({ loaded: true, onboarded: onboardedAt !== null });
       })
       .catch(() => live && setState({ loaded: true, onboarded: false }));
     return () => {
       live = false;
     };
-    // The setters below own these settings. A replacement ledger loads its own settings.
-  }, [ctx, setPreference, setFamily]);
+    // Changes go through the setters below. A replacement ledger loads its own settings.
+  }, [ctx, setPreference, setAccent]);
 
   const completeOnboarding = useCallback(
     async (sms: SmsChoice) => {
@@ -59,18 +59,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [ctx, setPreference],
   );
 
-  const setThemeFamily = useCallback(
-    async (f: FamilyId) => {
-      setFamily(f);
-      await setSetting(ctx, SETTING.themeFamily, f);
+  const setThemeAccent = useCallback(
+    async (a: AccentId) => {
+      setAccent(a);
+      await setSetting(ctx, SETTING.themeAccent, a);
     },
-    [ctx, setFamily],
+    [ctx, setAccent],
   );
 
-  // Stable across theme changes, so the navigator and screens do not re-render for it.
+  // Stable, so the navigator and screens do not re-render for it.
   const value = useMemo(
-    () => ({ onboarded: state.onboarded, completeOnboarding, setAppearance, setThemeFamily }),
-    [state.onboarded, completeOnboarding, setAppearance, setThemeFamily],
+    () => ({ onboarded: state.onboarded, completeOnboarding, setAppearance, setThemeAccent }),
+    [state.onboarded, completeOnboarding, setAppearance, setThemeAccent],
   );
   if (!state.loaded) return null;
   return (

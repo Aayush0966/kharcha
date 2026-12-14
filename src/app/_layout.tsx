@@ -7,7 +7,6 @@ import { AppShell } from '../state/AppShell';
 import { deviceBackend } from '../state/deviceBackend';
 import { FONT_ASSETS } from '../theme/fonts';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
-import { ThemeWash } from '../ui/ThemeWash';
 
 function Routes() {
   return <AppShell backend={deviceBackend} />;
@@ -22,7 +21,6 @@ function Root() {
     <>
       <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
       <Routes />
-      <ThemeWash />
     </>
   );
 }

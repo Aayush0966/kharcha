@@ -84,9 +84,17 @@ export async function setNativeNotificationTracking(enabled: boolean): Promise<v
   await KharchaSmsParser?.setNotificationTrackingEnabled?.(enabled);
 }
 
-/** False when the app is missing or its signer does not qualify. */
-export async function setNativeNotificationApp(packageName: string, selected: boolean): Promise<boolean> {
-  return (await KharchaSmsParser?.setNotificationAppSelected?.(packageName, selected)) ?? false;
+export class UnsupportedSourceSync extends Error {
+  constructor() {
+    super('Account sync requires a newer Kharcha build.');
+  }
+}
+
+/** Tells native intake which accounts' sources it may read; see loadIntakeSources. */
+export async function setNativeIntakeSources(providerIds: string[], smsSenders: string[]): Promise<void> {
+  if (!KharchaSmsParser) return;
+  if (!KharchaSmsParser.setIntakeSources) throw new UnsupportedSourceSync();
+  if (!await KharchaSmsParser.setIntakeSources(providerIds, smsSenders)) throw new Error('Account sync failed.');
 }
 
 export async function openNativeNotificationAccess(): Promise<boolean> {

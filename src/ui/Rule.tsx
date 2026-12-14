@@ -19,16 +19,15 @@ export function Rule({ strong, inset = 0, style }: { strong?: boolean; inset?: n
 }
 
 /**
- * Editorial section heading: a heading with a rule running to the margin,
- * plus an optional trailing value or action. Not an eyebrow: it is the
- * heading itself.
+ * Section heading: a bold title with an optional trailing value or action
+ * pushed to the right edge. Not an eyebrow: it is the heading itself.
  */
 export function SectionHead({ title, trailing }: { title: string; trailing?: React.ReactNode }) {
-  const { palette } = useTheme();
   return (
     <View style={styles.head} accessibilityRole="header">
-      <Txt variant="title">{title}</Txt>
-      <View style={[styles.line, { backgroundColor: palette.rule }]} />
+      <Txt variant="title" style={styles.title}>
+        {title}
+      </Txt>
       {trailing}
     </View>
   );
@@ -36,5 +35,5 @@ export function SectionHead({ title, trailing }: { title: string; trailing?: Rea
 
 const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, marginBottom: space.sm },
-  line: { flex: 1, height: StyleSheet.hairlineWidth, marginTop: 4 },
+  title: { flex: 1, fontSize: 18, lineHeight: 24 },
 });

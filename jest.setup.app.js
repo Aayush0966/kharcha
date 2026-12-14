@@ -1,3 +1,4 @@
+/* global jest */
 /* Test setup for React Native component tests. */
 // Native animation is unavailable in Jest. Formatting tests still execute the real worklet.
 jest.mock('react-native-reanimated', () => ({

@@ -7,6 +7,7 @@ import type { Transaction } from '../domain/models';
 import { shortDate } from '../domain/time';
 import type { Lookups } from '../features/loaders';
 import { accountLabel, categoryName, displayAmount, originLabel, rowAccessibilityLabel, statusLabel, titleFor } from '../features/present';
+import { categoryColor } from '../theme/categoryColors';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -37,7 +38,7 @@ export const TransactionRow = memo(function TransactionRow({
   showAccount?: boolean;
   enterIndex?: number;
 }) {
-  const { palette } = useTheme();
+  const { palette, scheme, look } = useTheme();
   const m = useMotion();
   const status = statusLabel(tx.confidence);
   const date = shortDate(tx.occurredAt, now);
@@ -49,6 +50,14 @@ export const TransactionRow = memo(function TransactionRow({
       : tx.direction === 'credit'
         ? palette.income
         : palette.ink;
+  const tile =
+    tx.flow === 'expense'
+      ? `${categoryColor(tx.categoryId, scheme)}26`
+      : isTransfer
+        ? palette.transferTint
+        : tx.flow === 'excluded'
+          ? palette.sunk
+          : `${palette.income}26`;
   const secondary = [
     isTransfer ? 'Transfer' : tx.flow === 'expense' ? categoryName(tx.categoryId, lookups) : null,
     showAccount ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
@@ -68,11 +77,11 @@ export const TransactionRow = memo(function TransactionRow({
         style={styles.row}
         testID={`tx-${tx.id}`}
       >
-        <View style={styles.mark}>
+        <View style={[styles.mark, { backgroundColor: tile, borderRadius: look.radius.control - 2 }]}>
           {tx.flow === 'expense' ? (
-            <CategoryMark categoryId={tx.categoryId} />
+            <CategoryMark categoryId={tx.categoryId} size={20} />
           ) : (
-            <FlowMark flow={tx.flow === 'reversal' ? 'refund' : (tx.flow as 'income' | 'internal_transfer' | 'refund' | 'excluded')} />
+            <FlowMark size={20} flow={tx.flow === 'reversal' ? 'refund' : (tx.flow as 'income' | 'internal_transfer' | 'refund' | 'excluded')} />
           )}
         </View>
         <View style={styles.body}>
@@ -101,7 +110,7 @@ export const TransactionRow = memo(function TransactionRow({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 64 },
-  mark: { width: 24, alignItems: 'center' },
+  mark: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 2 },
   right: { alignItems: 'flex-end', gap: 2 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { StyleSheet, View } from 'react-native';
 
 import type { EngineContext } from '../engine/context';
+import { resolveWaitingMessages } from '../services/ledger';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 import { Button } from '../ui/Button';
@@ -49,6 +50,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   const [version, setVersion] = useState(0);
   const changed = useCallback(() => setVersion((v) => v + 1), []);
   const ctxRef = useRef<EngineContext | null>(null);
+  const recovery = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
 
   const open = useCallback(() => {
     backend
@@ -72,7 +74,10 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   const eraseAll = useCallback(async () => {
     const ctx = ctxRef.current;
     ctxRef.current = null;
+    const task = recovery.current;
+    task?.controller.abort();
     setBoot({ state: 'loading' });
+    await task?.done;
     if (ctx) await ctx.db.close();
     await backend.erase();
     setVersion((v) => v + 1);
@@ -81,6 +86,35 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
 
   // Stable while the ledger is unchanged, so a theme change does not re-render every ledger consumer.
   const readyCtx = boot.state === 'ready' ? boot.ctx : null;
+  useEffect(() => {
+    if (!readyCtx) return;
+    const controller = new AbortController();
+    const start = () => {
+      if (controller.signal.aborted || ctxRef.current !== readyCtx) return;
+      const done = resolveWaitingMessages(readyCtx, controller.signal)
+        .then((resolved) => {
+          if (resolved > 0 && !controller.signal.aborted) changed();
+        })
+        .catch(() => { /* Review still offers these alerts if recovery fails. */ })
+        .finally(() => {
+          if (recovery.current?.controller === controller) recovery.current = null;
+        });
+      recovery.current = { controller, done };
+    };
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(start, { timeout: 1500 });
+      return () => {
+        controller.abort();
+        cancelIdleCallback(id);
+      };
+    }
+    const id = setTimeout(start, 0);
+    return () => {
+      controller.abort();
+      clearTimeout(id);
+    };
+  }, [readyCtx, changed]);
+
   const value = useMemo(() => (readyCtx ? { ctx: readyCtx, version, changed, eraseAll } : null), [readyCtx, version, changed, eraseAll]);
 
   if (boot.state === 'loading') {

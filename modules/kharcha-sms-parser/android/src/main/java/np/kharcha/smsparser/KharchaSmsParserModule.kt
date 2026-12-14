@@ -69,7 +69,7 @@ class KharchaSmsParserModule : Module() {
     Function("getSmsPermissionStatus") {
       val ctx = appContext.reactContext
       if (ctx == null) {
-        mapOf("readSmsDeclared" to false, "receiveSmsDeclared" to false, "readSmsGranted" to false, "receiveSmsGranted" to false)
+        mapOf("readSmsDeclared" to false, "receiveSmsDeclared" to false, "readSmsGranted" to false, "receiveSmsGranted" to false, "restrictedSettings" to "unknown")
       } else {
         val declared = declaredPermissions(ctx)
         mapOf(
@@ -77,6 +77,7 @@ class KharchaSmsParserModule : Module() {
           "receiveSmsDeclared" to declared.contains(Manifest.permission.RECEIVE_SMS),
           "readSmsGranted" to (ctx.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED),
           "receiveSmsGranted" to (ctx.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED),
+          "restrictedSettings" to RestrictedSettings.state(ctx),
         )
       }
     }
@@ -138,14 +139,27 @@ class KharchaSmsParserModule : Module() {
 
     /** Off stops new ingestion only; nothing already recorded is deleted. On does not require access yet. */
     AsyncFunction("setNotificationTrackingEnabled") { enabled: Boolean ->
-      NotificationSettingsStore(context).setTrackingEnabled(enabled)
+      val store = NotificationSettingsStore(context)
+      store.setTrackingEnabled(enabled)
+      // Picks up provider apps installed since the last account sync.
+      if (enabled) store.syncProviders(store.allowedProviders)
       SmsPipeline.notifyListenerState()
       enabled
     }
 
-    /** Selects an allowlisted app; refuses unknown packages, missing apps and unqualified signers. */
-    AsyncFunction("setNotificationAppSelected") { packageName: String, selected: Boolean ->
-      NotificationSettingsStore(context).setSelected(packageName, selected)
+    /**
+     * The sources automatic intake may read, derived by the app from the
+     * user's active accounts: [providerIds] are their institutions, [smsSenders]
+     * the senders the user explicitly mapped to one of their banks. SMS is
+     * read only from those providers' aliases plus [smsSenders]; notifications
+     * only from those providers' registry apps. Call on every account change.
+     */
+    AsyncFunction("setIntakeSources") { providerIds: List<String>, smsSenders: List<String> ->
+      val ids = providerIds.toSet()
+      SmsSettingsStore(context).setAllowedSenders(Providers.REGISTRY.allowedSmsSenders(ids, smsSenders))
+      NotificationSettingsStore(context).syncProviders(ids)
+      SmsPipeline.notifyListenerState()
+      true
     }
 
     /** Opens Android's notification-access screen (the app's own page where supported). */

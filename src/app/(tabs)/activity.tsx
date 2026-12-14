@@ -10,6 +10,7 @@ import { useMonth } from '../../state/useMonth';
 import { fontFor } from '../../theme/fonts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
+import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
@@ -41,7 +42,14 @@ export default function ActivityScreen() {
     () => ({ kind, search: deferredSearch, accountId, categoryId: null, period: allTime ? null : month.period }),
     [kind, deferredSearch, accountId, allTime, month.period],
   );
-  const q = useLedgerQuery((ctx) => loadActivity(ctx, filter), [filter]);
+  const [cursor, setCursor] = useState({ filter, page: 0 });
+  const page = cursor.filter === filter ? cursor.page : 0;
+  const q = useLedgerQuery(
+    (ctx) => loadActivity(ctx, filter, page),
+    [filter, page],
+    // Searches are not cached: every keystroke would be a new entry.
+    filter.search ? undefined : `activity:${kind}:${accountId}:${allTime ? 'all' : month.period.from}:${page}`,
+  );
   const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
   const lookups = q.data?.lookups;
   const renderItem = useCallback(
@@ -52,7 +60,7 @@ export default function ActivityScreen() {
   const header = (
     <View style={styles.headerWrap}>
       <PageTitle title="Activity" />
-      <View style={[styles.search, { borderColor: palette.ruleStrong, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
+      <View style={[styles.search, { borderColor: palette.rule, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
         <Icon name="search" size={20} color={palette.inkMuted} />
         <TextInput
           value={search}
@@ -113,7 +121,15 @@ export default function ActivityScreen() {
         </View>
       ) : (
         <FlatList
+          key={page}
           data={q.data.items}
+          ListFooterComponent={page || q.data.hasMore ? (
+            <View style={styles.monthRow}>
+              <Button label="Newer" kind="quiet" disabled={!page} onPress={() => setCursor({ filter, page: page - 1 })} />
+              <Txt variant="caption" style={styles.flex} align="center">Page {page + 1}</Txt>
+              <Button label="Older" kind="quiet" disabled={!q.data.hasMore} onPress={() => setCursor({ filter, page: page + 1 })} />
+            </View>
+          ) : undefined}
           keyExtractor={(t) => t.id}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
@@ -123,7 +139,7 @@ export default function ActivityScreen() {
           maxToRenderPerBatch={12}
           windowSize={7}
           removeClippedSubviews
-          ListEmptyComponent={
+          ListEmptyComponent={page ? undefined : (
             <EmptyState
               testID="activity-empty"
               art={search ? 'noResults' : kind === 'review' ? 'reviewClear' : 'noTransactions'}
@@ -143,7 +159,7 @@ export default function ActivityScreen() {
                     : { label: 'Add a transaction', onPress: () => router.push('/add') }
               }
             />
-          }
+          )}
         />
       )}
     </Screen>

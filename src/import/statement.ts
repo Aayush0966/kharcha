@@ -1,0 +1,319 @@
+/**
+ * Statement import: turns a CSV file or the text of a PDF statement into rows
+ * the user checks before anything is saved. Pure and deterministic.
+ *
+ * No bank's statement layout is assumed. CSV columns are found by their
+ * header names; PDF lines are read as "date … description … amount
+ * [balance]". Where the direction cannot be read from a debit/credit column,
+ * a Dr/Cr marker or the change in the running balance, the row is marked
+ * `uncertain` and the user picks it in the preview.
+ */
+import { normalizeDigits } from '../domain/money';
+import { HOUR, MINUTE, parseLocalDate } from '../domain/time';
+
+export interface ImportRow {
+  category?: string;
+  note?: string;
+  sourceAccount?: string;
+  /** Nepal time, defaulting to noon for date-only records. */
+  occurredAt: number;
+  description: string;
+  amountMinor: number;
+  direction: 'debit' | 'credit';
+  /** The direction is a guess; the preview asks the user. */
+  uncertain: boolean;
+}
+
+/** Most rows read from one file; a statement longer than this should be split. */
+export const MAX_ROWS = 2000;
+
+// -- amounts and dates -----------------------------------------------------------
+
+/** "1,23,456.50", "Rs. 800", "(500.00)", "-75" to paisa; null if not an amount. */
+export function parseAmount(raw: string): number | null {
+  let s = normalizeDigits(raw).trim().replace(/^(?:NPR|Rs\.?|रु\.?)\s*/i, '').replace(/\s*(?:NPR)$/i, '');
+  let negative = false;
+  if (/^\(.*\)$/.test(s)) {
+    negative = true;
+    s = s.slice(1, -1);
+  }
+  if (s.startsWith('-')) {
+    negative = true;
+    s = s.slice(1);
+  }
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})+,\d{3})(?:\.\d{1,2})?$/.test(s)) return null;
+  const [whole = '0', frac = ''] = s.replace(/,/g, '').split('.');
+  const value = Number(whole) * 100 + Number(frac.padEnd(2, '0'));
+  if (!Number.isSafeInteger(value)) return null;
+  return negative ? -value : value;
+}
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+
+const DATE_PATTERNS: { re: RegExp; ymd: (m: RegExpExecArray) => [number, number, number] | null }[] = [
+  // 2026-12-01, 2026/12/01 (optionally with a time)
+  { re: /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/, ymd: (m) => [Number(m[1]), Number(m[2]), Number(m[3])] },
+  // 01/12/2026, 1-12-26 (day first, as Nepali banks print them)
+  { re: /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/, ymd: (m) => [year(m[3]!), Number(m[2]), Number(m[1])] },
+  // 01 Dec 2026, 01-Dec-26
+  {
+    re: /^(\d{1,2})[\s-]([A-Za-z]{3,9})[\s-,]+(\d{4}|\d{2})(?!\d)/,
+    ymd: (m) => (month(m[2]!) ? [year(m[3]!), month(m[2]!)!, Number(m[1])] : null),
+  },
+  // Dec 01, 2026
+  {
+    re: /^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/,
+    ymd: (m) => (month(m[1]!) ? [Number(m[3]), month(m[1]!)!, Number(m[2])] : null),
+  },
+];
+
+function year(s: string): number {
+  return s.length === 2 ? 2000 + Number(s) : Number(s);
+}
+
+function month(name: string): number | null {
+  return MONTHS[name.toLowerCase().slice(0, 3)] ?? null;
+}
+
+/** A date at the start of `text`, with the length it took; null if none. */
+export function readDate(text: string): { at: number; length: number } | null {
+  const t = normalizeDigits(text.trimStart());
+  const lead = text.length - t.length;
+  for (const p of DATE_PATTERNS) {
+    const m = p.re.exec(t);
+    if (!m) continue;
+    const ymd = p.ymd(m);
+    if (!ymd) continue;
+    const [y, mo, d] = ymd;
+    if (y < 2000 || y > 2100) continue;
+    const at = parseLocalDate(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
+    if (at !== null) return { at, length: lead + m[0].length };
+  }
+  return null;
+}
+
+// -- CSV --------------------------------------------------------------------------
+
+/** RFC 4180 records; the delimiter (comma, semicolon or tab) is taken from the first line. */
+export function parseCsv(text: string): string[][] {
+  const body = text.replace(/^﻿/, '');
+  const lines = body.split(/\r?\n/, 30);
+  const first = lines.find((line) => [',', ';', '\t'].some((sep) => mapHeader(line.replace(/"/g, '').split(sep)))) ?? lines[0] ?? '';
+  const delim = [',', ';', '\t'].reduce((best, d) => (first.split(d).length > first.split(best).length ? d : best), ',');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!;
+    if (quoted) {
+      if (c === '"' && body[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"') quoted = true;
+    else if (c === delim) {
+      row.push(cell);
+      cell = '';
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && body[i + 1] === '\n') i++;
+      row.push(cell);
+      if (row.some((v) => v.trim() !== '')) rows.push(row);
+      row = [];
+      cell = '';
+    } else cell += c;
+  }
+  if (quoted) throw new Error('A CSV field has an unfinished quote. Check the file and try again.');
+  row.push(cell);
+  if (row.some((v) => v.trim() !== '')) rows.push(row);
+  return rows;
+}
+
+type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance';
+
+const HEADERS: [Column, RegExp][] = [
+  ['account', /^account$/],
+  ['flow', /^flow$/],
+  ['category', /^category$/],
+  ['date', /^(?:txn\.?\s*|transaction\s*|posting\s*|tran\s*)?date(?:\s*\(.*\))?$/],
+  ['debit', /^(?:debit|withdrawal|withdrawals|dr|paid out|money out|debit amount|withdraw(?:al)? amount)(?:\s*\(.*\))?$/],
+  ['credit', /^(?:credit|deposit|deposits|cr|paid in|money in|credit amount|deposit amount)(?:\s*\(.*\))?$/],
+  ['amount', /^(?:amount|transaction amount|amt)(?:\s*\(.*\))?$/],
+  ['type', /^(?:type|direction|dr\s*\/\s*cr|debit\s*\/\s*credit|transaction type)$/],
+  ['balance', /^(?:balance|running balance|closing balance)(?:\s*\(.*\))?$/],
+  ['description', /^(?:description|narration|particulars|details|remarks|payee|counterparty|merchant|transaction details)$/],
+  ['note', /^(?:note|notes|memo)$/],
+];
+
+function mapHeader(cells: string[]): Partial<Record<Column, number>> | null {
+  const out: Partial<Record<Column, number>> = {};
+  cells.forEach((raw, i) => {
+    const h = raw.trim().toLowerCase();
+    for (const [col, re] of HEADERS) {
+      if (out[col] === undefined && re.test(h)) {
+        out[col] = i;
+        break;
+      }
+    }
+  });
+  const hasAmount = out.amount !== undefined || out.debit !== undefined || out.credit !== undefined;
+  return out.date !== undefined && hasAmount ? out : null;
+}
+
+function directionWord(v: string): 'debit' | 'credit' | null {
+  const s = v.trim().toLowerCase();
+  if (/^(?:debit|dr|d|out|expense|withdrawal|payment)$/.test(s)) return 'debit';
+  if (/^(?:credit|cr|c|in|income|deposit|refund)$/.test(s)) return 'credit';
+  return null;
+}
+
+/** Rows from a CSV with a recognisable header (within its first 30 lines). */
+export function rowsFromCsv(text: string): ImportRow[] {
+  return parseStatementCsv(text).rows;
+}
+
+function checkLimit(rows: ImportRow[]) {
+  if (rows.length >= MAX_ROWS) throw new Error(`Split the statement into files of up to ${MAX_ROWS} transactions.`);
+}
+
+export function parseStatementCsv(text: string) {
+  const rows: ImportRow[] = [];
+  let skipped = 0;
+  const records = parseCsv(text);
+  const headerAt = records.slice(0, 30).findIndex((r) => mapHeader(r) !== null);
+  if (headerAt < 0) return { rows, skipped };
+  const col = mapHeader(records[headerAt]!)!;
+  const get = (r: string[], c: Column) => (col[c] === undefined ? '' : (r[col[c]!] ?? '').trim());
+  const accounts = new Set<string>();
+  const hasFlow = col.flow !== undefined;
+  let prevBalance: number | null = null;
+  for (const r of records.slice(headerAt + 1)) {
+    const stamp = normalizeDigits(get(r, 'date'));
+    const date = readDate(stamp);
+    const sourceAccount = get(r, 'account');
+    if (date && sourceAccount) accounts.add(sourceAccount);
+    if (!date || r.length !== records[headerAt]!.length) {
+      skipped++;
+      prevBalance = null;
+      continue;
+    }
+    const debit = parseAmount(get(r, 'debit'));
+    const credit = parseAmount(get(r, 'credit'));
+    const amount = parseAmount(get(r, 'amount'));
+    const balance = parseAmount(get(r, 'balance'));
+    const typed = directionWord(get(r, 'type'));
+    let value: number;
+    let direction: 'debit' | 'credit';
+    let uncertain = false;
+    if (debit && credit) {
+      skipped++;
+      prevBalance = balance;
+      continue;
+    }
+    if (debit && debit !== 0) {
+      value = Math.abs(debit);
+      direction = 'debit';
+    } else if (credit && credit !== 0) {
+      value = Math.abs(credit);
+      direction = 'credit';
+    } else if (amount && amount !== 0) {
+      value = Math.abs(amount);
+      if (typed) direction = typed;
+      else if (amount < 0) direction = 'debit';
+      else if (prevBalance !== null && balance !== null && Math.abs(balance - prevBalance) === value) {
+        direction = balance < prevBalance ? 'debit' : 'credit';
+      } else {
+        direction = 'debit';
+        uncertain = true;
+      }
+    } else {
+      skipped++;
+      prevBalance = balance;
+      continue;
+    }
+    prevBalance = balance;
+    // A transfer or linked refund cannot be reconstructed as a standalone expense or income.
+    const flow = get(r, 'flow').toLowerCase();
+    if (hasFlow && flow !== (direction === 'debit' ? 'expense' : 'income')) {
+      skipped++;
+      continue;
+    }
+    const time = /^\s+([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(stamp.slice(date.length));
+    const occurredAt = time ? date.at + (Number(time[1]) - 12) * HOUR + Number(time[2]) * MINUTE : date.at;
+    checkLimit(rows);
+    rows.push({
+      occurredAt, description: get(r, 'description').slice(0, 120), amountMinor: value, direction, uncertain,
+      category: get(r, 'category') || undefined, note: get(r, 'note') || undefined, sourceAccount: sourceAccount || undefined,
+    });
+  }
+  if (accounts.size > 1) throw new Error('Choose a CSV for just one account. Export each account separately to import it.');
+  return { rows, skipped };
+}
+
+// -- PDF text ----------------------------------------------------------------------
+
+/** Amount tokens with exactly two decimals, so reference and cheque numbers are not read as money. */
+const AMOUNT_TOKEN = /(?<![\w.])(?:\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}\)?)(?:\s*(Dr|Cr|DR|CR)\b)?/g;
+const SKIP = /opening balance|closing balance|balance (?:b\/?f|c\/?f|brought|carried)|brought forward|carried forward|total/i;
+
+/**
+ * Rows from the text of a PDF statement, one transaction per line that
+ * starts with a date and carries one or two amounts (amount, then balance).
+ * Wrapped description lines are not joined; the first line's text is kept.
+ */
+export function rowsFromStatementText(text: string): ImportRow[] {
+  const out: ImportRow[] = [];
+  let prevBalance: number | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const date = readDate(line);
+    if (!date) continue;
+    let rest = normalizeDigits(line.slice(date.length));
+    // A second date (value date) right after the first is dropped.
+    const second = readDate(rest);
+    if (second) rest = rest.slice(second.length);
+    const tokens = [...rest.matchAll(AMOUNT_TOKEN)];
+    if (tokens.length === 0) continue;
+    const description = rest
+      .slice(0, tokens[0]!.index)
+      .replace(/\s+/g, ' ')
+      .trim();
+    const balanceTok = tokens.length >= 2 ? tokens[tokens.length - 1]! : null;
+    // Debit and credit columns often print 0.00 in the unused column.
+    const amounts = balanceTok ? tokens.slice(0, -1) : tokens;
+    const nonZero = amounts.filter((t) => parseAmount(t[0].replace(/\s*(?:Dr|Cr)$/i, '')) !== 0);
+    if (nonZero.length !== 1) continue;
+    const amountTok = nonZero[0]!;
+    const balance = balanceTok ? parseAmount(balanceTok[0].replace(/\s*(?:Dr|Cr)$/i, '')) : null;
+    if (SKIP.test(description)) {
+      if (balance !== null || tokens.length === 1) prevBalance = balance ?? parseAmount(tokens[0]![0].replace(/\s*(?:Dr|Cr)$/i, ''));
+      continue;
+    }
+    const raw = parseAmount(amountTok[0].replace(/\s*(?:Dr|Cr)$/i, ''));
+    if (raw === null || raw === 0) continue;
+    const value = Math.abs(raw);
+    const marker = amountTok[1]?.toLowerCase();
+    let direction: 'debit' | 'credit';
+    let uncertain = false;
+    if (marker === 'dr' || marker === 'cr') direction = marker === 'dr' ? 'debit' : 'credit';
+    else if (raw < 0) direction = 'debit';
+    else if (prevBalance !== null && balance !== null && Math.abs(balance - prevBalance) === value) {
+      direction = balance < prevBalance ? 'debit' : 'credit';
+    } else if (/\b(?:withdraw\w*|debit\w*|purchase|payment|paid|transfer to|fee|charge)\b/i.test(description)) {
+      direction = 'debit';
+      uncertain = true;
+    } else if (/\b(?:deposit\w*|credit\w*|salary|interest|received|transfer from|refund)\b/i.test(description)) {
+      direction = 'credit';
+      uncertain = true;
+    } else {
+      direction = 'debit';
+      uncertain = true;
+    }
+    if (balance !== null) prevBalance = balance;
+    checkLimit(out);
+    out.push({ occurredAt: date.at, description: description.slice(0, 120), amountMinor: value, direction, uncertain });
+  }
+  return out;
+}
