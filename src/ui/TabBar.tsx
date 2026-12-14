@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
@@ -18,20 +18,6 @@ const ICONS: Record<string, IconName> = {
   settings: 'settings',
 };
 
-/** One ribbon for the whole bar: it slides to the active tab on a quick spring. */
-function Indicator({ index, count, width }: { index: number; count: number; width: number }) {
-  const { palette } = useTheme();
-  const m = useMotion();
-  const slot = width / count;
-  const x = useSharedValue(index * slot);
-  useEffect(() => {
-    x.set(withSpring(index * slot, m.snappy));
-  }, [index, slot, x, m.snappy]);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() + slot / 2 - 14 }] }));
-  if (width === 0) return null;
-  return <Animated.View pointerEvents="none" style={[styles.indicator, { backgroundColor: palette.navIndicator }, style]} />;
-}
-
 /** The active icon lifts a touch; inactive ones sit level. */
 function TabIcon({ name, focused, color }: { name: IconName; focused: boolean; color: string }) {
   const m = useMotion();
@@ -49,19 +35,15 @@ function TabIcon({ name, focused, color }: { name: IconName; focused: boolean; c
 
 /**
  * Bottom navigation (Material: five destinations, labels always shown).
- * The active destination gets a short ribbon above its icon, like a
- * bookmark, instead of a filled pill; the ribbon slides between tabs.
+ * The active destination takes the accent colour and its icon lifts.
  */
 export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { palette } = useTheme();
-  const [width, setWidth] = useState(0);
   return (
     <View
       accessibilityRole="tablist"
-      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       style={[styles.bar, { backgroundColor: palette.navBar, borderTopColor: palette.rule, paddingBottom: insets.bottom }]}
     >
-      <Indicator index={state.index} count={state.routes.length} width={width} />
       {state.routes.map((route, index) => {
         const focused = index === state.index;
         const options = descriptors[route.key]?.options;
@@ -84,7 +66,7 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
             style={styles.item}
           >
             <TabIcon name={ICONS[route.name] ?? 'overview'} focused={focused} color={color} />
-            <Txt variant="caption" color={color} numberOfLines={1}>
+            <Txt variant="meta" color={color} numberOfLines={1} style={focused ? styles.activeLabel : undefined}>
               {label}
             </Txt>
           </Tap>
@@ -97,5 +79,5 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: space.sm, paddingBottom: space.xs, gap: 2, minHeight: 64 },
-  indicator: { position: 'absolute', top: 0, left: 0, width: 28, height: 2.5 },
+  activeLabel: { fontFamily: 'Jakarta-Bold' },
 });

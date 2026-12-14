@@ -59,7 +59,7 @@ export default function TransactionScreen() {
   const [amountText, setAmountText] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [transferTo, setTransferTo] = useState<string | null>(null);
-  const q = useLedgerQuery((ctx) => loadTransaction(ctx, id), [id]);
+  const q = useLedgerQuery((ctx) => loadTransaction(ctx, id), [id], `transaction:${id}`);
   const candidates = useLedgerQuery(
     async (ctx) => (editing === 'refund' && q.data ? loadRefundCandidates(ctx, q.data.tx) : []),
     [editing, q.data?.tx.id],

@@ -3,7 +3,6 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { formatMinor, ZERO } from '../../domain/money';
-import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadAccounts } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
@@ -24,7 +23,7 @@ export default function AccountsScreen() {
   const { palette } = useTheme();
   const month = useMonth();
   const [showArchived, setShowArchived] = useState(false);
-  const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from]);
+  const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from], `accounts:${month.period.from}`);
   const add = <Button kind="quiet" icon="plus" label="Add" onPress={() => router.push('/account/new')} testID="accounts-add" />;
 
   if (q.status !== 'ready') {
@@ -40,20 +39,6 @@ export default function AccountsScreen() {
 
   return (
     <Screen header={<View style={styles.pad}><PageTitle title="Accounts" trailing={add} /></View>} testID="accounts-screen">
-      {d.unresolved.length > 0 ? (
-        <>
-          <SectionHead title="Is this yours?" />
-          <Txt variant="caption" tone="inkSoft">
-            Messages Kharcha could not match to an account you added. Nothing is counted until you say whose it is.
-          </Txt>
-          {d.unresolved.map((o) => (
-            <View key={o.id}>
-              <UnknownAccount obs={o} lookups={d.lookups} now={month.now} />
-              <Rule />
-            </View>
-          ))}
-        </>
-      ) : null}
 
       {active.length === 0 ? (
         <EmptyState

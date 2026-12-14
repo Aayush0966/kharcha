@@ -17,13 +17,13 @@ export interface FieldProps extends Omit<TextInputProps, 'style'> {
 }
 
 /**
- * Text field set like a form on paper: a label above, the entry on a rule.
- * The rule thickens and takes the accent while focused; errors are written
- * under the rule, never only signalled by colour. A new error nudges the
+ * Text field: a label above, the entry in a rounded box. The border takes
+ * the accent while focused; errors are written under the box, never only
+ * signalled by colour. A new error nudges the
  * field sideways once (not with reduced motion).
  */
 export function Field({ label, error, hint, mono, large, onFocus, onBlur, value, ...rest }: FieldProps) {
-  const { palette } = useTheme();
+  const { palette, look } = useTheme();
   const m = useMotion();
   const [focused, setFocused] = useState(false);
   const nudge = useSharedValue(0);
@@ -33,36 +33,37 @@ export function Field({ label, error, hint, mono, large, onFocus, onBlur, value,
   }, [error, nudge, m.reduced, m.snappy]);
   const nudgeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: nudge.get() }] }));
   const ruleColor = error ? palette.danger : focused ? palette.accent : palette.ruleStrong;
-  const family = fontFor(mono ? 'mono' : large ? 'display' : 'ui', mono ? 'medium' : 'regular', value ?? '');
+  const family = fontFor('ui', large ? 'bold' : mono ? 'semibold' : 'regular', value ?? '');
   return (
     <Animated.View style={[styles.wrap, nudgeStyle]}>
       <Txt variant="caption" tone="inkSoft" nativeID={`${label}-label`}>
         {label}
       </Txt>
-      <TextInput
-        {...rest}
-        value={value}
-        accessibilityLabel={label}
-        accessibilityLabelledBy={`${label}-label`}
-        placeholderTextColor={palette.inkMuted}
-        selectionColor={palette.accent}
-        cursorColor={palette.accent}
-        maxFontSizeMultiplier={1.6}
-        onFocus={(e) => {
-          setFocused(true);
-          onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFocused(false);
-          onBlur?.(e);
-        }}
-        style={[
-          styles.input,
-          { fontFamily: family, color: palette.ink, fontSize: large ? 32 : 17, minHeight: large ? 56 : 48 },
-          mono && { fontVariant: ['tabular-nums'] },
-        ]}
-      />
-      <View style={{ height: focused || error ? 2 : StyleSheet.hairlineWidth * 2, backgroundColor: ruleColor }} />
+      <View style={[styles.box, { backgroundColor: palette.raised, borderColor: ruleColor, borderRadius: look.radius.control, borderWidth: focused || error ? 1.5 : 1 }]}>
+        <TextInput
+          {...rest}
+          value={value}
+          accessibilityLabel={label}
+          accessibilityLabelledBy={`${label}-label`}
+          placeholderTextColor={palette.inkMuted}
+          selectionColor={palette.accent}
+          cursorColor={palette.accent}
+          maxFontSizeMultiplier={1.6}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
+          style={[
+            styles.input,
+            { fontFamily: family, color: palette.ink, fontSize: large ? 32 : 17, minHeight: large ? 56 : 48 },
+            mono && { fontVariant: ['tabular-nums'] },
+          ]}
+        />
+      </View>
       {error ? (
         <Animated.View entering={FadeIn.duration(m.reduced ? 0 : 160)}>
           <Txt variant="caption" tone="danger" accessibilityLiveRegion="polite">
@@ -80,5 +81,6 @@ export function Field({ label, error, hint, mono, large, onFocus, onBlur, value,
 
 const styles = StyleSheet.create({
   wrap: { gap: space.xs, marginVertical: space.sm },
+  box: { paddingHorizontal: space.md },
   input: { paddingVertical: space.sm, paddingHorizontal: 0 },
 });

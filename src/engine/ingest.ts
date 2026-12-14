@@ -10,6 +10,7 @@ import type {
   TransactionKind,
 } from '../domain/models';
 import { DAY, HOUR, MINUTE } from '../domain/time';
+import { institutionForSenderId } from '../institutions/profiles';
 import { parseSanitizedEvent, type SanitizedSmsEvent } from '../parser/contract';
 import { repos, type Repos } from '../storage/repositories';
 import { categoryForKind } from './categorizer';
@@ -55,8 +56,8 @@ export interface IngestHints {
   /** Android subscription id of the receiving SIM (SMS only). */
   subscriptionId?: number | null;
   /**
-   * SMS: provider whose VERIFIED sender alias sent the message.
-   * Notification: provider whose allowlisted, user-selected app posted it.
+   * SMS: provider whose sender alias sent the message.
+   * Notification: provider whose allowlisted app (of one of the user's accounts) posted it.
    */
   providerId?: string | null;
   /** Defaults to 'sms', so existing callers keep their behaviour. */
@@ -104,11 +105,9 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
   if (await r.observations.isReplay(e.contentFingerprint, e.receivedAt)) return { status: 'replay' };
 
   // Notification: the provider of the approved app; never a sender mapping.
-  // SMS: a sender the user confirmed wins; otherwise a VERIFIED provider alias.
+  // SMS: a sender the user confirmed wins; otherwise a provider sender alias, if the user has an account there.
   const knownProvider = hints.providerId && (await r.institutions.get(hints.providerId)) ? hints.providerId : null;
-  const institutionId = isNotification
-    ? knownProvider
-    : ((await r.institutions.institutionForSender(e.sender)) ?? knownProvider);
+  const institutionId = isNotification ? knownProvider : await institutionForSms(r, e.sender, knownProvider);
   const simSubscriptionId = isNotification ? null : (hints.subscriptionId ?? null);
 
   const obs: SmsObservation = {
@@ -498,6 +497,66 @@ function initialFlow(obs: SmsObservation): Flow {
   if (obs.kind === 'refund') return 'refund';
   if (obs.kind === 'reversal') return 'reversal';
   return obs.direction === 'debit' ? 'expense' : 'income';
+}
+
+/**
+ * The institution an SMS sender belongs to: a mapping the user confirmed, or
+ * else the institution whose provider sender alias it is (profiles.ts, or the
+ * native registry's hint), but only while the user has an active account
+ * there. Never learned from message text.
+ */
+async function institutionForSms(r: Repos, sender: string, providerHint: Id | null): Promise<Id | null> {
+  const confirmed = await r.institutions.institutionForSender(sender);
+  if (confirmed) return confirmed;
+  for (const id of new Set([institutionForSenderId(sender), providerHint])) {
+    if (id && (await r.accounts.listByInstitution(id)).length > 0) return id;
+  }
+  return null;
+}
+
+/**
+ * Re-runs account resolution, with exactly the ingest rules, over messages
+ * waiting in Review because no account matched. Ones that now resolve to a
+ * single owned account are processed as if they had just arrived (so the
+ * usual duplicate, cross-source and transfer matching applies) and their
+ * review item is closed; ambiguous ones stay. Oldest first. Returns how many
+ * were resolved. Run after an account is added or a sender is confirmed.
+ */
+export async function reresolveUnknownAccounts(o: Ops, ids?: readonly Id[]): Promise<number> {
+  const { r } = o;
+  const waiting = new Map<Id, { reviewIds: Id[]; obs: SmsObservation }>();
+  for (const { reviewId, observation } of await r.reviews.waitingAccountAlerts(ids)) {
+    const existing = waiting.get(observation.id);
+    if (existing) existing.reviewIds.push(reviewId);
+    else waiting.set(observation.id, { reviewIds: [reviewId], obs: observation });
+  }
+
+  // Sources, owned accounts and SIM links cannot change during this transaction.
+  const institutionsBySource = new Map<string, Id | null>();
+  const accountsByHint = new Map<string, Account | null>();
+  let resolved = 0;
+  for (const { reviewIds, obs } of waiting.values()) {
+    let institutionId = obs.institutionId;
+    if (obs.sourceType === 'sms') {
+      const source = JSON.stringify([obs.sender, obs.providerId]);
+      if (!institutionsBySource.has(source)) {
+        institutionsBySource.set(source, await institutionForSms(r, obs.sender, obs.providerId));
+      }
+      institutionId = institutionsBySource.get(source) ?? null;
+    }
+    if (!institutionId) continue;
+    const hint = JSON.stringify([institutionId, obs.accountHint, obs.simSubscriptionId]);
+    if (!accountsByHint.has(hint)) {
+      accountsByHint.set(hint, await resolveAccount(r, institutionId, obs.accountHint, obs.simSubscriptionId));
+    }
+    const account = accountsByHint.get(hint);
+    if (!account) continue;
+    if (institutionId !== obs.institutionId) await r.observations.setInstitution(obs.id, institutionId);
+    await processObservation(o, { ...obs, institutionId, accountId: account.id }, account);
+    for (const id of reviewIds) await r.reviews.close(id, 'resolved', o.now());
+    resolved++;
+  }
+  return resolved;
 }
 
 async function resolveAccount(

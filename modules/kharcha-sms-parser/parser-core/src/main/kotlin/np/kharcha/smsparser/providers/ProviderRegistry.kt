@@ -15,8 +15,10 @@ class ProviderRegistryException(message: String) : IllegalArgumentException(mess
  * Rules enforced at construction (the app fails fast on a bad provider):
  * - provider ids are unique, lower-case slugs;
  * - a sender alias belongs to at most one provider;
- * - only VERIFIED providers may list senders or templates, and a VERIFIED
- *   provider must list both;
+ * - only VERIFIED providers may list templates, and a VERIFIED provider must
+ *   list senders and templates; a PROVISIONAL bank may list the sender IDs it
+ *   is known to use (read by the generic templates only);
+ * - wallets list no SMS senders: they are read from app notifications only;
  * - every template belongs to its provider, lists only that provider's
  *   senders, and carries evidence with at least one fixture and a reviewer;
  * - a notification package belongs to at most one provider, is a valid
@@ -40,11 +42,15 @@ class ProviderRegistry(val providers: List<ProviderProfile>) {
             if (!ids.add(p.id)) throw ProviderRegistryException("Duplicate provider ${p.id}")
             if (p.parserVersion < 1) throw ProviderRegistryException("${p.id}: parserVersion must be >= 1")
             val verified = p.verification == VerificationStatus.VERIFIED
-            if (!verified && (p.senderAliases.isNotEmpty() || p.templates.isNotEmpty())) {
-                throw ProviderRegistryException("${p.id}: only VERIFIED providers may list senders or templates")
+            if (!verified && p.templates.isNotEmpty()) {
+                throw ProviderRegistryException("${p.id}: only VERIFIED providers may list templates")
             }
             if (verified && (p.senderAliases.isEmpty() || p.templates.isEmpty())) {
                 throw ProviderRegistryException("${p.id}: VERIFIED needs senders and templates")
+            }
+            // Wallets report payments by app notification only; an SMS claiming to be a wallet is never read.
+            if (p.type == ProviderType.WALLET && p.senderAliases.isNotEmpty()) {
+                throw ProviderRegistryException("${p.id}: wallets may not list SMS senders")
             }
             val normalized = p.senderAliases.map { TextNormalizer.normalizeSender(it) }.toSet()
             for (s in normalized) {
@@ -105,6 +111,18 @@ class ProviderRegistry(val providers: List<ProviderProfile>) {
 
     /** The provider whose VERIFIED sender alias this is, or null. Never guesses from text. */
     fun providerForSender(rawSender: String): ProviderProfile? = bySender[TextNormalizer.normalizeSender(rawSender)]
+
+    /**
+     * SMS senders that may be read while the user has an account with one of
+     * [providerIds]: those providers' sender aliases (never a wallet's) plus
+     * [userSenders], the senders the user explicitly mapped to one of those
+     * accounts. Every other sender is dropped before parsing. Normalized.
+     */
+    fun allowedSmsSenders(providerIds: Set<String>, userSenders: Collection<String>): Set<String> =
+        (providers.filter { it.id in providerIds && it.type != ProviderType.WALLET }.flatMap { it.senderAliases } + userSenders)
+            .map { TextNormalizer.normalizeSender(it) }
+            .filter { it.isNotEmpty() && !it.startsWith("APP.") }
+            .toSet()
 
     /** The provider and app entry for an Android package, or null. Matches the exact package name only. */
     fun notificationAppFor(packageName: String): Pair<ProviderProfile, NotificationApp>? = byPackage[packageName]

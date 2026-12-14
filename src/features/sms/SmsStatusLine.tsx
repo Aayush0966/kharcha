@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
+import { useNotificationTracking } from '../../state/NotificationProvider';
 import { useSms } from '../../state/SmsProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -15,13 +16,19 @@ import { Txt } from '../../ui/Text';
 export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manualOnly: boolean }) {
   const { palette } = useTheme();
   const { available, tracking, importState, syncing, pausedByRevocation } = useSms();
+  const notifications = useNotificationTracking();
+  const active = notifications.state.kind === 'active';
   let text: string;
-  if (!available) text = manualOnly ? 'Everything here was entered by hand. This build cannot read messages.' : '';
+  if (!available) text = 'Automatic tracking is unavailable in this build.';
+  else if (notifications.sourceError) text = notifications.sourceError;
   else if (pausedByRevocation) text = 'Message tracking paused: SMS permission was removed in Android settings.';
   else if (importState?.state === 'running') text = `Reading past messages… ${importState.scanned} of ${importState.total} checked.`;
   else if (syncing) text = 'Recording new messages…';
-  else if (tracking) text = smsCount ? `${smsCount} recorded from bank and wallet messages this month.` : 'Watching for bank and wallet alerts. None this month yet.';
-  else text = manualOnly ? 'Everything here was entered by hand. Turn on message tracking in Settings to record payments automatically.' : 'Message tracking is off.';
+  else if (tracking || active) {
+    const source = tracking && active ? 'SMS and notification tracking' : active ? 'Notification tracking' : 'SMS tracking';
+    text = `${source} on · ${smsCount} recorded from alerts in this period`;
+  } else if (notifications.status?.trackingEnabled) text = 'Notification tracking needs attention. Check access and linked apps.';
+  else text = manualOnly ? 'Set up automatic tracking for bank and wallet payments.' : 'Automatic tracking is off.';
   if (!text) return null;
   return (
     <Tap

@@ -6,7 +6,7 @@ import type { Id, ReviewKind, Transaction } from '../../domain/models';
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
 import { accountLabel, money } from '../../features/present';
-import { closeReview, confirmTransfer, correctCategory, markAsTransfer, unlinkTransfer } from '../../services/ledger';
+import { assignObservationAccount, closeReview, confirmTransfer, correctCategory, markAsTransfer, unlinkTransfer } from '../../services/ledger';
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { space } from '../../theme/tokens';
@@ -84,9 +84,20 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
   const { item, tx } = e;
 
   if (item.kind === 'unknown_account' && e.observation) {
+    const observation = e.observation;
     return (
       <Card testID={`review-${item.id}`}>
-        <UnknownAccount obs={e.observation} lookups={l} now={now} />
+        <UnknownAccount
+          obs={observation}
+          lookups={l}
+          now={now}
+          busy={busy}
+          onAssign={(accountId, remember) => run(
+            (ctx) => assignObservationAccount(ctx, observation.id, accountId, remember),
+            'Assigned to your account',
+            'confirm',
+          )}
+        />
         <Button disabled={busy} kind="quiet" label="Not mine, ignore it" onPress={dismiss} />
       </Card>
     );

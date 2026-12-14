@@ -29,7 +29,7 @@ export default function AddScreen() {
   const m = useMotion();
   const snack = useSnack();
   const act = useLedgerAction();
-  const q = useLedgerQuery(loadLookups, []);
+  const q = useLedgerQuery(loadLookups, [], 'lookups');
   const [type, setType] = useState<EntryType>('expense');
   const [amount, setAmount] = useState('');
   const [fee, setFee] = useState('');

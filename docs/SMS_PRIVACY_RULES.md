@@ -32,6 +32,12 @@ one is a bug, whatever else it fixes.
 
 ## 3. What is discarded before parsing
 
+- Messages from senders that do not belong to one of the user's accounts are
+  not parsed at all. A sender belongs to an account when it is a sender ID of
+  that account's bank in the provider registry, or the user explicitly mapped
+  it to that bank ("Remember <sender>"). Mappings are never learned
+  automatically. Wallets have no SMS senders: they are read from app
+  notifications only. Archiving an account stops its senders.
 - Messages from personal numbers (7+ digit senders) are not parsed at all.
 - OTPs, PINs, passwords and verification codes: the whole message is dropped.
 - Promotions, failed payments and pending payments: dropped.
@@ -66,7 +72,7 @@ sender, no amount, no reference.
 - **Permission revoked** in Android settings: the receiver and importer check
   it on every message. The app switches tracking off on the next foreground
   and says why.
-- **Forget a sender:** future messages from it ask again; past records stay.
+- **Forget a sender:** future messages from it are ignored unless it is a sender ID of one of your banks; past records stay.
 - **Erase everything:** deletes the database and its key, the native queue,
   the import checkpoint and the tracking switch.
 
@@ -96,9 +102,10 @@ The same rules apply to notifications, with these additions.
   never claims otherwise.
 - **Narrowing.** The listener returns before reading any field unless
   tracking is on, the package is allowlisted in the provider registry, the
-  user selected that app, and the notification belongs to the user's own
-  profile. On the worker thread the package must also be installed and signed
-  by the certificate pinned when the user selected it.
+  user has an account with that app's bank or wallet, and the notification
+  belongs to the user's own profile. On the worker thread the package must
+  also be installed and signed by the certificate pinned when it was first
+  selected for that account.
 - **Fields read.** Title, text, expanded text, inbox lines and sub text,
   copied as strings. Ongoing, foreground-service, group-summary and
   conversation (MessagingStyle) notifications are skipped without reading

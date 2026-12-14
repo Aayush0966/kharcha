@@ -2,7 +2,7 @@ import { CATEGORY } from '../domain/categories';
 import type { Account, AccountKind, Flow, Id, Transaction } from '../domain/models';
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
-import { processObservation, type IngestResult } from '../engine/ingest';
+import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
 import { inferCounterpart, linkTransfer, resolveMerchant, type Ops } from '../engine/links';
 import { normalizeLabel } from '../engine/text';
 import type { SqlExecutor } from '../storage/driver';
@@ -41,7 +41,8 @@ export async function createAccount(ctx: EngineContext, input: NewAccount): Prom
   if (name.length === 0 || name.length > 60) throw new LedgerError('Account name must be 1-60 characters.');
   const hint = input.numberHint?.trim() || null;
   if (hint !== null && !HINT.test(hint)) throw new LedgerError('Enter only the last 2-4 digits of the account.');
-  return inTx(ctx, async ({ r }) => {
+  return inTx(ctx, async (o) => {
+    const { r } = o;
     if (input.institutionId && !(await r.institutions.get(input.institutionId))) {
       throw new LedgerError('Unknown institution.');
     }
@@ -59,6 +60,8 @@ export async function createAccount(ctx: EngineContext, input: NewAccount): Prom
       updatedAt: at,
     };
     await r.accounts.insert(account);
+    // Adding the account is the confirmation: its bank's waiting messages may now match it.
+    await reresolveUnknownAccounts(o);
     return account;
   });
 }
@@ -66,7 +69,33 @@ export async function createAccount(ctx: EngineContext, input: NewAccount): Prom
 /** The user confirms that messages from `sender` come from `institutionId`. */
 export async function confirmSender(ctx: EngineContext, sender: string, institutionId: Id): Promise<void> {
   if (!/^[A-Za-z0-9 _.-]{2,32}$/.test(sender)) throw new LedgerError('Invalid sender ID.');
-  await inTx(ctx, ({ r }) => r.institutions.confirmSender(sender, institutionId, ctx.now()));
+  await inTx(ctx, async (o) => {
+    await o.r.institutions.confirmSender(sender, institutionId, ctx.now());
+    await reresolveUnknownAccounts(o);
+  });
+}
+
+/**
+ * Matches waiting alerts to owned accounts. Startup passes a signal and uses
+ * short transactions so foreground reads can run between batches.
+ */
+export async function resolveWaitingMessages(ctx: EngineContext, signal?: AbortSignal): Promise<number> {
+  if (!signal) return inTx(ctx, (o) => reresolveUnknownAccounts(o));
+  if (signal.aborted) return 0;
+  const ids = await repos(ctx.db).reviews.waitingAccountIds();
+  const batchSize = 25;
+  let resolved = 0;
+  for (let index = 0; index < ids.length && !signal.aborted; index += batchSize) {
+    const batch = ids.slice(index, index + batchSize);
+    try {
+      resolved += await inTx(ctx, async (o) => signal.aborted ? 0 : reresolveUnknownAccounts(o, batch));
+    } catch (error) {
+      // Earlier batches are already saved. Return their count so screens refresh.
+      if (resolved === 0) throw error;
+      return resolved;
+    }
+  }
+  return resolved;
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +166,25 @@ export function addExpense(ctx: EngineContext, e: ManualEntry): Promise<Transact
 
 export function addIncome(ctx: EngineContext, e: ManualEntry): Promise<Transaction> {
   return inTx(ctx, (o) => insertManual(o, e, 'credit', 'income', 'income'));
+}
+
+/**
+ * Rows the user checked in an import preview, saved in one database
+ * transaction: money out as expenses, money in as income. Categories come
+ * from the payee's merchant history or keywords; a row the user should look
+ * at again is easy to find by its "Imported" note.
+ */
+export function addImported(
+  ctx: EngineContext,
+  rows: readonly (ManualEntry & { direction: 'debit' | 'credit' })[],
+): Promise<number> {
+  return inTx(ctx, async (o) => {
+    for (const e of rows) {
+      if (e.direction === 'debit') await insertManual(o, e, 'debit', 'expense', e.counterparty ? 'purchase' : 'other');
+      else await insertManual(o, e, 'credit', 'income', 'income');
+    }
+    return rows.length;
+  });
 }
 
 export interface ManualTransfer {
@@ -362,6 +410,8 @@ export async function assignObservationAccount(
         await r.reviews.close(item.id, 'resolved', ctx.now());
       }
     }
+    // A newly remembered sender may resolve other messages from it.
+    if (rememberSender && obs.sourceType === 'sms') await reresolveUnknownAccounts(o);
     return result;
   });
 }

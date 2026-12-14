@@ -21,6 +21,7 @@
   -->
   <queries>
     <package android:name="com.swifttechnology.globalsmart" />
+    <package android:name="com.laxmibank.mobilemoney" />
     <package android:name="com.f1soft.esewa" />
     <package android:name="com.khalti" />
   </queries>

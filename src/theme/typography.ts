@@ -26,9 +26,9 @@ export const type = {
   label: { role: 'ui', weight: 'semibold', size: 14, lineHeight: 20, letterSpacing: 0.1 },
   caption: { role: 'ui', weight: 'medium', size: 13, lineHeight: 18 },
   section: { role: 'ui', weight: 'bold', size: 13, lineHeight: 18, letterSpacing: 0.6 },
-  amount: { role: 'mono', weight: 'medium', size: 15, lineHeight: 20, tabular: true },
-  amountLarge: { role: 'mono', weight: 'medium', size: 19, lineHeight: 24, tabular: true },
-  meta: { role: 'mono', weight: 'regular', size: 12, lineHeight: 16, letterSpacing: 0.2, tabular: true },
+  amount: { role: 'ui', weight: 'semibold', size: 15, lineHeight: 20, tabular: true },
+  amountLarge: { role: 'ui', weight: 'bold', size: 19, lineHeight: 24, tabular: true },
+  meta: { role: 'ui', weight: 'medium', size: 12, lineHeight: 16, letterSpacing: 0.2, tabular: true },
 } as const satisfies Record<string, TypeStyle>;
 
 export type TypeVariant = keyof typeof type;

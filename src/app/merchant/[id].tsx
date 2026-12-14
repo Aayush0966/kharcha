@@ -24,7 +24,7 @@ export default function MerchantScreen() {
   const snack = useSnack();
   const [now] = useState(() => Date.now());
   const [picking, setPicking] = useState(false);
-  const q = useLedgerQuery((ctx) => loadMerchant(ctx, id), [id]);
+  const q = useLedgerQuery((ctx) => loadMerchant(ctx, id), [id], `merchant:${id}`);
 
   if (q.status !== 'ready') {
     return (
