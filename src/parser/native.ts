@@ -1,6 +1,7 @@
 import KharchaSmsParser from '../../modules/kharcha-sms-parser';
 import type {
   NativeImportState,
+  NativeSmsDiagnostics,
   NativeSimSuggestion,
   NativeNotificationStatus,
   NativeQueuedEvent,
@@ -63,6 +64,18 @@ export async function drainNativeQueue(limit: number): Promise<NativeQueuedEvent
 
 export async function ackNativeQueue(ids: string[]): Promise<void> {
   if (ids.length) await KharchaSmsParser?.ackPendingEvents?.(ids);
+}
+
+export async function getNativeSmsDiagnostics(): Promise<NativeSmsDiagnostics | null> {
+  return (await KharchaSmsParser?.getSmsDiagnostics?.()) ?? null;
+}
+
+export async function recordNativeSmsDrain(stored: number, duplicate: number, rejected: number, failed: boolean): Promise<void> {
+  await KharchaSmsParser?.recordSmsDrain?.(stored, duplicate, rejected, failed);
+}
+
+export async function clearNativeSmsDiagnostics(): Promise<void> {
+  await KharchaSmsParser?.clearSmsDiagnostics?.();
 }
 
 /** Erase-all: native queue, checkpoint and tracking switch. */

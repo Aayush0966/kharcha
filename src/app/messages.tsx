@@ -23,6 +23,7 @@ import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
 import { Txt } from '../ui/Text';
 import { getNativePermissionSnapshot, nativeSmsAvailable } from '../parser/native';
+import { SmsDiagnosticsPanel } from '../features/sms/SmsDiagnosticsPanel';
 import { BUILD_PROBLEM_TEXT, isRestricted, RESTRICTED_TEXT } from '../permissions/diagnostics';
 
 const RANGES: { value: SmsImportRange; label: string }[] = [
@@ -253,6 +254,7 @@ export default function MessagesScreen() {
       ) : null}
 
       <Rule />
+      <SmsDiagnosticsPanel />
       <SectionHead title="Notification tracking" />
       <NotificationPanel reviewCount={q.status === 'ready' ? q.data.notificationReviewCount : 0} />
 

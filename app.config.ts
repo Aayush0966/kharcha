@@ -45,14 +45,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_PRODUCTION ? 'Kharcha' : 'Kharcha (dev)',
   slug: 'kharcha',
   scheme: 'kharcha',
-  version: '0.1.1',
+  version: '0.1.2',
   orientation: 'portrait',
   icon: './assets/kharcha-launcher.png',
   userInterfaceStyle: 'light',
   platforms: ['android'],
   android: {
     package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
-    versionCode: 2,
+    versionCode: 3,
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#FEF7E8',

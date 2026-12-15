@@ -7,6 +7,7 @@ import type {
   NativeNotificationStatus,
   NativeQueuedEvent,
   NativeSmsPermissionStatus,
+  NativeSmsDiagnostics,
   ParserInfo,
 } from './KharchaSmsParser.types';
 
@@ -22,6 +23,9 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
   drainPendingEvents(limit: number): Promise<NativeQueuedEvent[]>;
   ackPendingEvents(ids: string[]): Promise<boolean>;
   pendingEventCount(): Promise<number>;
+  getSmsDiagnostics?(): Promise<NativeSmsDiagnostics>;
+  recordSmsDrain?(stored: number, duplicate: number, rejected: number, failed: boolean): Promise<void>;
+  clearSmsDiagnostics?(): Promise<void>;
   resetSmsState(): Promise<boolean>;
   /** Absent in builds older than Phase 3.5. */
   getNotificationStatus?(): Promise<NativeNotificationStatus>;

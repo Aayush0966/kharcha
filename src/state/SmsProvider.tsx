@@ -7,6 +7,7 @@ import {
   cancelNativeImport,
   getNativeImportState,
   getNativePermissionSnapshot,
+  recordNativeSmsDrain,
   isNativeTrackingEnabled,
   nativeSmsAvailable,
   onNativeImportProgress,
@@ -102,10 +103,14 @@ export function SmsProvider({ children }: { children: ReactNode }) {
             lastReload.current = Date.now();
             changed();
           }
+          if (sum.stored || sum.replays || sum.rejected || sum.interrupted) {
+            void recordNativeSmsDrain(sum.stored, sum.replays, sum.rejected, sum.interrupted).catch(() => undefined);
+          }
           if (sum.interrupted) return false;
         } while (again.current);
         return true;
       } catch {
+        void recordNativeSmsDrain(0, 0, 0, true).catch(() => undefined);
         return false;
       } finally {
         draining.current = null;
