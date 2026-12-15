@@ -48,17 +48,13 @@ object Extractors {
     // -- Reference ------------------------------------------------------------
 
     private val REFERENCE = Regex(
-        "(?i)\\b(?:ref(?:erence)?|txn|transaction|trace|rrn|stan)\\s*(?:id|no|number|#)?\\s*\\.?\\s*[:#-]?\\s*([A-Z0-9][A-Z0-9-]{3,29})"
+        """(?i)\b(?:ref(?:erence)?|txn|tx|transaction|trace|rrn|stan)(?:\s*(?:id|no\.?|number))?(?:\s*[:#-]\s*|\s+)([A-Z0-9][A-Z0-9_/-]{2,62}[A-Z0-9])(?![A-Z0-9_/-])"""
     )
 
-    /** Upper-case alphanumeric reference containing at least one digit, or null. */
-    fun reference(text: String): String? {
-        for (m in REFERENCE.findAll(text)) {
-            val token = m.groupValues[1].uppercase().replace("-", "")
-            if (token.length >= 4 && token.any { it.isDigit() }) return token
-        }
-        return null
-    }
+    /** Preserve the bank's casing and separators for display. */
+    fun reference(text: String): String? = REFERENCE.findAll(text)
+        .map { it.groupValues[1] }
+        .firstOrNull { it.any(Char::isDigit) }
 
     // -- Account hint ---------------------------------------------------------
 
@@ -126,18 +122,23 @@ object Extractors {
         return null
     }
 
-    private val PHONE = Regex("(?<!\d)(?:\+?977[- ]?)?(9[678]\d{8})(?!\d)")
-    private val MASKED_PHONE = Regex("(?i)(?:esewa|khalti|ime ?pay|wallet|to|towards)[^0-9]{0,24}[X*#•]{2,}[X*#•-]*?(\d{4})(?!\d)")
+    // A recipient must follow a destination label. Never take an arbitrary
+    // phone-shaped account number, transaction ID or support number.
+    private val DESTINATION = Regex(
+        """(?i)\b(?:e-?sewa|khalti|ime ?pay|wallet|to|towards)\b(?:\s+(?:load|wallet|mobile|number|no\.?|id|to))*\s*[:/#(-]?\s*(?:\+?977[- ]?)?(9[678]\d{8}|(?:9[678])?[X*#•]{2,8}-?\d{4})(?!\d)"""
+    )
+    private val WALLET = Regex("""(?i)\b(e-?sewa|khalti|ime ?pay|wallet)\b""")
 
-    /**
-     * Last 4 digits of a counterparty phone/wallet number in the message
-     * (e.g. the eSewa number a bank debit loaded), or null. The full number
-     * never leaves this extractor.
-     */
-    fun counterpartyHint(text: String): String? {
-        PHONE.find(text)?.let { return it.groupValues[1].takeLast(4) }
-        return MASKED_PHONE.find(text)?.groupValues?.get(1)
+    private val SOURCE = Regex("""(?i)\b(?:from|your|using|via|by)\s+(?:your\s+)?$""")
+
+    fun walletRecipient(text: String, sender: String): String? {
+        if (!WALLET.containsMatchIn(text) && !WALLET.containsMatchIn(sender)) return null
+        return DESTINATION.findAll(text)
+            .filterNot { SOURCE.containsMatchIn(text.substring(maxOf(0, it.range.first - 24), it.range.first)) }
+            .map { it.groupValues[1] }.distinct().singleOrNull()
     }
+
+    fun walletName(text: String): String? = WALLET.find(text)?.value
 
     // -- Channel --------------------------------------------------------------
 

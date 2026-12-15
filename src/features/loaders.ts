@@ -104,6 +104,7 @@ export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page =
     loadLookups(ctx),
     r.transactions.find({
       flows: ACTIVITY_FLOWS[f.kind],
+      withRecipientHint: true,
       confidences: f.kind === 'review' ? ['probable', 'needs_review'] : undefined,
       search: f.search || undefined,
       accountId: f.accountId ?? undefined,
@@ -127,8 +128,6 @@ export interface TransactionDetail {
   otherLeg: Transaction | null;
   linkedExpense: Transaction | null;
   refunds: Transaction[];
-  /** Sanitised parser output only; the original message is never stored. */
-  observation: SmsObservation | null;
   /** Every SMS or notification observation supporting this transaction, linked one first. */
   observations: SmsObservation[];
   reviews: ReviewItem[];
@@ -141,13 +140,12 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
   if (!tx) return null;
   const transfer = tx.transferId ? await r.transfers.get(tx.transferId) : null;
   const otherId = transfer ? (transfer.debitTransactionId === tx.id ? transfer.creditTransactionId : transfer.debitTransactionId) : null;
-  const [lookups, merchant, otherLeg, linkedExpense, refunds, observation, open, corrections, observations] = await Promise.all([
+  const [lookups, merchant, otherLeg, linkedExpense, refunds, open, corrections, observations] = await Promise.all([
     loadLookups(ctx),
     tx.merchantId ? r.merchants.get(tx.merchantId) : Promise.resolve(null),
     otherId ? r.transactions.get(otherId) : Promise.resolve(null),
     tx.linkedTransactionId ? r.transactions.get(tx.linkedTransactionId) : Promise.resolve(null),
     r.transactions.offsetsFor([tx.id]),
-    r.insights.observationForTransaction(tx.id),
     r.reviews.openForTransaction(tx.id),
     r.insights.correctionCount(tx.id),
     r.observations.forTransaction(tx.id),
@@ -160,7 +158,6 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     otherLeg,
     linkedExpense,
     refunds,
-    observation,
     observations,
     reviews: open,
     corrections,

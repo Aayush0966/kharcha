@@ -12,14 +12,14 @@ export function KeptFields() {
     ['Amount', 'Rs 800'],
     ['Direction', 'Paid'],
     ['Sender ID', 'SAMPLE-BANK'],
-    ['Reference', '····4821'],
+    ['Reference', 'DEMO-4821'],
     ['Message text', 'Not kept'],
   ];
   return (
     <View
       style={[styles.sample, { borderColor: palette.rule, borderRadius: look.radius.card, backgroundColor: palette.raised }]}
       accessible
-      accessibilityLabel="Example of what is kept from a message: amount, direction, sender ID and the last digits of a reference. The message text is not kept."
+      accessibilityLabel="Example of what is kept from a message: amount, direction, sender ID and a transaction reference. The message text is not kept."
     >
       <Txt variant="meta" tone="inkMuted">
         EXAMPLE · FICTIONAL ALERT
@@ -57,7 +57,7 @@ const POINTS: { icon: IconName; title: string; body: string }[] = [
   {
     icon: 'lock',
     title: 'What is kept',
-    body: 'Only the amount, date, sender ID, the last digits of your account and reference, and a short payee name, encrypted on this phone. Nothing is uploaded; Kharcha has no server.',
+    body: 'Kharcha encrypts payment details on this phone, including the account ending, transaction reference, payee and recipient wallet number when available. Nothing is uploaded.',
   },
   {
     icon: 'rotate',

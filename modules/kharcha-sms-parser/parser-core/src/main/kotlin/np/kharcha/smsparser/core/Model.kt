@@ -1,10 +1,10 @@
 package np.kharcha.smsparser.core
 
 /** Bump when parsing behaviour changes; recorded with every observation. */
-const val PARSER_VERSION = "1.0.0"
+const val PARSER_VERSION = "1.1.0"
 
 /** Must equal SANITIZED_EVENT_SCHEMA_VERSION in src/parser/contract.ts. */
-const val SCHEMA_VERSION = 1
+const val SCHEMA_VERSION = 2
 
 /**
  * A raw message. Lives only on the native side, only for the duration of one
@@ -73,6 +73,9 @@ data class SanitizedEvent(
     val accountHint: String?,
     val referenceFingerprint: String?,
     val referenceTail: String?,
+    val reference: String? = null,
+    val recipientPhone: String? = null,
+    val recipientFingerprint: String? = null,
     val counterparty: String?,
     /** Last 4 digits of the counterparty phone/wallet number, if present. */
     val counterpartyHint: String? = null,

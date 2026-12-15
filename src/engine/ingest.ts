@@ -18,6 +18,7 @@ import { categoryForKind } from './categorizer';
 import type { EngineContext } from './context';
 import {
   flagUnmatchedTransfer,
+  inferCounterpart,
   linkOffset,
   resolveMerchant,
   shortAmount,
@@ -26,12 +27,13 @@ import {
   tryMatchTransfer,
   type Ops,
 } from './links';
+import { walletDestination, type Destination } from './walletRecipient';
 import { hintsMatch, institutionsMentioned } from './text';
 
 export type IngestResult =
   | { status: 'rejected'; reason: string }
-  /** The exact message is already stored (re-import, or redelivery after a crash). Nothing written. */
-  | { status: 'replay' }
+  /** The exact message is already stored (re-import, or redelivery after a crash). No new transaction. */
+  | { status: 'replay'; enriched?: boolean }
   | { status: 'duplicate'; observationId: Id; duplicateOf: Id }
   | { status: 'unresolved_account'; observationId: Id }
   | {
@@ -100,10 +102,22 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
     return { status: 'rejected', reason: 'notification without source metadata' };
   }
   // 0. Exact replay: the same message (keyed fingerprint + sender timestamp),
-  // or the same notification posting, was stored before. Re-imports, listener
-  // rebinds and queue redelivery end here silently.
+  // or the same notification posting, was stored before.
   if (isNotification && (await r.observations.isSourceReplay(hints.sourceFingerprint!))) return { status: 'replay' };
-  if (await r.observations.isReplay(e.contentFingerprint, e.receivedAt)) return { status: 'replay' };
+  const replay = await r.observations.replay(e.contentFingerprint, e.receivedAt);
+  if (replay) {
+    // An explicit rescan can restore fields discarded by older builds.
+    if ((!replay.reference && e.reference) || (!replay.recipientPhone && e.recipientPhone) ||
+        (!replay.counterpartyHint && e.counterpartyHint)) {
+      await r.observations.fillDetails(replay.id, e);
+      if (replay.transactionId && replay.status === 'linked') {
+        const tx = await r.transactions.get(replay.transactionId);
+        if (tx) await applyRecipient(o, tx, { ...replay, ...e });
+      }
+      return { status: 'replay', enriched: true };
+    }
+    return { status: 'replay' };
+  }
 
   // Notification: the provider of the approved app; never a sender mapping.
   // SMS: a sender the user confirmed wins; otherwise a provider sender alias, if the user has an account there.
@@ -131,8 +145,11 @@ async function ingestValidated(o: Ops, e: SanitizedSmsEvent, hints: IngestHints)
     accountHint: e.accountHint,
     referenceFingerprint: e.referenceFingerprint,
     referenceTail: e.referenceTail,
+    reference: e.reference ?? null,
+    recipientPhone: e.recipientPhone ?? null,
+    recipientFingerprint: e.recipientFingerprint ?? null,
     counterparty: e.counterparty,
-    counterpartyHint: e.counterpartyHint ?? null,
+    counterpartyHint: e.recipientPhone?.slice(-4) ?? e.counterpartyHint ?? null,
     channel: e.channel,
     templateId: e.templateId,
     templateVersion: e.templateVersion,
@@ -202,6 +219,9 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   const cross = await matchAcrossSources(o, obs, account);
   if (cross) return cross;
 
+  const institutions = await r.institutions.list();
+  const destination = await walletDestination(r, obs, institutions);
+
   // 3. Merge with a leg the engine inferred earlier --------------------------
   const inferred = (
     await r.transactions.find({
@@ -213,7 +233,7 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
       to: obs.receivedAt + INFERRED_MATCH_WINDOW,
     })
   )[0];
-  if (inferred) {
+  if (inferred && destination?.own !== false) {
     await r.transactions.update(inferred.id, { source: 'sms', confidence: 'confirmed', occurredAt: obs.receivedAt }, at);
     if (inferred.transferId) {
       await r.transfers.setStatus(inferred.transferId, 'matched');
@@ -243,7 +263,8 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   })) {
     if (!(await r.transactions.hasObservation(m.id))) manualCandidates.push(m);
   }
-  if (manualCandidates.length === 1) {
+  if (manualCandidates.length === 1 &&
+      (!destination || destination.own === (manualCandidates[0]?.flow === 'internal_transfer'))) {
     const manual = manualCandidates[0]!;
     await r.observations.link(obs.id, account.id, manual.id);
     await r.reconciliation.create(o.newId(), 'manual_sms_merge', 'amount+account+window', at, [
@@ -256,21 +277,15 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   // 5. New transaction ------------------------------------------------------
   let kind = mapKind(obs);
   let flow = initialFlow(obs);
-  // A debit to a wallet/phone number whose last digits match one of the
-  // user's saved SIMs is a transfer to their own wallet, not spending.
-  // Only last digits are ever compared or stored.
-  const ownNumber =
-    obs.direction === 'debit' &&
-    !!obs.counterpartyHint &&
-    (await r.phones.list()).some(
-      (p) => !!p.numberHint && p.numberHint.length >= 3 && obs.counterpartyHint!.endsWith(p.numberHint),
-    );
-  if (ownNumber && (obs.kind === 'wallet_load' || obs.kind === 'transfer_out' || obs.kind === 'payment' || obs.kind === 'debit')) {
+  if (destination?.own) {
     flow = 'internal_transfer';
-    if (obs.channel === 'wallet' || /esewa|khalti|ime ?pay|wallet/i.test(obs.counterparty ?? '')) kind = 'wallet_load';
-    else if (kind === 'purchase' || kind === 'merchant_payment' || kind === 'other') kind = 'bank_transfer';
+    kind = 'wallet_load';
   }
-  const institutions = await r.institutions.list();
+  // No saved number to compare with. A wallet brand alone cannot identify
+  // the recipient. Leave the debit as spending pending another alert or review.
+  if (!destination && flow === 'expense' && kind === 'wallet_load' && (obs.recipientPhone || obs.counterpartyHint)) {
+    kind = 'p2p_transfer';
+  }
   // Payment rails (Fonepay, connectIPS) are not institutions the money went to:
   // "paid X via Fonepay" still names a merchant.
   const namesInstitution = institutionsMentioned(obs.counterparty, institutions).some((i) => i.kind !== 'payment_network');
@@ -311,6 +326,7 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
     occurredAt: obs.receivedAt,
     flow,
     kind,
+    externalRecipient: destination?.own === false,
     categoryId: categoryId ?? (flow === 'expense' ? CATEGORY.otherExpense : flow === 'income' ? CATEGORY.otherIncome : null),
     categorySource: categoryId ? categorySource : flow === 'expense' || flow === 'income' ? 'fallback' : null,
     merchantId,
@@ -353,6 +369,8 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   // 6. Relationships --------------------------------------------------------
   if (flow === 'refund' || flow === 'reversal') {
     await linkOffset(o, tx);
+  } else if (destination) {
+    if (destination.own) await linkWallet(o, tx, destination);
   } else if (!(await tryMatchTransfer(o, tx))) {
     if (!(await tryInferOwnedTransfer(o, tx))) {
       if (!(await tryCashTransfer(o, tx))) await flagUnmatchedTransfer(o, tx);
@@ -361,6 +379,46 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
 
   const final = await r.transactions.get(tx.id);
   return { status: 'linked', observationId: obs.id, transactionId: tx.id, flow: final?.flow ?? flow, mergedWith: null };
+}
+
+async function linkWallet(o: Ops, debit: Transaction, destination: Destination) {
+  if (!destination.target) return;
+  if (!(await tryMatchTransfer(o, debit, destination.target.id))) {
+    await inferCounterpart(o, debit, destination.target, 'wallet_recipient');
+  }
+}
+
+// A second alert or rescan may supply the first reliable destination.
+// Preserve manual corrections, confirmed pairs and real credits.
+async function applyRecipient(o: Ops, tx: Transaction, obs: SmsObservation) {
+  if (tx.deleted || tx.source !== 'sms' || tx.confidence === 'user_verified' || tx.categorySource === 'user' ||
+      (tx.flow !== 'expense' && tx.flow !== 'internal_transfer') || (!obs.recipientPhone && !obs.counterpartyHint)) return;
+  const { r } = o;
+  const destination = await walletDestination(r, obs, await r.institutions.list());
+  if (!destination) return;
+  const at = o.now();
+  if (tx.transferId) {
+    const pair = await r.transfers.get(tx.transferId);
+    if (destination.own || pair?.status !== 'inferred_counterpart' || pair.debitTransactionId !== tx.id) return;
+    const credit = await r.transactions.get(pair.creditTransactionId);
+    if (credit?.source !== 'inferred') return;
+    await r.transactions.update(credit.id, { deleted: true, transferId: null }, at);
+    await r.transactions.update(tx.id, { transferId: null }, at);
+    await r.reconciliation.setStatusForTransaction(tx.id, 'transfer', 'user_rejected');
+    await r.transfers.delete(pair.id);
+  }
+  await r.reviews.closeForTransaction(tx.id, ['possible_wallet_topup', 'unmatched_transfer', 'inferred_transfer'], at);
+  if (destination.own) {
+    const patch = { flow: 'internal_transfer', categoryId: CATEGORY.transfer, categorySource: 'kind',
+      kind: 'wallet_load', externalRecipient: false, merchantId: null, counterparty: obs.counterparty ?? tx.counterparty } as const;
+    await r.transactions.update(tx.id, patch, at);
+    await linkWallet(o, { ...tx, ...patch }, destination);
+  } else {
+    await r.transactions.update(tx.id, {
+      externalRecipient: true,
+      ...(tx.flow === 'internal_transfer' ? { flow: 'expense', categoryId: CATEGORY.otherExpense, categorySource: 'fallback' } : {}),
+    }, at);
+  }
 }
 
 function isGenericTemplate(templateId: string): boolean {
@@ -379,6 +437,8 @@ function compareEvidence(obs: SmsObservation, tx: Transaction, existing: readonl
   if (isOffset(obs.kind) !== (tx.flow === 'refund' || tx.flow === 'reversal')) return 'conflict';
   let strong = false;
   for (const p of existing) {
+    if (p.recipientPhone && obs.recipientPhone && p.recipientPhone !== obs.recipientPhone) return 'conflict';
+    if (p.counterpartyHint && obs.counterpartyHint && p.counterpartyHint !== obs.counterpartyHint) return 'conflict';
     if (isOffset(p.kind) !== isOffset(obs.kind)) return 'conflict';
     if (obs.referenceFingerprint && p.referenceFingerprint) {
       if (obs.referenceFingerprint !== p.referenceFingerprint) return 'conflict';
@@ -470,6 +530,9 @@ async function matchAcrossSources(o: Ops, obs: SmsObservation, account: Account)
     });
   } else {
     await enrichFromSecondSource(o, best.tx, obs);
+    if (!best.canonical.recipientPhone && (obs.recipientPhone || !best.canonical.counterpartyHint)) {
+      await applyRecipient(o, best.tx, obs);
+    }
   }
   return { status: 'duplicate', observationId: obs.id, duplicateOf: best.canonical.id };
 }

@@ -11,6 +11,13 @@ import javax.crypto.spec.SecretKeySpec
  */
 fun interface Fingerprinter {
     fun hmacHex(input: String): String
+
+    fun phoneFingerprint(number: String): String? {
+        val digits = number.filter { it in '0'..'9' }
+        val local = if (digits.length == 13) digits.removePrefix("977") else digits
+        if (!Regex("""9[678]\d{8}""").matches(local)) return null
+        return hmacHex("wallet-phone\n$local")
+    }
 }
 
 /** Software HMAC. Used by JVM tests; production uses the Keystore-backed key. */

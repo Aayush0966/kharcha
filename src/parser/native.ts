@@ -16,6 +16,10 @@ import type { PermissionSnapshot } from '../permissions/smsAccess';
 export const nativeSmsAvailable = KharchaSmsParser !== null;
 export const simDiscoveryAvailable = typeof KharchaSmsParser?.getSimSuggestions === 'function';
 
+export async function fingerprintPhone(number: string): Promise<string | null> {
+  return (await KharchaSmsParser?.fingerprintPhone?.(number)) ?? null;
+}
+
 export async function listNativeSimSuggestions(): Promise<NativeSimSuggestion[]> {
   return (await KharchaSmsParser?.getSimSuggestions?.()) ?? [];
 }
