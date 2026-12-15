@@ -1,11 +1,18 @@
 name: Kharcha production APK
 on:
   push:
-    branches: ['ci/kharcha-apk-*']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a new GitHub Release for this app version
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
   apk:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -64,9 +71,85 @@ jobs:
           fi
           unzip -Z1 "$apk" > apk-files.txt
           grep -Fx 'assets/index.android.bundle' apk-files.txt
+          grep -F 'application-icon-' apk-info.txt
       - uses: actions/upload-artifact@v4
         with:
           name: kharcha-production-unsigned-arm64
           path: android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 7
+  sign:
+    needs: apk
+    runs-on: ubuntu-24.04
+    environment: android-release
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+      tag: ${{ steps.sign.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kharcha-production-unsigned-arm64
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Sign with the existing production key
+        id: sign
+        env:
+          KHARCHA_KEYSTORE_BASE64: ${{ secrets.KHARCHA_KEYSTORE_BASE64 }}
+          KHARCHA_STORE_PASSWORD: ${{ secrets.KHARCHA_STORE_PASSWORD }}
+          KHARCHA_KEY_ALIAS: ${{ secrets.KHARCHA_KEY_ALIAS }}
+          KHARCHA_KEY_PASSWORD: ${{ secrets.KHARCHA_KEY_PASSWORD }}
+          PUBLISH_RELEASE: ${{ inputs.publish_release }}
+        run: |
+          if [[ -z "$KHARCHA_KEYSTORE_BASE64" && -z "$KHARCHA_STORE_PASSWORD" && -z "$KHARCHA_KEY_ALIAS" && -z "$KHARCHA_KEY_PASSWORD" ]]; then
+            echo "::warning::Signing is not configured. Only an unsigned diagnostic artifact was built."
+            [[ "$PUBLISH_RELEASE" != "true" ]]
+            exit
+          fi
+          : "${KHARCHA_KEYSTORE_BASE64:?Missing keystore}" "${KHARCHA_STORE_PASSWORD:?Missing store password}" "${KHARCHA_KEY_ALIAS:?Missing key alias}" "${KHARCHA_KEY_PASSWORD:?Missing key password}"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "build-tools;37.0.0"
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          umask 077
+          keydir=$(mktemp -d "$RUNNER_TEMP/kharcha-key.XXXXXX")
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s' "$KHARCHA_KEYSTORE_BASE64" | base64 -d > "$keydir/release.jks"
+          "$tools/zipalign" -f -P 16 4 app-release-unsigned.apk "$keydir/aligned.apk"
+          "$tools/apksigner" sign --ks "$keydir/release.jks" --ks-key-alias "$KHARCHA_KEY_ALIAS" \
+            --ks-pass env:KHARCHA_STORE_PASSWORD --key-pass env:KHARCHA_KEY_PASSWORD \
+            --out Kharcha-Android-arm64.apk "$keydir/aligned.apk"
+          "$tools/apksigner" verify --print-certs Kharcha-Android-arm64.apk > "$keydir/cert.txt"
+          grep -Fiq 'certificate SHA-256 digest: 5842b413d9ea183abe8dd42622e84f62e573f2d26cb3bbe85389715a8bd5b9c5' "$keydir/cert.txt"
+          "$tools/aapt" dump badging Kharcha-Android-arm64.apk > "$keydir/apk-info.txt"
+          package=$(grep "^package: name='np.kharcha.app'" "$keydir/apk-info.txt")
+          version=$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<< "$package")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'signed=true\ntag=v%s\n' "$version" >> "$GITHUB_OUTPUT"
+          sha256sum Kharcha-Android-arm64.apk > Kharcha-Android-arm64.apk.sha256
+      - uses: actions/upload-artifact@v4
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: kharcha-production-signed-arm64
+          path: |
+            Kharcha-Android-arm64.apk
+            Kharcha-Android-arm64.apk.sha256
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && needs.sign.outputs.signed == 'true'
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: kharcha-production-signed-arm64
+      - name: Publish to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.sign.outputs.tag }}
+        run: |
+          sha256sum -c Kharcha-Android-arm64.apk.sha256
+          gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Kharcha $RELEASE_TAG" --generate-notes \
+            Kharcha-Android-arm64.apk Kharcha-Android-arm64.apk.sha256
