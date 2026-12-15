@@ -23,7 +23,7 @@ import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../ui/Rule';
-import { ScenicCard } from '../ui/ScenicCard';
+import { SummaryCard } from '../ui/SummaryCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { ErrorState, LoadingRows } from '../ui/States';
@@ -325,8 +325,8 @@ export default function DataScreen() {
   return (
     <Screen header={<TopBar title="Import and export" />} testID="data-screen">
       {step.kind === 'idle' ? (
-        <ScenicCard
-          scene="terraces"
+        <SummaryCard
+          subject="files"
           style={styles.banner}
           heading={
             <>
@@ -346,7 +346,7 @@ export default function DataScreen() {
               </Tap>
             ))}
           </View>
-        </ScenicCard>
+        </SummaryCard>
       ) : null}
       {lookups.status === 'error' ? <ErrorState message={lookups.error} onRetry={lookups.reload} /> :
         lookups.status === 'loading' ? <LoadingRows rows={3} /> : mode === 'export' ? (

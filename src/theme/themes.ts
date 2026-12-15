@@ -33,11 +33,11 @@ export const FAMILIES: readonly ThemeFamily[] = [
   {
     id: 'kharcha',
     name: 'Kharcha',
-    blurb: 'Cool grey cards, one clear blue and a rounded sans. The app theme.',
+    blurb: 'Warm paper, deep teal and apricot with editorial headlines.',
     light: 'day',
     dark: 'night',
-    look: { face: 'sans', radius: { control: 14, card: 20 } },
-    pigment: { light: '#2563EB', dark: '#5B93F7', amount: 0 },
+    look: { face: 'serif', radius: { control: 14, card: 22 } },
+    pigment: { light: '#194FC0', dark: '#99C0FF', amount: 0 },
   },
   {
     id: 'editorial',
@@ -131,15 +131,14 @@ export function describeVariant(scheme: SchemeName): { family: ThemeFamily; mode
 
 /**
  * Colour themes for the Kharcha family: one accent swapped into the day and
- * night palettes. Light accents carry white text at 4.5:1 or more; dark
- * accents balance white text on the fill against text on dark cards (about
- * 4.1-4.5:1 each), and `bright` is the lighter tone for the tab bar and art.
+ * night palettes. Actions and navigation
+ * share an accent. Button labels switch to dark ink in night mode.
  */
 export interface AccentTheme {
   id: AccentId;
   name: string;
   light: { accent: string; tint: string; selected: string };
-  dark: { accent: string; bright: string; tint: string; selected: string };
+  dark: { accent: string; tint: string; selected: string };
 }
 
 export type AccentId = 'blue' | 'emerald' | 'violet' | 'rose' | 'amber' | 'teal';
@@ -148,42 +147,42 @@ export const ACCENTS: readonly AccentTheme[] = [
   {
     id: 'blue',
     name: 'Ocean',
-    light: { accent: '#2563EB', tint: '#DCE7FD', selected: '#E3ECFD' },
-    dark: { accent: '#3374EE', bright: '#5B93F7', tint: '#16264A', selected: '#1A2A4D' },
+    light: { accent: '#194FC0', tint: '#DCE7FD', selected: '#E3ECFD' },
+    dark: { accent: '#99C0FF', tint: '#16264A', selected: '#1A2A4D' },
   },
   {
     id: 'emerald',
     name: 'Emerald',
-    light: { accent: '#047857', tint: '#D3F2E5', selected: '#E0F5EC' },
-    dark: { accent: '#0A8A5F', bright: '#34C48B', tint: '#0F2E23', selected: '#12362A' },
+    light: { accent: '#086344', tint: '#D3F2E5', selected: '#E0F5EC' },
+    dark: { accent: '#34C48B', tint: '#0F2E23', selected: '#12362A' },
   },
   {
     id: 'violet',
     name: 'Violet',
     light: { accent: '#6D28D9', tint: '#EBE2FC', selected: '#F0E9FD' },
-    dark: { accent: '#8A5CF0', bright: '#A78BFA', tint: '#231A42', selected: '#2A1F4E' },
+    dark: { accent: '#C2ACFF', tint: '#231A42', selected: '#2A1F4E' },
   },
   {
     id: 'rose',
     name: 'Rose',
     light: { accent: '#BE123C', tint: '#FBE0E6', selected: '#FCE8EC' },
-    dark: { accent: '#E0305A', bright: '#FB7193', tint: '#3A1520', selected: '#441826' },
+    dark: { accent: '#FF9AB3', tint: '#3A1520', selected: '#441826' },
   },
   {
     id: 'amber',
     name: 'Amber',
-    light: { accent: '#B45309', tint: '#FBEBD6', selected: '#FCF1E2' },
-    dark: { accent: '#B8650A', bright: '#F5A524', tint: '#33230C', selected: '#3D2A0E' },
+    light: { accent: '#944000', tint: '#FBEBD6', selected: '#FCF1E2' },
+    dark: { accent: '#F5A524', tint: '#33230C', selected: '#3D2A0E' },
   },
   {
     id: 'teal',
     name: 'Teal',
-    light: { accent: '#0F766E', tint: '#D3F0EC', selected: '#DFF5F2' },
-    dark: { accent: '#0D857D', bright: '#2DD4BF', tint: '#0E2E2B', selected: '#113633' },
+    light: { accent: '#075C56', tint: '#D3F0EC', selected: '#DFF5F2' },
+    dark: { accent: '#8FE6CF', tint: '#0E2E2B', selected: '#113633' },
   },
 ];
 
-export const DEFAULT_ACCENT: AccentId = 'blue';
+export const DEFAULT_ACCENT: AccentId = 'teal';
 
 export function isAccentId(v: unknown): v is AccentId {
   return typeof v === 'string' && ACCENTS.some((a) => a.id === v);
@@ -192,16 +191,15 @@ export function isAccentId(v: unknown): v is AccentId {
 /** The day or night palette with an accent theme applied. */
 export function withAccent(base: Palette, id: AccentId, mode: Mode): Palette {
   const a = ACCENTS.find((x) => x.id === id) ?? ACCENTS[0]!;
-  const bright = mode === 'light' ? a.light.accent : a.dark.bright;
   const t = mode === 'light' ? a.light : a.dark;
   return {
     ...base,
     accent: t.accent,
     accentTint: t.tint,
     selected: t.selected,
-    navActive: bright,
-    navIndicator: bright,
-    artAccent: bright,
+    navActive: t.accent,
+    navIndicator: t.accent,
+    artAccent: t.accent,
     artFill: t.tint,
   };
 }

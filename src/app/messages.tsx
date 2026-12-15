@@ -17,7 +17,7 @@ import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { Fact } from '../ui/Facts';
 import { Rule, SectionHead } from '../ui/Rule';
-import { ScenicCard } from '../ui/ScenicCard';
+import { SummaryCard } from '../ui/SummaryCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
@@ -167,8 +167,8 @@ export default function MessagesScreen() {
 
   return (
     <Screen header={<TopBar title="Automatic tracking" />} testID="messages-screen">
-      <ScenicCard
-        scene="dawn"
+      <SummaryCard
+        subject="message"
         style={{ marginBottom: space.md }}
         heading={
           <>
