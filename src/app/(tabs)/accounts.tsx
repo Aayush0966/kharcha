@@ -14,7 +14,7 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
 import { Spot } from '../../ui/Postcard';
-import { ScenicPage } from '../../ui/Scenery';
+import { SummaryPage } from '../../ui/SummaryPage';
 import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
@@ -37,9 +37,9 @@ export default function AccountsScreen() {
 
   if (q.status !== 'ready') {
     return (
-      <ScenicPage scene="city" header={header} summary={null}>
+      <SummaryPage header={header} summary={null}>
         {q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows />}
-      </ScenicPage>
+      </SummaryPage>
     );
   }
   const d = q.data;
@@ -47,7 +47,7 @@ export default function AccountsScreen() {
   const archived = d.accounts.filter((a) => a.archived);
 
   return (
-    <ScenicPage scene="city" header={header} testID="accounts-screen"
+    <SummaryPage header={header} testID="accounts-screen"
       summary={active.length ? <AccountSummary report={d.report} /> : null}>
 
       {active.length === 0 ? (
@@ -80,7 +80,7 @@ export default function AccountsScreen() {
                       {a.name}
                       {a.numberHint ? <Txt variant="meta" tone="inkMuted">{`  ··${a.numberHint}`}</Txt> : null}
                     </Txt>
-                    <Txt variant="caption" tone="inkMuted" numberOfLines={1}>
+                    <Txt variant="caption" tone="inkMuted" numberOfLines={2}>
                       {[KIND_NAME[a.kind], inst?.name, act?.transactionCount ? `${act.transactionCount} this month` : 'quiet this month', phones ? `${phones} phone link${phones > 1 ? 's' : ''}` : null]
                         .filter(Boolean)
                         .join(' · ')}
@@ -139,13 +139,13 @@ export default function AccountsScreen() {
             : null}
         </>
       ) : null}
-    </ScenicPage>
+    </SummaryPage>
   );
 }
 
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: space.xl, paddingRight: space.lg },
-  title: { fontSize: 24, lineHeight: 30, flexShrink: 1 },
+  title: { fontSize: 30, lineHeight: 38, flexShrink: 1 },
   start: { paddingTop: space.xl, gap: space.md },
   flex: { flex: 1, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },

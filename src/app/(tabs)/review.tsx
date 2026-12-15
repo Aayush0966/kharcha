@@ -22,6 +22,8 @@ import {
 } from '../../services/ledger';
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
+import { useTheme } from '../../theme/ThemeProvider';
+import { Spot } from '../../ui/Postcard';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { CategoryPie, type Wheel } from '../../ui/CategoryPie';
@@ -328,6 +330,7 @@ function pieCategories(lookups: Lookups): Category[] {
 }
 
 function ReviewQueue({ data }: { data: ReviewData }) {
+  const { palette, look } = useTheme();
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<ReviewSection['key'] | 'all'>('all');
   const queue = useRef<ComponentRef<typeof View>>(null);
@@ -458,7 +461,10 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         )}
         ListHeaderComponent={
           <View style={styles.filterBar}>
-            <Txt variant="body" tone="inkSoft">{total} {total === 1 ? 'item' : 'items'} to review</Txt>
+            <View style={[styles.summary, { backgroundColor: palette.reviewTint, borderRadius: look.radius.control }]}>
+              <Spot subject="files" size={44} />
+              <Txt variant="bodyStrong" tone="review" style={styles.flex}>{total} {total === 1 ? 'item' : 'items'} to review</Txt>
+            </View>
             <View style={styles.chips}>
               <Chip label="All" count={total} selected={filter === 'all'} onPress={() => setFilter('all')} />
               {sections.map((section) => (
@@ -498,7 +504,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   pad: { paddingHorizontal: space.xl },
   list: { paddingHorizontal: space.xl, paddingBottom: space.xxxl },
-  filterBar: { gap: space.sm },
+  filterBar: { gap: space.md },
+  summary: { flexDirection: 'row', paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.md, alignItems: 'center' },
   card: { paddingTop: space.md, gap: space.xs },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
