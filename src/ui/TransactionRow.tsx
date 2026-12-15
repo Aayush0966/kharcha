@@ -34,6 +34,7 @@ export const TransactionRow = memo(function TransactionRow({
   showAccount = true,
   enterIndex,
   draggable,
+  showReviewStatus = true,
 }: {
   tx: Transaction;
   lookups: Lookups;
@@ -42,10 +43,12 @@ export const TransactionRow = memo(function TransactionRow({
   showAccount?: boolean;
   enterIndex?: number;
   draggable?: boolean;
+  showReviewStatus?: boolean;
 }) {
   const { palette, scheme, look } = useTheme();
   const m = useMotion();
   const status = statusLabel(tx.confidence);
+  const needsReview = showReviewStatus && status.needsReview;
   const date = shortDate(tx.occurredAt, now);
   const isTransfer = tx.flow === 'internal_transfer';
   const amountColor = isTransfer
@@ -106,9 +109,9 @@ export const TransactionRow = memo(function TransactionRow({
             {displayAmount(tx)}
           </Txt>
           <View style={styles.metaRow}>
-            {status.needsReview ? <View style={[styles.dot, { backgroundColor: palette.review }]} /> : null}
-            <Txt variant="meta" tone={status.needsReview ? 'review' : 'inkMuted'}>
-              {status.needsReview ? status.label : date}
+            {needsReview ? <View style={[styles.dot, { backgroundColor: palette.review }]} /> : null}
+            <Txt variant="meta" tone={needsReview ? 'review' : 'inkMuted'}>
+              {needsReview ? status.label : date}
             </Txt>
           </View>
         </View>

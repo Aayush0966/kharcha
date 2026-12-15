@@ -327,7 +327,7 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
     flow,
     kind,
     externalRecipient: destination?.own === false,
-    categoryId: categoryId ?? (flow === 'expense' ? CATEGORY.otherExpense : flow === 'income' ? CATEGORY.otherIncome : null),
+    categoryId: categoryId ?? (flow === 'income' ? CATEGORY.otherIncome : null),
     categorySource: categoryId ? categorySource : flow === 'expense' || flow === 'income' ? 'fallback' : null,
     merchantId,
     counterparty: obs.counterparty,
@@ -416,7 +416,7 @@ async function applyRecipient(o: Ops, tx: Transaction, obs: SmsObservation) {
   } else {
     await r.transactions.update(tx.id, {
       externalRecipient: true,
-      ...(tx.flow === 'internal_transfer' ? { flow: 'expense', categoryId: CATEGORY.otherExpense, categorySource: 'fallback' } : {}),
+      ...(tx.flow === 'internal_transfer' ? { flow: 'expense', categoryId: null, categorySource: 'fallback' } : {}),
     }, at);
   }
 }
@@ -550,7 +550,7 @@ async function enrichFromSecondSource(o: Ops, tx: Transaction, obs: SmsObservati
     patch.counterparty = obs.counterparty;
     const institutions = await o.r.institutions.list();
     const namesInstitution = institutionsMentioned(obs.counterparty, institutions).some((i) => i.kind !== 'payment_network');
-    if (!tx.merchantId && tx.categoryId === CATEGORY.otherExpense && !namesInstitution) {
+    if (!tx.merchantId && tx.categoryId === null && !namesInstitution) {
       const m = await resolveMerchant(o, obs.counterparty);
       patch.merchantId = m.merchantId;
       if (m.categoryId) {

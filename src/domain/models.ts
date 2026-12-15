@@ -35,6 +35,8 @@ export interface Account {
   /** Last 2-4 digits of the account or card number, as the user entered them. */
   numberHint: string | null;
   openingBalanceMinor: Minor;
+  /** Beginning of the day for a dated balance, or null for a manual baseline. */
+  openingBalanceAt: EpochMs | null;
   archived: boolean;
   createdAt: EpochMs;
   updatedAt: EpochMs;
@@ -189,6 +191,8 @@ export interface Transaction {
   amountMinor: Minor;
   currency: CurrencyCode;
   occurredAt: EpochMs;
+  /** Posting date confirmed against a bank statement. Does not change ledger timing. */
+  statementAt?: EpochMs | null;
   flow: Flow;
   kind: TransactionKind;
   /** Prevent an unrelated later credit from overriding a known recipient mismatch. */

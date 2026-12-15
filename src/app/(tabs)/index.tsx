@@ -20,7 +20,6 @@ import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { CategoryMark } from '../../ui/CategoryMark';
-import { Spot } from '../../ui/Postcard';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -99,7 +98,7 @@ function CategoryLine({
         <Animated.View entering={m.enter} exiting={m.exit} style={styles.expansion}>
           {payments.status === 'ready' ? (
             payments.data.map((tx) => (
-              <TransactionRow key={tx.id} tx={tx} lookups={lookups} now={now} />
+              <TransactionRow key={tx.id} tx={tx} lookups={lookups} now={now} showReviewStatus={false} />
             ))
           ) : (
             <LoadingRows rows={2} />
@@ -117,7 +116,7 @@ export default function OverviewScreen() {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const q = useLedgerQuery((ctx) => loadOverview(ctx, month.period), [month.period.from], `overview:${month.period.from}`);
-  const cats = useMemo(() => q.data?.spending.summary.byCategory.filter((c) => c.amountMinor > 0) ?? [], [q.data]);
+  const cats = useMemo(() => q.data?.spending.byCategory.filter((c) => c.amountMinor > 0) ?? [], [q.data]);
   const lookups = q.data?.lookups;
   const nameOf = useCallback((id: string) => (lookups ? categoryName(id, lookups) : id), [lookups]);
   const monthName = MONTH_ONLY(monthLabel(month.period));
@@ -158,7 +157,7 @@ export default function OverviewScreen() {
   }
 
   const d = q.data;
-  const { summary, confirmedMinor, unconfirmedMinor, unconfirmedCount } = d.spending;
+  const summary = d.spending;
   const hasAccounts = d.lookups.accounts.size > 0;
   const maxCat = cats.reduce((mx, c) => Math.max(mx, c.amountMinor), 0);
   const shownCats = showAll ? cats : cats.slice(0, 5);
@@ -173,34 +172,13 @@ export default function OverviewScreen() {
           </View>
           {hasAccounts && (
             <View accessible style={styles.hero}
-              accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}. Confirmed ${formatMinor(confirmedMinor)}, to check ${formatMinor(unconfirmedMinor)}.`}>
+              accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}.`}>
               <View style={styles.totalRow}>
                 <View style={styles.flex}>
                   <Txt variant="label" color={scenic.secondary}>Total spent</Txt>
                   <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
                 </View>
                 {width / fontScale >= 370 && formatMinor(summary.totalMinor).length <= 10 && <WalletPrint small />}
-              </View>
-              {summary.totalMinor > 0 && (
-                <View style={styles.progress}>
-                  <View style={{ flex: Math.max(0, confirmedMinor), backgroundColor: scenic.income }} />
-                  <View style={{ flex: Math.max(0, unconfirmedMinor), backgroundColor: scenic.spending }} />
-                </View>
-              )}
-              <View style={styles.heroSplit}>
-                <View style={styles.flex}>
-                  <Txt variant="caption" color={scenic.income}>Confirmed</Txt>
-                  <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-                    {formatMinor(confirmedMinor)}
-                  </Txt>
-                </View>
-                <View style={styles.heroDivider} />
-                <View style={styles.flex}>
-                  <Txt variant="caption" color={scenic.secondary}>To check</Txt>
-                  <Txt variant="amountLarge" color={unconfirmedCount ? scenic.spending : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-                    {formatMinor(unconfirmedMinor)}
-                  </Txt>
-                </View>
               </View>
             </View>
           )}
@@ -215,24 +193,6 @@ export default function OverviewScreen() {
         </View>
       ) : (
         <>
-          {d.openReviewCount > 0 ? (
-            <Tap
-              accessibilityRole="button"
-              accessibilityLabel={`${d.openReviewCount} items to review`}
-              onPress={() => router.push('/review')}
-              pressTint
-              pressScale={1}
-              style={[styles.reviewBand, { backgroundColor: palette.reviewTint, borderRadius: look.radius.control }]}
-              testID="overview-review"
-            >
-              <Spot subject="files" size={44} />
-              <Txt variant="label" tone="review" style={styles.flex}>
-                {d.openReviewCount} {d.openReviewCount === 1 ? 'item needs' : 'items need'} your review
-              </Txt>
-              <Icon name="chevron" size={20} color={palette.review} />
-            </Tap>
-          ) : null}
-
           <Txt variant="caption" tone="inkSoft" style={styles.certainty} testID="certainty-line">
             {summary.expenseCount === 0
               ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
@@ -320,11 +280,6 @@ export default function OverviewScreen() {
                       : `${c.transactionCount} recorded${c.smsCount ? ` · ${c.smsCount} from messages` : ''}`}
                   </Txt>
                 </View>
-                {c.needsReviewCount > 0 ? (
-                  <Txt variant="meta" tone="review">
-                    {c.needsReviewCount} to check
-                  </Txt>
-                ) : null}
               </Tap>
             );
           })}
@@ -349,7 +304,7 @@ export default function OverviewScreen() {
               {d.recent.map((tx, i) => (
                 <View key={tx.id}>
                   {i > 0 ? <Rule /> : null}
-                  <TransactionRow tx={tx} lookups={d.lookups} now={month.now} enterIndex={i} />
+                  <TransactionRow tx={tx} lookups={d.lookups} now={month.now} enterIndex={i} showReviewStatus={false} />
                 </View>
               ))}
             </Card>
@@ -369,15 +324,11 @@ const styles = StyleSheet.create({
   addBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   hero: { marginTop: space.md, gap: space.sm, backgroundColor: scenic.shade, padding: space.lg, borderRadius: 22 },
   totalRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  progress: { flexDirection: 'row', height: 7, borderRadius: 4, overflow: 'hidden', gap: 2 },
-  heroSplit: { marginTop: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: 0 },
-  heroDivider: { backgroundColor: scenic.line, width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   strip: { flexDirection: 'row', height: 8, marginBottom: space.md, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },
   listCard: { paddingHorizontal: space.lg },
   certainty: { marginTop: space.md },
   sub: { marginTop: space.sm },
-  reviewBand: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, paddingHorizontal: space.lg },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   catTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
   shareTrack: { height: 3, marginTop: 6 },

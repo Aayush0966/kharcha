@@ -306,7 +306,6 @@ export function MoneyStacks({ scene, colors, width, height, selectedId, onSelect
     (key, prev) => {
       if (key !== prev) scheduleOnRN(setOrdered, { shapes, order: key === '' ? [] : key.split(',').map(Number) });
     },
-    [shapes, anim],
   );
 
   const handleTap = useCallback(

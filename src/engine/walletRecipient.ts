@@ -2,6 +2,41 @@ import type { Account, Institution, SmsObservation } from '../domain/models';
 import type { Repos } from '../storage/repositories';
 import { institutionsMentioned } from './text';
 
+export function statementWalletRecipient(remark: string | null | undefined) {
+  const match = remark?.match(
+    /^\s*(?:MOS\s*[:/]\s*(eSewa|Khalti)|(eSewa|Khalti)\s+LOAD)\s*[:/]\s*(9[678]\d{8})(?!\d)/i,
+  );
+  return match ? { wallet: (match[1] ?? match[2]!).toLowerCase(), phone: match[3]! } : null;
+}
+
+/** Statement remarks only prove ownership with an exact, linked wallet login. */
+export async function ownedStatementWallet(
+  r: Repos, accountId: string, remark: string | null,
+  fingerprintPhone?: (number: string) => Promise<string | null>,
+  mode: 'exact' | 'suggest' = 'exact',
+): Promise<Account | undefined> {
+  const recipient = statementWalletRecipient(remark);
+  if (!recipient) return;
+  const fingerprint = await fingerprintPhone?.(recipient.phone).catch(() => null);
+  if (!fingerprint && mode === 'exact') return;
+  const [institutions, accounts, phones, links] = await Promise.all([
+    r.institutions.list(), r.accounts.listActive(), r.phones.list(), r.phones.links(),
+  ]);
+  const wallet = institutionsMentioned(recipient.wallet, institutions).find(i => i.kind === 'wallet');
+  if (!wallet) return;
+  const targets = accounts.filter(a => a.id !== accountId && a.institutionId === wallet.id);
+  const linkedTo = (account: Account) => phones.filter(p =>
+    links.some(l => l.accountId === account.id && l.relation === 'wallet_login' && l.phoneId === p.id));
+  const exact = fingerprint ? targets.filter(a => linkedTo(a).some(p => p.numberFingerprint === fingerprint)) : [];
+  if (exact.length === 1) return exact[0];
+  if (exact.length || mode === 'exact') return;
+  // A linked suffix may prefill the picker, but must never classify spending automatically.
+  const hint = recipient.phone.slice(-4);
+  const suggested = targets.filter(a => linkedTo(a).some(p =>
+    p.numberHint === hint && (!fingerprint || !p.numberFingerprint)));
+  return suggested.length === 1 ? suggested[0] : undefined;
+}
+
 export type Destination = { own: boolean; target?: Account };
 
 /** Compare the destination, never the SIM that received the bank alert. */

@@ -7,7 +7,7 @@ import { CATEGORY } from '../../domain/categories';
 import { monthPeriodNpt } from '../../domain/time';
 import { minor } from '../../domain/money';
 import type { EngineContext } from '../../engine/context';
-import { addTransfer, createAccount, createCategory, createCategoryForTransaction, markAllUnknownOtherExpense, resolveWaitingMessages } from '../../services/ledger';
+import { addExpense, addTransfer, createAccount, createCategory, createCategoryForTransaction, resolveWaitingMessages } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import type { SqlExecutor } from '../../storage/driver';
 import { migrate } from '../../storage/migrations';
@@ -98,11 +98,10 @@ test('opening a large review queue uses a bounded number of SQLite reads', async
   expect(counted.reads).toBe(6);
   expect(data.entries).toHaveLength(300);
   expect(data.entries[0]?.tx?.id).toBe('payment-399');
-  expect(data.unknown).toHaveLength(100);
-  expect(data.unknown[0]?.id).toBe('payment-99');
   expect(data.guessed).toHaveLength(0);
   const overview = await loadOverview(ctx, monthPeriodNpt(date));
-  expect(overview.openReviewCount).toBe(400);
+  expect(overview.spending.totalMinor).toBe(400 * 80_000);
+  expect(await repos(ctx.db).reviews.countPending()).toBe(300);
 });
 
 test('the batched queue retains related payments, transfer details and unknown-account observations', async () => {
@@ -148,10 +147,10 @@ async function openReview() {
 }
 
 test('the initial Review screen leaves offscreen rows and category grids unmounted', async () => {
-  await seed(40, 0);
+  for (let i = 0; i < 40; i++) await seedGuessed(`payment-${String(i).padStart(2, '0')}`, CATEGORY.shopping, 'keyword');
   await openReview();
-  await screen.findByTestId('uncat-payment-39');
-  expect(screen.queryByTestId('uncat-payment-0')).toBeNull();
+  await screen.findByTestId('guessed-payment-39');
+  expect(screen.queryByTestId('guessed-payment-00')).toBeNull();
   expect(screen.queryByTestId('category-picker')).toBeNull();
   const button = screen.getAllByRole('button', { name: 'Choose category' })[0]!;
   await fireEvent.press(button);
@@ -159,15 +158,16 @@ test('the initial Review screen leaves offscreen rows and category grids unmount
   await fireEvent.press(screen.getByRole('radio', { name: 'Food & dining' }));
   const transaction = await repos(ctx.db).transactions.get('payment-39');
   expect(transaction?.categoryId).toBe(CATEGORY.food);
-  expect(screen.queryByTestId('uncat-payment-39')).toBeNull();
+  expect(screen.queryByTestId('guessed-payment-39')).toBeNull();
 });
 
 test('a filter resets when its last item is resolved', async () => {
   await seed(2, 1);
+  await seedGuessed('guessed-fallback', CATEGORY.food, 'keyword');
   await openReview();
   await fireEvent.press(await screen.findByRole('button', { name: 'Worth a check, 1' }));
   await fireEvent.press(screen.getByRole('button', { name: 'It’s right' }));
-  expect(await screen.findByTestId('uncat-payment-0')).toBeTruthy();
+  expect(await screen.findByTestId('guessed-guessed-fallback')).toBeTruthy();
 });
 
 
@@ -245,8 +245,8 @@ test('startup recovery can stop between batches and resume without duplicating p
 });
 
 
-test('an unknown spending purpose can become a reusable custom category', async () => {
-  await seed(1, 0);
+test('a guessed spending category can be changed to a reusable custom category', async () => {
+  await seedGuessed('payment-0', CATEGORY.shopping, 'keyword');
   await openReview();
   await fireEvent.press(await screen.findByRole('button', { name: 'Choose category' }));
   await fireEvent.press(screen.getByRole('button', { name: 'Create category' }));
@@ -287,7 +287,6 @@ test('keyword-guessed categories wait in Review; merchant-learned ones do not', 
   await seedGuessed('learned-1', CATEGORY.food, 'merchant');
   const data = await loadReview(ctx);
   expect(data.guessed.map((tx) => tx.id)).toEqual(['guessed-1']);
-  expect(data.unknown).toHaveLength(0);
   expect(await repos(ctx.db).reviews.countPending()).toBe(1);
 
   await openReview();
@@ -299,22 +298,18 @@ test('keyword-guessed categories wait in Review; merchant-learned ones do not', 
   });
 });
 
-test('make all Other expense clears the unknown queue without teaching merchants', async () => {
-  await seed(3, 0);
-  await seedGuessed('guessed-1', CATEGORY.food, 'keyword');
-  expect(await markAllUnknownOtherExpense(ctx)).toBe(3);
-  const data = await loadReview(ctx);
-  expect(data.unknown).toHaveLength(0);
-  expect(data.guessed).toHaveLength(1);
-  expect(await repos(ctx.db).transactions.get('payment-0')).toMatchObject({
-    categoryId: CATEGORY.otherExpense, categorySource: 'user', confidence: 'user_verified',
+test('an expense with no category appears in Review until the user files it', async () => {
+  const payment = await addExpense(ctx, { accountId, occurredAt: date, amountMinor: 80_000 });
+  expect(payment.categoryId).toBeNull();
+  expect((await loadOverview(ctx, monthPeriodNpt(date))).spending).toMatchObject({
+    totalMinor: 80_000, byCategory: [{ categoryId: 'uncategorised', amountMinor: 80_000 }],
   });
-});
-
-test('the Make all Other expense button clears unknown purposes from the screen', async () => {
-  await seed(2, 0);
+  expect(await repos(ctx.db).reviews.countPending()).toBe(1);
   await openReview();
-  await fireEvent.press(await screen.findByTestId('make-all-other'));
+  expect(await screen.findByTestId(`uncategorised-${payment.id}`)).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Choose category' }));
+  await fireEvent.press(screen.getByRole('radio', { name: 'Food & dining' }));
   expect(await screen.findByText('All clear')).toBeTruthy();
   expect(await repos(ctx.db).reviews.countPending()).toBe(0);
+  expect(await repos(ctx.db).transactions.get(payment.id)).toMatchObject({ categoryId: CATEGORY.food, amountMinor: 80_000 });
 });

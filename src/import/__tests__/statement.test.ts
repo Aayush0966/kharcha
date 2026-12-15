@@ -1,5 +1,5 @@
 import { formatLocalDate } from '../../domain/time';
-import { parseAmount, parseCsv, readDate, rowsFromCsv, rowsFromStatementText } from '../statement';
+import { parseAmount, parseCsv, readDate, readStatementBalances, rowsFromCsv, rowsFromStatementText } from '../statement';
 
 const day = (at: number) => formatLocalDate(at);
 
@@ -88,4 +88,51 @@ test('mixed accounts cannot silently merge, and transfers cannot turn into ordin
   const b = '2026-12-02,Bank,credit,200,income\n';
   expect(() => rowsFromCsv(header + a + b)).toThrow('one account');
   expect(rowsFromCsv(header + a)).toEqual([]);
+});
+
+test('PDF withdrawal and deposit columns decide direction even when balances cannot', () => {
+  const rows = rowsFromStatementText([
+    'TXN Date Value Date Description Remarks Withdrawal Deposit Balance',
+    '2026-12-05 2026-12-06 Reference 421.22',
+    'sample remark - 400.00 2,000.00',
+    '2026-12-04 2026-12-05 Another payment 100.00 - 8,000.00',
+    '2026-12-03 2026-12-04 Total 150.00 400.00 2,000.00',
+  ].join('\n'));
+  expect(rows).toEqual([
+    expect.objectContaining({ description: 'Reference 421.22 sample remark', amountMinor: 40000, direction: 'credit', uncertain: false }),
+    expect.objectContaining({ description: 'Another payment', amountMinor: 10000, direction: 'debit', uncertain: false }),
+  ]);
+});
+
+test('PDF serial numbers and timestamps do not shift columns or become money', () => {
+  const rows = rowsFromStatementText([
+    'S.N Transaction Date Description Withdrawal Deposit Balance',
+    '2026-12-02 Opening Balance - - 500.00',
+    '1 2026-12-02 07:12:34 Payment 20.00 - 480.00',
+    '2026-12-02 08:01:15 Transfer - 50.00 530.00 2',
+    '2026-12-02 Closing Balance - - 530.00',
+  ].join('\n'));
+  expect(rows).toEqual([
+    { occurredAt: Date.UTC(2026, 11, 2, 1, 27, 34), hasTime: true, balanceMinor: 48000, description: 'Payment', amountMinor: 2000, direction: 'debit', uncertain: false },
+    { occurredAt: Date.UTC(2026, 11, 2, 2, 16, 15), hasTime: true, balanceMinor: 53000, description: 'Transfer', amountMinor: 5000, direction: 'credit', uncertain: false },
+  ]);
+});
+
+test('PDF balance fields and period stay separate from transaction rows', () => {
+  const text = [
+    'Account Statement From 01-12-2026 To 15-12-2026',
+    'Opening Balance : 2,000.00',
+    'Closing Balance 15,000.00',
+    'S.N Transaction Date Description Withdraw Deposit Balance',
+    '2026-12-01 Opening Balance - - 2,000.00',
+    '1 2026-12-02 Salary - 13,000.00 15,000.00',
+    '2026-12-15 Closing Balance - - 15,000.00',
+  ].join('\n');
+  expect(readStatementBalances(text)).toEqual({
+    openingMinor: 200000, closingMinor: 1500000,
+    from: Date.UTC(2026, 10, 30, 18, 15), through: Date.UTC(2026, 11, 14, 18, 15),
+  });
+  expect(rowsFromStatementText(text)).toHaveLength(1);
+  expect(readStatementBalances('Opening Balance 20.00 Dr\nOpening Balance 30.00').openingMinor).toBeNull();
+  expect(readStatementBalances('Opening Balance 20.00 Dr')).toMatchObject({ openingMinor: -2000, from: null });
 });
