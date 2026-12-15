@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { AppLogButton } from '../../diagnostics/AppLogButton';
 import { router } from 'expo-router';
 import { Alert, Linking, StyleSheet, View } from 'react-native';
 
@@ -219,6 +220,7 @@ export default function SettingsScreen() {
           <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />
         </>
       )}
+      <AppLogButton />
     </Screen>
   );
 }

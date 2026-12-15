@@ -1,3 +1,4 @@
+import { noteAppEvent } from '../diagnostics/appLog';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
@@ -56,7 +57,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setStatus(next);
       setCheck('ready');
     } catch {
-      if (id === latest.current) setCheck('check_failed');
+      if (id === latest.current) {
+        noteAppEvent('notification_check_failed');
+        setCheck('check_failed');
+      }
     }
   }, []);
 
@@ -93,6 +97,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (live) {
+          noteAppEvent('tracking_sync_failed');
           synced.current = null;
           setSourceError(error instanceof UnsupportedSourceSync
             ? error.message

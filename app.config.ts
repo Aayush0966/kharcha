@@ -45,14 +45,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_PRODUCTION ? 'Kharcha' : 'Kharcha (dev)',
   slug: 'kharcha',
   scheme: 'kharcha',
-  version: '0.1.2',
+  version: '0.1.3',
   orientation: 'portrait',
   icon: './assets/kharcha-launcher.png',
   userInterfaceStyle: 'light',
   platforms: ['android'],
   android: {
     package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
-    versionCode: 3,
+    versionCode: 4,
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#FEF7E8',
@@ -72,6 +72,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    ['expo-splash-screen', {
+      backgroundColor: '#FCF6E9',
+      image: './assets/kharcha-launch-mark.png',
+      imageWidth: 164,
+      resizeMode: 'contain',
+    }],
     ['expo-sqlite', { useSQLCipher: true }],
     // Backup is disabled entirely (allowBackup: false), so SecureStore's own
     // backup-exclusion rules are not needed.
