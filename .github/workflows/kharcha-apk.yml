@@ -1,0 +1,70 @@
+name: Kharcha production APK
+on:
+  push:
+    branches: ['ci/kharcha-apk-*']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      APP_VARIANT: production
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.0'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.28.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          sdkmanager_bin="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$sdkmanager_bin" --licenses >/dev/null
+          set -o pipefail
+          "$sdkmanager_bin" --channel=3 "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1"
+      - run: pnpm install --frozen-lockfile
+      - name: Generate native production project
+        run: |
+          find modules -type d \( -name build -o -name .gradle \) -prune -exec rm -rf -- {} +
+          pnpm exec expo prebuild --platform android --no-install
+          grep -Fq "applicationId 'np.kharcha.app'" android/app/build.gradle
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          text = p.read_text()
+          first, release = text.split("        release {", 1)
+          debug_key = "signingConfig signingConfigs.debug"
+          assert debug_key in release
+          p.write_text(first + "        release {" + release.replace(debug_key, "", 1))
+          PY
+      - name: Assemble ARM64 release APK
+        working-directory: android
+        run: ./gradlew :app:assembleRelease --console=plain --max-workers=2 -PreactNativeArchitectures=arm64-v8a
+      - name: Verify production package
+        run: |
+          apk=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/aapt" dump badging "$apk" > apk-info.txt
+          grep -F "package: name='np.kharcha.app'" apk-info.txt
+          grep -F "native-code: 'arm64-v8a'" apk-info.txt
+          if grep -E "application-debuggable|android.permission.INTERNET" apk-info.txt; then
+            echo "A production APK must be non-debuggable and offline"
+            exit 1
+          fi
+          unzip -Z1 "$apk" > apk-files.txt
+          grep -Fx 'assets/index.android.bundle' apk-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kharcha-production-unsigned-arm64
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7

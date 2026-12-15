@@ -5,6 +5,9 @@ import type { Period } from '../domain/time';
 import type { SqlExecutor } from '../storage/driver';
 import { repos } from '../storage/repositories';
 
+/** Reporting bucket only; never assigned as a stored or selectable category. */
+export const UNCATEGORISED_EXPENSES = 'uncategorised';
+
 export interface CategorySpend {
   categoryId: Id;
   amountMinor: Minor;
@@ -58,17 +61,21 @@ export function computeSpending(input: {
     gross = sumMinor([gross, e.amountMinor]);
     const offset = minMinor(offsetsByExpense.get(e.id) ?? ZERO, e.amountMinor);
     offsets = sumMinor([offsets, offset]);
-    add(e.categoryId ?? CATEGORY.otherExpense, subMinor(e.amountMinor, offset));
+    add(e.categoryId ?? UNCATEGORISED_EXPENSES, subMinor(e.amountMinor, offset));
   }
 
   for (const o of input.unlinkedOffsets) {
     if (o.deleted || o.linkedTransactionId !== null) continue;
     if (o.flow !== 'refund' && o.flow !== 'reversal') continue;
-    const cat = o.categoryId ?? CATEGORY.otherExpense;
-    const current = byCategory.get(cat) ?? ZERO;
-    const applied = minMinor(current, o.amountMinor);
-    if (applied > 0) {
+    // Keep the former fallback offset behaviour after splitting Other and Uncategorised.
+    const buckets = o.categoryId === null ? [UNCATEGORISED_EXPENSES, CATEGORY.otherExpense] : [o.categoryId];
+    let remaining = o.amountMinor;
+    for (const cat of buckets) {
+      const current = byCategory.get(cat) ?? ZERO;
+      const applied = minMinor(current, remaining);
+      if (applied <= 0) continue;
       byCategory.set(cat, subMinor(current, applied));
+      remaining = subMinor(remaining, applied);
       offsets = sumMinor([offsets, applied]);
     }
   }

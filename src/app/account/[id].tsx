@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Switch, View } from 'react-native';
 
 import type { PhoneRelation } from '../../domain/models';
 import { formatMinor, parseAmountToMinor } from '../../domain/money';
+import { formatLocalDate } from '../../domain/time';
 import { AccountSummary } from '../../features/accounts/AccountSummary';
 import { useMonth } from '../../state/useMonth';
 import { loadAccount } from '../../features/loaders';
@@ -125,7 +126,7 @@ export default function AccountScreen() {
           <SectionHead title="Details" />
           <Fact term="Type" value={KIND_NAME[a.kind]} />
           <Fact term="Institution" value={inst?.name ?? 'Not set'} />
-          <Fact term="Opening" value={formatMinor(a.openingBalanceMinor)} mono />
+          <Fact term={a.openingBalanceAt === null ? "Opening" : `Opening · ${formatLocalDate(a.openingBalanceAt)}`} value={formatMinor(a.openingBalanceMinor)} mono />
         </>
       )}
 

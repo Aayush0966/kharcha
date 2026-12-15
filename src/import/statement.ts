@@ -9,7 +9,7 @@
  * `uncertain` and the user picks it in the preview.
  */
 import { normalizeDigits } from '../domain/money';
-import { HOUR, MINUTE, parseLocalDate } from '../domain/time';
+import { HOUR, MINUTE, parseLocalDate, startOfDayNpt } from '../domain/time';
 
 export interface ImportRow {
   category?: string;
@@ -22,6 +22,9 @@ export interface ImportRow {
   direction: 'debit' | 'credit';
   /** The direction is a guess; the preview asks the user. */
   uncertain: boolean;
+  hasTime?: boolean;
+  balanceMinor?: number;
+  reference?: string;
 }
 
 /** Most rows read from one file; a statement longer than this should be split. */
@@ -132,7 +135,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance';
+type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance' | 'reference';
 
 const HEADERS: [Column, RegExp][] = [
   ['account', /^account$/],
@@ -145,6 +148,7 @@ const HEADERS: [Column, RegExp][] = [
   ['type', /^(?:type|direction|dr\s*\/\s*cr|debit\s*\/\s*credit|transaction type)$/],
   ['balance', /^(?:balance|running balance|closing balance)(?:\s*\(.*\))?$/],
   ['description', /^(?:description|narration|particulars|details|remarks|payee|counterparty|merchant|transaction details)$/],
+  ['reference', /^(?:reference(?:\s*(?:id|no\.?|number))?|(?:transaction|txn)\s+id)$/],
   ['note', /^(?:note|notes|memo)$/],
 ];
 
@@ -246,6 +250,8 @@ export function parseStatementCsv(text: string) {
     checkLimit(rows);
     rows.push({
       occurredAt, description: get(r, 'description').slice(0, 120), amountMinor: value, direction, uncertain,
+      ...(time ? { hasTime: true } : {}), ...(balance !== null ? { balanceMinor: balance } : {}),
+      ...(get(r, 'reference') ? { reference: get(r, 'reference').slice(0, 64) } : {}),
       category: get(r, 'category') || undefined, note: get(r, 'note') || undefined, sourceAccount: sourceAccount || undefined,
     });
   }
@@ -257,23 +263,69 @@ export function parseStatementCsv(text: string) {
 
 /** Amount tokens with exactly two decimals, so reference and cheque numbers are not read as money. */
 const AMOUNT_TOKEN = /(?<![\w.])(?:\(?-?(?:\d{1,3}(?:,\d{2,3})+|\d+)\.\d{2}\)?)(?:\s*(Dr|Cr|DR|CR)\b)?/g;
-const SKIP = /opening balance|closing balance|balance (?:b\/?f|c\/?f|brought|carried)|brought forward|carried forward|total/i;
+const SKIP = /^(?:opening balance|closing balance|balance (?:b\/?f|c\/?f|brought|carried)|brought forward|carried forward|(?:grand )?totals?)\b/i;
 
-/**
- * Rows from the text of a PDF statement, one transaction per line that
- * starts with a date and carries one or two amounts (amount, then balance).
- * Wrapped description lines are not joined; the first line's text is kept.
- */
+const PDF_CLOCK = /^\s+([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?(?=\s|$)/;
+const PDF_MONEY = String.raw`(?:\(?-?\d[\d,]*\.\d{2}\)?|[-–—])`;
+const PDF_COLUMNS = new RegExp(String.raw`(?:^|\s)(${PDF_MONEY})\s+(${PDF_MONEY})\s+(${PDF_MONEY})(?:\s+\d+)?\s*$`);
+const BANK_COLUMNS = /\b(?:txn|transaction|value)\s+date\b.*\bwithdraw(?:als?)?\s+deposits?\s+balance\b/i;
+const EMPTY_PDF_CELL = /^[-–—]$/;
+
+/** Keep the column direction even if text extraction collapses all spacing. */
 export function rowsFromStatementText(text: string): ImportRow[] {
   const out: ImportRow[] = [];
   let prevBalance: number | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    const date = readDate(line);
-    if (!date) continue;
-    let rest = normalizeDigits(line.slice(date.length));
-    // A second date (value date) right after the first is dropped.
-    const second = readDate(rest);
-    if (second) rest = rest.slice(second.length);
+  let bankColumns = false;
+  let pending: { occurredAt: number; rest: string; hasTime: boolean } | null = null;
+  for (const line of normalizeDigits(text).split(/\r?\n/)) {
+    if (BANK_COLUMNS.test(line)) {
+      bankColumns = true;
+      pending = null;
+      continue;
+    }
+    const rowText = bankColumns ? line.replace(/^\s*\d+\s+(?=\d{4}[-/.]\d)/, '') : line;
+    const date = readDate(rowText);
+    let occurredAt: number;
+    let rest: string;
+    let hasTime = false;
+    if (date) {
+      pending = null;
+      occurredAt = date.at;
+      rest = rowText.slice(date.length);
+      const clock = PDF_CLOCK.exec(rest);
+      if (clock) {
+        hasTime = true;
+        occurredAt += (Number(clock[1]) - 12) * HOUR + Number(clock[2]) * MINUTE + Number(clock[3] ?? 0) * 1000;
+        rest = rest.slice(clock[0].length);
+      }
+      // Value date is not the timestamp of the transaction.
+      const second = readDate(rest);
+      if (second) rest = rest.slice(second.length);
+    } else if (bankColumns && pending && rowText.trim()) {
+      ({ occurredAt, hasTime } = pending);
+      rest = pending.rest + ' ' + rowText.trim();
+    } else {
+      continue;
+    }
+    if (bankColumns) {
+      const cells = PDF_COLUMNS.exec(rest);
+      if (!cells) {
+        // Some statements wrap the narration before printing the amounts.
+        pending = { occurredAt, hasTime, rest: rest.slice(0, 1600) };
+        continue;
+      }
+      pending = null;
+      const description = rest.slice(0, cells.index).replace(/\s+/g, ' ').trim();
+      const [debit, credit, balance] = cells.slice(1, 4).map(s => EMPTY_PDF_CELL.test(s) ? 0 : parseAmount(s));
+      if (SKIP.test(description) || debit == null || credit == null || balance == null || Boolean(debit) === Boolean(credit)) continue;
+      checkLimit(out);
+      out.push({
+        occurredAt, description: description.slice(0, 120), amountMinor: Math.abs(debit || credit),
+        direction: debit ? 'debit' : 'credit', uncertain: false,
+        balanceMinor: balance, ...(hasTime ? { hasTime } : {}),
+      });
+      continue;
+    }
     const tokens = [...rest.matchAll(AMOUNT_TOKEN)];
     if (tokens.length === 0) continue;
     const description = rest
@@ -313,7 +365,45 @@ export function rowsFromStatementText(text: string): ImportRow[] {
     }
     if (balance !== null) prevBalance = balance;
     checkLimit(out);
-    out.push({ occurredAt: date.at, description: description.slice(0, 120), amountMinor: value, direction, uncertain });
+    out.push({ occurredAt, description: description.slice(0, 120), amountMinor: value, direction, uncertain,
+      ...(hasTime ? { hasTime } : {}), ...(balance !== null ? { balanceMinor: balance } : {}) });
   }
   return out;
+}
+
+export interface StatementBalances {
+  openingMinor: number | null;
+  closingMinor: number | null;
+  /** Inclusive statement start, not the first transaction date. */
+  from: number | null;
+  through: number | null;
+}
+
+export function readStatementBalances(text: string): StatementBalances {
+  const source = normalizeDigits(text);
+  const balance = (label: string) => {
+    const matches = [...source.matchAll(new RegExp(
+      String.raw`\b${label}\s+balance\s*:?\s*(?:[-–—][ \t]+){0,2}(\(?-?\d[\d,]*\.\d{2}\)?)(?:[ \t]*(Dr|Cr)\b)?`, 'gi',
+    ))];
+    const unique = new Set(matches.flatMap(m => {
+      const amount = parseAmount(m[1]!);
+      return amount === null ? [] : [m[2]?.toLowerCase() === 'dr' ? -Math.abs(amount) : amount];
+    }));
+    return unique.size === 1 ? [...unique][0]! : null;
+  };
+  const fieldDate = (label: string) => {
+    const raw = new RegExp(String.raw`\b${label}(?:[ \t]+date[ \t]*:?[ \t]*|[ \t]*:[ \t]*|[ \t]+)(?=\d)`, 'i').exec(source);
+    const after = raw ? readDate(source.slice(raw.index + raw[0].length))?.at : undefined;
+    // Some numbered statements print the period dates only on the balance rows.
+    const row = source.split(/\r?\n/).find(line => new RegExp(String.raw`\b${label === 'from' ? 'opening' : 'closing'} balance\b`, 'i').test(line) && readDate(line));
+    const at = after ?? (row ? readDate(row)?.at : undefined);
+    return at === undefined ? null : startOfDayNpt(at);
+  };
+  const from = fieldDate('from');
+  const through = fieldDate('to');
+  return {
+    openingMinor: balance('opening'), closingMinor: balance('closing'),
+    from: from !== null && through !== null && through < from ? null : from,
+    through,
+  };
 }
