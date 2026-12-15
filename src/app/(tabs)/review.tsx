@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
@@ -9,7 +9,7 @@ import { BUILTIN_CATEGORIES, selectableCategory } from '../../domain/categories'
 import type { Category, Id, ReviewKind, Transaction } from '../../domain/models';
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
-import { accountLabel, displayAmount, money } from '../../features/present';
+import { accountLabel, money } from '../../features/present';
 import {
   assignObservationAccount,
   closeReview,
@@ -24,7 +24,7 @@ import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../s
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
-import { CategoryPie } from '../../ui/CategoryPie';
+import { CategoryPie, type Wheel } from '../../ui/CategoryPie';
 import { dragSlice, pieDrop, pieOuterRadius } from '../../ui/categoryPie';
 import { Chip } from '../../ui/Chip';
 import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
@@ -204,18 +204,12 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
 }
 
 /** Shared pie state owned by the queue; cards drive it from their gesture. */
-interface PieControls {
+interface PieControls extends Wheel {
   left: number;
   top: number;
-  categories: Category[];
-  width: number;
-  height: number;
-  fingerX: ReturnType<typeof useSharedValue<number>>;
-  fingerY: ReturnType<typeof useSharedValue<number>>;
-  hoverIndex: ReturnType<typeof useSharedValue<number | null>>;
-  open: (tx: Transaction) => void;
-  hover: (index: number | null) => void;
-  drop: (tx: Transaction, index: number | null) => void;
+  enabled: boolean;
+  save: (id: Id, category: Category) => Promise<boolean>;
+  create: (id: Id, name: string) => Promise<{ ok: true } | { ok: false; error: string }>;
 }
 
 /**
@@ -223,7 +217,7 @@ interface PieControls {
  * guessed (app picked from keywords). Hold the payment and throw it into a
  * pie slice, tap It's right on a guess, or use the category grid.
  */
-function CategoryReviewCard({
+const CategoryReviewCard = memo(function CategoryReviewCard({
   tx,
   lookups,
   now,
@@ -236,23 +230,23 @@ function CategoryReviewCard({
   variant: 'unknown' | 'guessed';
   pie: PieControls;
 }) {
-  const { run, busy } = useReviewAction();
-  const act = useLedgerAction();
-  const snack = useSnack();
   const [picking, setPicking] = useState(false);
-  const threw = useRef(false);
-  const { width, height, left, top, fingerX, fingerY, hoverIndex, hover, drop } = pie;
+  const [busy, setBusy] = useState(false);
+  const { width, height, left, top, fingerX, fingerY, hover, visible } = pie;
   const count = pie.categories.length;
   const startX = useSharedValue(0);
   const startY = useSharedValue(0);
-  const openPie = () => {
-    threw.current = true;
-    pie.open(tx);
+  const choose = async (category?: Category) => {
+    if (!category) return;
+    setBusy(true);
+    await pie.save(tx.id, category);
+    setBusy(false);
   };
+  const file = (index: number) => void choose(pie.categories[index]);
 
   const gesture = usePanGesture({
-    enabled: !busy && count > 0 && pieOuterRadius(width, height) >= 100,
-    activateAfterLongPress: 260,
+    enabled: !busy && pie.enabled,
+    activateAfterLongPress: 160,
     maxPointers: 1,
     onActivate: (e) => {
       'worklet';
@@ -260,8 +254,9 @@ function CategoryReviewCard({
       startY.set(e.absoluteY - top);
       fingerX.set(startX.get());
       fingerY.set(startY.get());
-      hoverIndex.set(null);
-      scheduleOnRN(openPie);
+      hover.set(null);
+      visible.set(true);
+      scheduleOnRN(haptic, 'light');
     },
     onUpdate: (e) => {
       'worklet';
@@ -270,36 +265,23 @@ function CategoryReviewCard({
       fingerX.set(x);
       fingerY.set(y);
       const index = dragSlice(count, x, y, startX.get(), startY.get(), width, height);
-      if (hoverIndex.get() !== index) {
-        hoverIndex.set(index);
-        scheduleOnRN(hover, index);
-      }
+      if (hover.get() !== index) hover.set(index);
     },
     onDeactivate: (e) => {
       'worklet';
       const release = dragSlice(count, e.absoluteX - left, e.absoluteY - top, startX.get(), startY.get(), width, height);
-      const index = pieDrop(hoverIndex.get(), release, e.canceled);
-      hoverIndex.set(null);
-      scheduleOnRN(drop, tx, index);
+      const index = pieDrop(hover.get(), release, e.canceled);
+      visible.set(false);
+      hover.set(null);
+      if (index !== null) scheduleOnRN(file, index);
     },
   });
 
   return (
     <Card testID={variant === 'unknown' ? `uncat-${tx.id}` : `guessed-${tx.id}`}>
       <GestureDetector gesture={gesture}>
-        <View collapsable={false} onTouchStart={() => { threw.current = false; }}>
-          <TransactionRow
-            tx={tx}
-            lookups={lookups}
-            now={now}
-            onPress={() => {
-              if (threw.current) {
-                threw.current = false;
-                return;
-              }
-              router.push(`/transaction/${tx.id}`);
-            }}
-          />
+        <View collapsable={false}>
+          <TransactionRow tx={tx} lookups={lookups} now={now} draggable={pie.enabled} />
         </View>
       </GestureDetector>
       {busy ? (
@@ -309,15 +291,8 @@ function CategoryReviewCard({
           categories={[...lookups.categories.values()]}
           kind="expense"
           value={variant === 'guessed' ? tx.categoryId : null}
-          onCreate={async (name) => {
-            const result = await act((ctx) => createCategoryForTransaction(ctx, tx.id, name));
-            if (result.ok) snack(`Saved under ${result.value.name}`);
-            return result;
-          }}
-          onChange={(categoryId) => void run(
-            (ctx) => correctCategory(ctx, tx.id, categoryId),
-            tx.merchantId ? 'Saved. Kharcha will remember this payee.' : 'Category saved',
-          )}
+          onCreate={(name) => pie.create(tx.id, name)}
+          onChange={(categoryId) => choose(lookups.categories.get(categoryId))}
         />
       ) : (
         <View style={styles.actions}>
@@ -326,16 +301,16 @@ function CategoryReviewCard({
               disabled={busy}
               label="It’s right"
               icon="check"
-              onPress={() => run((ctx) => correctCategory(ctx, tx.id, tx.categoryId!), 'Category confirmed', 'confirm')}
+              onPress={() => choose(lookups.categories.get(tx.categoryId!))}
               testID={`guessed-right-${tx.id}`}
             />
           ) : null}
-          <Button kind="secondary" label="Choose category" onPress={() => setPicking(true)} />
+          <Button kind="secondary" icon="edit" label="Choose category" onPress={() => setPicking(true)} />
         </View>
       )}
     </Card>
   );
-}
+});
 
 type ReviewSection = {
   key: Group | 'purposes' | 'guessed';
@@ -358,52 +333,46 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   const queue = useRef<ComponentRef<typeof View>>(null);
   const [frame, setFrame] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const { width, height } = frame;
-  const saving = useRef(false);
-  const act = useLedgerAction();
+  const saving = useRef(new Set<Id>());
+  const act = useLedgerAction<ReviewData>('review');
   const snack = useSnack();
-  const [pieTx, setPieTx] = useState<Transaction | null>(null);
-  const [hoverId, setHoverId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const fingerX = useSharedValue(0);
   const fingerY = useSharedValue(0);
-  const hoverIndex = useSharedValue<number | null>(null);
+  const visible = useSharedValue(false);
+  const hover = useSharedValue<number | null>(null);
   const categories = useMemo(() => pieCategories(data.lookups), [data.lookups]);
+  const save = useCallback(async (id: Id, category: Category) => {
+    if (saving.current.has(id)) return false;
+    saving.current.add(id);
+    try {
+      const result = await act((ctx) => correctCategory(ctx, id, category.id), (current) => ({
+        ...current,
+        unknown: current.unknown.filter(t => t.id !== id),
+        guessed: current.guessed.filter(t => t.id !== id),
+      }));
+      if (result.ok) {
+        haptic('confirm');
+        snack(`Saved under ${category.name}`);
+      } else snack(result.error);
+      return result.ok;
+    } finally {
+      saving.current.delete(id);
+    }
+  }, [act, snack]);
+  const create = useCallback(async (id: Id, name: string) => {
+    const result = await act(ctx => createCategoryForTransaction(ctx, id, name));
+    if (result.ok) snack(`Saved under ${result.value.name}`);
+    return result;
+  }, [act, snack]);
 
-  const pie: PieControls = useMemo(
-    () => ({
-      categories,
-      ...frame,
-      fingerX,
-      fingerY,
-      hoverIndex,
-      open: (tx) => {
-        haptic('light');
-        setHoverId(null);
-        setPieTx(tx);
-      },
-      hover: (index) => {
-        if (index !== null) haptic('selection');
-        setHoverId(index === null ? null : (categories[index]?.id ?? null));
-      },
-      drop: (tx, index) => {
-        setPieTx(null);
-        setHoverId(null);
-        const category = index === null ? null : categories[index];
-        if (!category || saving.current) return;
-        saving.current = true;
-        void (async () => {
-          const result = await act((ctx) => correctCategory(ctx, tx.id, category.id));
-          if (result.ok) {
-            haptic('confirm');
-            snack(tx.merchantId ? `Saved under ${category.name}. Kharcha will remember this payee.` : `Saved under ${category.name}`);
-          } else {
-            snack(result.error);
-          }
-        })().finally(() => { saving.current = false; });
-      },
-    }),
-    [categories, frame, fingerX, fingerY, hoverIndex, act, snack],
-  );
+  const radius = pieOuterRadius(width, height);
+  // Leave the tap picker available if targets would be too small.
+  const enabled = height / 2 - radius >= 82 && radius >= 116 &&
+    categories.length > 0 && categories.length <= Math.floor(Math.PI * (radius + 74) / 40);
+  const pie = useMemo<PieControls>(() => ({
+    ...frame, categories, enabled, visible, hover, fingerX, fingerY, save, create,
+  }), [categories, frame, enabled, visible, hover, fingerX, fingerY, save, create]);
 
   const sections = useMemo(() => {
     const groups: Record<Group, ReviewEntry[]> = { transfers: [], duplicates: [], unknown: [], checks: [] };
@@ -448,7 +417,6 @@ function ReviewQueue({ data }: { data: ReviewData }) {
       })}
     >
       <SectionList<ReviewEntry | Transaction, ReviewSection>
-        scrollEnabled={!pieTx}
         key={filter}
         sections={selected ? [selected] : sections}
         keyExtractor={(row) => 'item' in row ? row.item.id : row.id}
@@ -469,7 +437,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
             {section.key === 'purposes' ? (
               <View style={styles.sectionActions}>
                 <Txt variant="caption" tone="inkSoft">
-                  Hold a payment, slide to a category and release. Return to the center to cancel.
+                  {enabled ? 'Hold a payment and slide to an icon. Release in the center to cancel.' : 'Choose a category for each payment.'}
                 </Txt>
                 <Button
                   kind="secondary"
@@ -483,7 +451,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
             ) : null}
             {section.key === 'guessed' ? (
               <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>
-                Hold and slide to change a guess, or tap It’s right.
+                {enabled ? 'Hold and slide to change a guess, or tap It’s right.' : 'Confirm a guess or choose another category.'}
               </Txt>
             ) : null}
           </View>
@@ -506,17 +474,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         windowSize={5}
         keyboardShouldPersistTaps="handled"
       />
-      {pieTx ? (
-        <CategoryPie
-          categories={categories}
-          hoverId={hoverId}
-          amount={displayAmount(pieTx)}
-          width={width}
-          height={height}
-          fingerX={fingerX}
-          fingerY={fingerY}
-        />
-      ) : null}
+      {enabled && (data.unknown.length + data.guessed.length > 0) ? <CategoryPie wheel={pie} /> : null}
     </View>
   );
 }

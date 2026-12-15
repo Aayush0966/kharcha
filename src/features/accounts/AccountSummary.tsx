@@ -8,6 +8,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
+import { Spot } from '../../ui/Postcard';
 import { Txt } from '../../ui/Text';
 
 export function AccountSummary({ report, accountId }: { report: MonthReport; accountId?: string }) {
@@ -16,7 +17,13 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
   const peak = Math.max(1, income, spending.totalMinor);
   return (
     <Card style={styles.card}>
-      <Txt variant="caption" tone="inkSoft">{monthLabel(period)} · {accountId ? 'This account' : 'All accounts'}</Txt>
+      <View style={styles.row}>
+        <View style={styles.column}>
+          <Txt variant="title">{monthLabel(period)}</Txt>
+          <Txt variant="caption" tone="inkSoft">{accountId ? 'This account' : 'All accounts'}</Txt>
+        </View>
+        <Spot subject="chart" size={58} />
+      </View>
       <View style={styles.row}>
         {(['Income', 'Spending'] as const).map((label, i) => {
           const amount = i ? spending.totalMinor : income;
@@ -32,7 +39,7 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
         })}
       </View>
       <Txt variant="caption" tone="inkSoft">Net {formatMinor(net)} · Own transfers excluded</Txt>
-      <Button kind="secondary" label="Six-month trends & categories" stretch
+      <Button kind="secondary" label="Six-month trends" forward stretch
         onPress={() => router.push({ pathname: '/analytics', params: { month: period.from, accountId } })} />
     </Card>
   );

@@ -15,6 +15,9 @@ import { CategoryMark, FlowMark } from './CategoryMark';
 import { Tap } from './Tap';
 import { Txt } from './Text';
 
+// Let the parent pan gesture handle a hold without also opening details.
+function suppressTap() {}
+
 /**
  * One ledger line. Memoized: with no `onPress` it opens the transaction, so
  * long lists can render it without new closures. It only animates in when
@@ -30,6 +33,7 @@ export const TransactionRow = memo(function TransactionRow({
   now,
   showAccount = true,
   enterIndex,
+  draggable,
 }: {
   tx: Transaction;
   lookups: Lookups;
@@ -37,6 +41,7 @@ export const TransactionRow = memo(function TransactionRow({
   now: number;
   showAccount?: boolean;
   enterIndex?: number;
+  draggable?: boolean;
 }) {
   const { palette, scheme, look } = useTheme();
   const m = useMotion();
@@ -70,7 +75,9 @@ export const TransactionRow = memo(function TransactionRow({
       <Tap
         accessibilityRole="button"
         accessibilityLabel={rowAccessibilityLabel(tx, lookups, date)}
-        accessibilityHint="Opens details"
+        accessibilityHint={draggable ? 'Tap for details or hold and slide to categorize' : 'Opens details'}
+        delayLongPress={draggable ? 160 : undefined}
+        onLongPress={draggable ? suppressTap : undefined}
         onPress={onPress ?? (() => router.push(`/transaction/${tx.id}`))}
         pressTint
         pressScale={1}

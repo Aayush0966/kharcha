@@ -9,7 +9,8 @@ import { useSms } from '../../state/SmsProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
-import { Rule, SectionHead } from '../../ui/Rule';
+import { Icon } from '../../ui/Icon';
+import { SectionHead } from '../../ui/Rule';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 
@@ -22,10 +23,15 @@ function Choice({ selected, title, body, onPress, testID }: { selected: boolean;
       accessibilityLabel={`${title}. ${body}`}
       haptics="selection"
       onPress={onPress}
-      style={[styles.choice, { borderColor: selected ? palette.ink : palette.rule, borderRadius: look.radius.card, backgroundColor: selected ? palette.selected : 'transparent' }]}
+      style={[styles.choice, { borderColor: selected ? palette.accent : palette.rule, borderRadius: look.radius.card, backgroundColor: selected ? palette.selected : 'transparent' }]}
       testID={testID}
     >
-      <Txt variant="bodyStrong">{title}</Txt>
+      <View style={styles.radioRow}>
+        <Txt variant="bodyStrong" style={{ flex: 1 }}>{title}</Txt>
+        <View style={[styles.radio, { borderColor: selected ? palette.accent : palette.ruleStrong, backgroundColor: selected ? palette.accent : palette.paper }]}>
+          {selected && <Icon name="check" size={16} color={palette.onAccent} />}
+        </View>
+      </View>
       <Txt variant="caption" tone="inkSoft">
         {body}
       </Txt>
@@ -73,13 +79,10 @@ export default function OnboardingSms() {
   return (
     <OnboardingFrame
       step={2}
-      title="About bank messages"
-      lede="Global IME Bank, eSewa and Khalti, like most Nepali banks and wallets, send an SMS for every payment. Kharcha can read those alerts on this phone, if you allow it."
-      footer={<Button label="Continue" busy={busy} onPress={proceed} stretch testID="onboarding-next" />}
+      title="How should we track payments?"
+      lede="You can change this anytime in Settings."
+      footer={<Button label={choice === 'automatic' ? 'Request SMS access' : 'Continue with manual entry'} forward busy={busy} onPress={proceed} stretch testID="onboarding-next" />}
     >
-      <SectionHead title="Before you choose" />
-      <SmsDisclosure />
-      <Rule />
       {canRead ? null : (
         <Txt variant="body" tone="inkSoft">
           This build cannot read messages. Add transactions yourself; everything works the same.
@@ -103,11 +106,14 @@ export default function OnboardingSms() {
           testID="sms-without"
         />
       </View>
+      {choice === 'automatic' && <><SectionHead title="Before you allow access" /><SmsDisclosure /></>}
     </OnboardingFrame>
   );
 }
 
 const styles = StyleSheet.create({
+  radioRow: { flexDirection: 'row', gap: space.sm, alignItems: 'center', marginBottom: 4 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
   choices: { gap: space.sm },
   choice: { borderWidth: 1, padding: space.md, gap: 2 },
 });
