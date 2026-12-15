@@ -47,7 +47,7 @@ export const TransactionRow = memo(function TransactionRow({
   const m = useMotion();
   const status = statusLabel(tx.confidence);
   const date = shortDate(tx.occurredAt, now);
-  const isTransfer = tx.flow === 'internal_transfer';
+  const isTransfer = tx.flow === 'internal_transfer' || tx.kind === 'wallet_load';
   const amountColor = isTransfer
     ? palette.transfer
     : tx.flow === 'excluded'
