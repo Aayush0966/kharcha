@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AccountForm } from '../../features/accounts/AccountForm';
@@ -7,7 +7,8 @@ import { loadLookups } from '../../features/loaders';
 import { OnboardingFrame } from '../../features/onboarding/OnboardingFrame';
 import { accountLabel } from '../../features/present';
 import { getNativeNotificationStatus } from '../../parser/native';
-import { useLedgerQuery } from '../../state/useLedgerQuery';
+import { createAccount } from '../../services/ledger';
+import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
@@ -25,6 +26,10 @@ export default function OnboardingAccounts() {
   const [suggested, setSuggested] = useState<{ kind: 'bank_account' | 'wallet'; institutionId: string }>();
   const [detected, setDetected] = useState<string[]>([]);
   const [detectState, setDetectState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
+  const [added, setAdded] = useState<ReadonlySet<string>>(new Set());
+  const [addingId, setAddingId] = useState<string>();
+  const [addError, setAddError] = useState<string>();
+  const act = useLedgerAction();
   const detection = useRef(0);
   const manual = () => { setSuggested(undefined); setEditing(true); };
   const detect = async () => {
@@ -41,6 +46,27 @@ export default function OnboardingAccounts() {
     }
   };
   const accounts = q.data ? [...q.data.accounts.values()] : [];
+  const addDetected = async (institution: { id: string; name: string; kind: string }) => {
+    if (added.has(institution.id) || addingId !== undefined) return;
+    if (accounts.some((a) => a.institutionId === institution.id)) {
+      setAdded((current) => new Set(current).add(institution.id));
+      return;
+    }
+    setAddingId(institution.id);
+    setAddError(undefined);
+    const r = await act((ctx) =>
+      createAccount(ctx, {
+        name: institution.name,
+        kind: institution.kind === 'wallet' ? 'wallet' : 'bank_account',
+        institutionId: institution.id,
+        numberHint: null,
+        openingBalanceMinor: 0,
+      }),
+    );
+    setAddingId(undefined);
+    if (r.ok) setAdded((current) => new Set(current).add(institution.id));
+    else setAddError(r.error);
+  };
   const next = () => router.push({ pathname: '/onboarding/phones', params: { sms: sms ?? 'without_sms' } });
 
   if (editing) {
@@ -61,15 +87,30 @@ export default function OnboardingAccounts() {
       <OnboardingFrame key="detect" step={3} editing
         onBack={() => { detection.current++; setMode('list'); }}
         title="Apps on this phone"
-        lede="Pick a bank or wallet you actually use. Kharcha checks only supported apps and can’t see their accounts or balances.">
+        lede="Tap Add to save a bank or wallet as detected, or Edit to change its details first. Kharcha checks only supported apps and can’t see their accounts or balances.">
         {detectState === 'loading' ? <LoadingRows rows={2} /> : detectState === 'unavailable' ? (
           <Txt variant="body" tone="inkMuted">App detection isn’t available in this build. You can still add any account manually.</Txt>
-        ) : institutions.length ? institutions.map((i) => (
-          <Button key={i.id} kind="secondary" stretch
-            label={i.name}
-            onPress={() => { setSuggested({ kind: i.kind === 'wallet' ? 'wallet' : 'bank_account', institutionId: i.id }); setEditing(true); }}
-            testID={'detected-account-' + i.id} />
-        )) : <Txt variant="body" tone="inkMuted">No supported bank or wallet apps found. You can still add an account manually.</Txt>}
+        ) : institutions.length ? institutions.map((i) => {
+          const isAdded = added.has(i.id) || accounts.some((a) => a.institutionId === i.id);
+          return (
+            <Fragment key={i.id}>
+              <Button kind="secondary" stretch
+                icon={isAdded ? 'check' : 'plus'}
+                label={isAdded ? 'Added · ' + i.name : 'Add ' + i.name}
+                disabled={isAdded}
+                busy={addingId === i.id}
+                onPress={() => void addDetected(i)}
+                testID={'detected-account-' + i.id} />
+              {!isAdded && (
+                <Button key={i.id + '-edit'} kind="quiet" stretch
+                  label={'Edit ' + i.name}
+                  onPress={() => { setSuggested({ kind: i.kind === 'wallet' ? 'wallet' : 'bank_account', institutionId: i.id }); setEditing(true); }}
+                  testID={'detected-account-edit-' + i.id} />
+              )}
+            </Fragment>
+          );
+        }) : <Txt variant="body" tone="inkMuted">No supported bank or wallet apps found. You can still add an account manually.</Txt>}
+        {addError ? <Txt variant="body" tone="danger" accessibilityRole="alert">{addError}</Txt> : null}
         <Button kind="quiet" label="Add manually" onPress={manual} stretch />
       </OnboardingFrame>
     );
