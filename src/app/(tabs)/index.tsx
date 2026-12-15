@@ -20,7 +20,7 @@ import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
 import { CategoryMark } from '../../ui/CategoryMark';
-import { Himalaya } from '../../ui/Himalaya';
+import { Postcard, Spot } from '../../ui/Postcard';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -188,7 +188,7 @@ export default function OverviewScreen() {
               Spent in {monthName}
             </Txt>
             <AnimatedAmount value={summary.totalMinor} color={palette.onAccent} testID="month-total" />
-            <Himalaya scene="Overview" />
+            <View style={styles.landscape}><Postcard subject="valley" compact /></View>
             <View style={[styles.heroSplit, { borderTopColor: `${palette.onAccent}33` }]}>
               <View style={styles.flex}>
                 <Txt variant="meta" tone="onAccent" style={styles.heroLabel}>
@@ -260,7 +260,7 @@ export default function OverviewScreen() {
               style={[styles.reviewBand, { backgroundColor: palette.reviewTint, borderRadius: look.radius.control }]}
               testID="overview-review"
             >
-              <View style={[styles.reviewDot, { backgroundColor: palette.review }]} />
+              <Spot subject="files" size={44} />
               <Txt variant="label" tone="review" style={styles.flex}>
                 {d.openReviewCount} {d.openReviewCount === 1 ? 'item needs' : 'items need'} your review
               </Txt>
@@ -372,7 +372,7 @@ const styles = StyleSheet.create({
   listCard: { paddingHorizontal: space.lg },
   sub: { marginTop: space.sm },
   reviewBand: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, paddingHorizontal: space.lg },
-  reviewDot: { width: 8, height: 8, borderRadius: 4 },
+  landscape: { marginVertical: space.sm },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   catTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
   shareTrack: { height: 3, marginTop: 6 },

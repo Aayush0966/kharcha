@@ -1,79 +1,57 @@
-import type { ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
-import { Illustration, type IllustrationName } from '../../ui/Illustration';
+import { Postcard } from '../../ui/Postcard';
 import { Screen, TopBar } from '../../ui/Screen';
 import { Txt } from '../../ui/Text';
 
 export const ONBOARDING_STEPS = ['index', 'privacy', 'sms', 'accounts', 'phones', 'ready'] as const;
+const steps = [
+  ['Welcome', 'wallet'], ['Privacy', 'lock'], ['Tracking', 'message'],
+  ['Accounts', 'bank'], ['SIM cards', 'sim'], ['Summary', 'done'],
+] as const;
 
-function Progress({ step }: { step: number }) {
-  const { palette } = useTheme();
-  return (
-    <View
-      style={styles.progress}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel={`Step ${step + 1} of ${ONBOARDING_STEPS.length}`}
-      accessibilityValue={{ min: 1, max: ONBOARDING_STEPS.length, now: step + 1 }}
-    >
-      {ONBOARDING_STEPS.map((s, i) => (
-        <View key={s} style={[styles.seg, { backgroundColor: i <= step ? palette.ink : palette.rule }]} />
-      ))}
-    </View>
-  );
-}
-
-export function OnboardingFrame({
-  step,
-  title,
-  lede,
-  children,
-  footer,
-  back = true,
-  art,
-}: {
+export function OnboardingFrame({ step, title, lede, children, footer, back = true, editing = false, onBack }: {
   step: number;
   title: string;
   lede?: string;
-  children?: ReactNode;
-  footer: ReactNode;
+  children: ReactNode;
+  footer?: ReactNode;
   back?: boolean;
-  /** Illustration above the title. */
-  art?: IllustrationName;
+  editing?: boolean;
+  onBack?: () => void;
 }) {
+  const { palette } = useTheme();
   const m = useMotion();
+  useEffect(() => {
+    if (!onBack) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { onBack(); return true; });
+    return () => sub.remove();
+  }, [onBack]);
+  const [label, subject] = steps[step]!;
   return (
     <Screen
       header={
         <View>
-          {back ? <TopBar /> : <View style={styles.spacer} />}
-          <View style={styles.pad}>
-            <Progress step={step} />
+          {back ? <TopBar title={label} onBack={onBack} trailing={<Txt variant="meta" tone="inkSoft" style={styles.counter}>{step + 1} of {steps.length}</Txt>} />
+            : <View style={styles.brand}><Txt variant="title">Kharcha</Txt><Txt variant="meta" tone="inkMuted">{step + 1} of {steps.length}</Txt></View>}
+          <View style={styles.progress} accessible accessibilityRole="progressbar" accessibilityLabel={label}
+            accessibilityValue={{ min: 1, max: steps.length, now: step + 1 }}>
+            {steps.map(([name], i) => <View key={name} style={[styles.seg, { backgroundColor: i <= step ? palette.accent : palette.rule }]} />)}
           </View>
         </View>
       }
-      footer={<View style={styles.footer}>{footer}</View>}
+      footer={footer ? <View style={[styles.footer, { borderColor: palette.rule }]}>{footer}</View> : null}
       testID={`onboarding-${ONBOARDING_STEPS[step]}`}
     >
       <Animated.View entering={m.enter} style={styles.body}>
-        {art ? (
-          <View style={styles.art}>
-            <Illustration name={art} width={260} />
-          </View>
-        ) : null}
-        <Txt variant="headline" accessibilityRole="header">
-          {title}
-        </Txt>
-        {lede ? (
-          <Txt variant="lede" tone="inkSoft">
-            {lede}
-          </Txt>
-        ) : null}
+        {!editing && <Postcard subject={subject} compact={step !== 0} />}
+        <Txt variant="headline" accessibilityRole="header">{title}</Txt>
+        {lede ? <Txt variant="body" tone="inkSoft">{lede}</Txt> : null}
         {children}
       </Animated.View>
     </Screen>
@@ -81,11 +59,10 @@ export function OnboardingFrame({
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: space.xl },
-  spacer: { height: 56 },
-  progress: { flexDirection: 'row', gap: 4, marginBottom: space.lg },
-  seg: { flex: 1, height: 2 },
+  brand: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: space.xl, minHeight: 56, alignItems: 'center' },
+  counter: { marginRight: space.lg },
+  progress: { flexDirection: 'row', gap: 5, marginBottom: space.lg, marginHorizontal: space.xl },
+  seg: { flex: 1, height: 4, borderRadius: 2 },
   body: { gap: space.md },
-  art: { alignItems: 'center', marginBottom: space.sm },
-  footer: { paddingHorizontal: space.xl, gap: space.sm, paddingTop: space.sm },
+  footer: { paddingHorizontal: space.xl, paddingVertical: space.md, borderTopWidth: StyleSheet.hairlineWidth },
 });

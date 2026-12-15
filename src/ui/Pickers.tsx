@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, w
 import { selectableCategory } from '../domain/categories';
 import type { Account, Category, Id, Institution } from '../domain/models';
 import { accountLabel } from '../features/present';
+import { categoryColor } from '../theme/categoryColors';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -99,7 +100,7 @@ export function CategoryPicker({
 
 /** One option: the border inks in and the mark gives a small press of acknowledgement when chosen. */
 function CategoryCell({ category, selected, onPress, measure }: { measure?: (id: string, rect: LayoutRectangle) => void; category: Category; selected: boolean; onPress: () => void }) {
-  const { palette, look } = useTheme();
+  const { palette, look, scheme } = useTheme();
   const m = useMotion();
   const pop = useSharedValue(1);
   useEffect(() => {
@@ -125,7 +126,7 @@ function CategoryCell({ category, selected, onPress, measure }: { measure?: (id:
       ]}
       testID={`pick-${category.id}`}
     >
-      <Animated.View style={markStyle}>
+      <Animated.View style={[styles.symbol, { backgroundColor: categoryColor(category.id, scheme) + '20' }, markStyle]}>
         <CategoryMark categoryId={category.id} />
       </Animated.View>
       <Txt variant="caption" numberOfLines={2} style={styles.flex}>
@@ -205,7 +206,8 @@ const styles = StyleSheet.create({
   categoryForm: { marginBottom: space.sm },
   categoryActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginVertical: space.sm },
-  cell: { width: '48%', flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.md },
+  symbol: { padding: 6, borderRadius: 10 },
+  cell: { width: '48%', flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, minHeight: 56 },
   list: { gap: space.sm, marginVertical: space.sm },
   accountRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, borderWidth: 1, paddingHorizontal: space.md },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },

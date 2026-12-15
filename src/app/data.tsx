@@ -23,6 +23,7 @@ import { Field } from '../ui/Field';
 import { Icon } from '../ui/Icon';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../ui/Rule';
+import { Postcard } from '../ui/Postcard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { ErrorState, LoadingRows } from '../ui/States';
@@ -323,6 +324,7 @@ export default function DataScreen() {
 
   return (
     <Screen header={<TopBar title="Import and export" />} testID="data-screen">
+      <View style={{ marginBottom: space.md }}><Postcard subject="files" compact /></View>
       {step.kind === 'idle' ? (
         <View style={styles.chips}>
           <Chip label="Import" selected={mode === 'import'} onPress={() => !busy && setMode('import')} />

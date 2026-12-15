@@ -16,6 +16,7 @@ import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { Fact } from '../ui/Facts';
 import { Rule, SectionHead } from '../ui/Rule';
+import { Postcard } from '../ui/Postcard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
@@ -164,6 +165,7 @@ export default function MessagesScreen() {
 
   return (
     <Screen header={<TopBar title="Automatic tracking" />} testID="messages-screen">
+      <View style={{ marginBottom: space.md }}><Postcard subject="message" compact /></View>
       <Txt variant="body" tone="inkSoft">
         SMS alerts and bank or wallet app notifications are separate sources. Use either, both, or neither: manual entry always works. When both report one payment, it is counted once.
       </Txt>

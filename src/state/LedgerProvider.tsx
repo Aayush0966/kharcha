@@ -27,7 +27,7 @@ interface LedgerState {
   ctx: EngineContext;
   /** Increments after every write so screens reload. */
   version: number;
-  changed: () => void;
+  changed: () => number;
   /** Erases all local data and reopens an empty ledger. */
   eraseAll: () => Promise<void>;
 }
@@ -49,7 +49,13 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   const { palette } = useTheme();
   const [boot, setBoot] = useState<Boot>({ state: 'loading' });
   const [version, setVersion] = useState(0);
-  const changed = useCallback(() => setVersion((v) => v + 1), []);
+  // Allocate a distinct revision even when React batches several writes.
+  const revision = useRef(0);
+  const changed = useCallback(() => {
+    const next = ++revision.current;
+    setVersion(next);
+    return next;
+  }, []);
   const ctxRef = useRef<EngineContext | null>(null);
   const recovery = useRef<{ controller: AbortController; done: Promise<void> } | null>(null);
 
@@ -82,9 +88,9 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
     await task?.done;
     if (ctx) await ctx.db.close();
     await backend.erase();
-    setVersion((v) => v + 1);
+    changed();
     open(true);
-  }, [backend, open]);
+  }, [backend, open, changed]);
 
   // Stable while the ledger is unchanged, so a theme change does not re-render every ledger consumer.
   const readyCtx = boot.state === 'ready' ? boot.ctx : null;

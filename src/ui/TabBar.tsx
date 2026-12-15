@@ -65,7 +65,9 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
             onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
             style={styles.item}
           >
-            <TabIcon name={ICONS[route.name] ?? 'overview'} focused={focused} color={color} />
+            <View style={[styles.indicator, { backgroundColor: focused ? palette.accentTint : 'transparent' }]}>
+              <TabIcon name={ICONS[route.name] ?? 'overview'} focused={focused} color={color} />
+            </View>
             <Txt variant="meta" color={color} numberOfLines={1} style={focused ? styles.activeLabel : undefined}>
               {label}
             </Txt>
@@ -79,5 +81,6 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: space.sm, paddingBottom: space.xs, gap: 2, minHeight: 64 },
+  indicator: { width: 52, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
   activeLabel: { fontFamily: 'Jakarta-Bold' },
 });

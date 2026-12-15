@@ -1,16 +1,16 @@
 import { View } from 'react-native';
 
 import { PrivacyPoints } from '../features/privacy/PrivacyPoints';
-import { Illustration } from '../ui/Illustration';
 import { SectionHead } from '../ui/Rule';
+import { Postcard } from '../ui/Postcard';
 import { Screen, TopBar } from '../ui/Screen';
 import { Txt } from '../ui/Text';
 
 export default function PrivacyScreen() {
   return (
     <Screen header={<TopBar title="Privacy" />} testID="privacy-screen">
-      <View style={{ alignItems: 'center', marginBottom: 8 }}>
-        <Illustration name="privacy" width={240} />
+      <View style={{ marginBottom: 16 }}>
+        <Postcard subject="lock" compact />
       </View>
       <Txt variant="headline">What happens to your money data</Txt>
       <PrivacyPoints />

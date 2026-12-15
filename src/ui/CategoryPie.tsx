@@ -1,138 +1,89 @@
+import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle, withSpring, type SharedValue } from 'react-native-reanimated';
-import Svg, { Circle, Path, Text as SvgText } from 'react-native-svg';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Svg, { Path } from 'react-native-svg';
 
 import type { Category } from '../domain/models';
 import { categoryColor } from '../theme/categoryColors';
-import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
-import { space } from '../theme/tokens';
+import { CategoryMark } from './CategoryMark';
 import { PIE_DEAD_RADIUS, pieOuterRadius, piePoint, pieSlicePath, shortCategoryLabel } from './categoryPie';
 import { Txt } from './Text';
 
-/**
- * Review panel pie shown while a Review transaction is held: drag the finger
- * onto a slice and let go to throw the transaction into that category.
- * Purely visual — the gesture lives on the card underneath.
- */
-export function CategoryPie({
-  categories,
-  hoverId,
-  amount,
-  width,
-  height,
-  fingerX,
-  fingerY,
-}: {
-  categories: Category[];
-  hoverId: string | null;
-  amount: string;
+export interface Wheel {
   width: number;
   height: number;
+  categories: Category[];
+  visible: SharedValue<boolean>;
+  hover: SharedValue<number | null>;
   fingerX: SharedValue<number>;
   fingerY: SharedValue<number>;
-}) {
-  const { palette, scheme } = useTheme();
-  const m = useMotion();
-  const cx = width / 2;
-  const cy = height / 2;
+}
+
+// The ring and labels stay mounted. Only opacity and transforms change during a drag.
+function Target({ wheel, index, category }: { wheel: Wheel; index: number; category: Category }) {
+  const { palette, scheme, reducedMotion } = useTheme();
+  const { width, height, categories, hover } = wheel;
   const radius = pieOuterRadius(width, height);
-  const count = categories.length;
-  const step = count > 0 ? (Math.PI * 2) / count : 0;
-  const hovered = categories.find((c) => c.id === hoverId) ?? null;
-
-  const active = hovered !== null;
-  const spring = m.snappy;
-  const cursorStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: fingerX.get() - 13 },
-      { translateY: fingerY.get() - 13 },
-      { scale: withSpring(active ? 1.35 : 1, spring) },
-    ],
+  const step = 2 * Math.PI / categories.length;
+  const distance = (radius + PIE_DEAD_RADIUS) / 2 + 8;
+  const point = piePoint(width / 2, height / 2, distance, step * (index + 0.5));
+  const size = Math.min(64, 2 * distance * Math.sin(step / 2) - 3);
+  const tint = categoryColor(category.id, scheme);
+  const tile = useAnimatedStyle(() => ({
+    opacity: hover.get() === null || hover.get() === index ? 1 : 0.48,
+    transform: [{ scale: !reducedMotion && hover.get() === index ? 1.12 : 1 }],
   }));
-
+  const preview = useAnimatedStyle(() => ({ opacity: hover.get() === index ? 1 : 0 }));
   return (
-    <Animated.View
-      entering={m.enter}
-      exiting={m.exit}
-      pointerEvents="none"
-      style={[StyleSheet.absoluteFill, { backgroundColor: palette.sunk }]}
-      testID="category-pie"
-      accessibilityLabel={hovered ? `Release to file under ${hovered.name}` : 'Drag onto a category and release'}
-    >
-      <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
-        {categories.map((category, i) => {
-          const start = i * step;
-          const end = start + step;
-          const mid = start + step / 2;
-          const isHover = category.id === hoverId;
-          const push = isHover && !m.reduced ? 7 : 0;
-          const center = piePoint(cx, cy, push, mid);
-          return (
-            <Path
-              key={category.id}
-              d={pieSlicePath(center.x, center.y, radius, start, end)}
-              fill={categoryColor(category.id, scheme)}
-              opacity={hoverId === null ? 0.88 : isHover ? 1 : 0.4}
-              stroke={palette.paper}
-              strokeWidth={2}
-            />
-          );
-        })}
-        {categories.map((category, i) => {
-          const mid = i * step + step / 2;
-          const isHover = category.id === hoverId;
-          const center = piePoint(cx, cy, isHover && !m.reduced ? 7 : 0, mid);
-          const label = piePoint(center.x, center.y, (radius + PIE_DEAD_RADIUS) / 2, mid);
-          return (
-            <SvgText
-              key={`label-${category.id}`}
-              x={label.x}
-              y={label.y}
-              fill={palette.paper}
-              rotation={(mid * 180) / Math.PI - (mid > Math.PI ? 270 : 90)}
-              originX={label.x}
-              originY={label.y}
-              fontSize={Math.min(isHover ? 14 : 12, (radius - PIE_DEAD_RADIUS - 8) / (shortCategoryLabel(category).length * 0.65))}
-              fontWeight={isHover ? '700' : '600'}
-              textAnchor="middle"
-              alignmentBaseline="middle"
-              opacity={hoverId === null || isHover ? 1 : 0.55}
-            >
-              {shortCategoryLabel(category)}
-            </SvgText>
-          );
-        })}
-        <Circle cx={cx} cy={cy} r={PIE_DEAD_RADIUS} fill={palette.paper} stroke={palette.ruleStrong} strokeWidth={1} />
-      </Svg>
-      <View
-        style={[
-          styles.center,
-          { left: cx - PIE_DEAD_RADIUS, top: cy - PIE_DEAD_RADIUS, width: PIE_DEAD_RADIUS * 2, height: PIE_DEAD_RADIUS * 2 },
-        ]}
-      >
-        <Txt variant="amount" align="center" numberOfLines={1} adjustsFontSizeToFit>
-          {amount}
-        </Txt>
-        <Txt variant="caption" tone="inkSoft" align="center" numberOfLines={2}>
-          {hovered ? hovered.name : 'Slide to choose'}
-        </Txt>
-      </View>
-      {cy - radius > 68 && (
-        <Animated.View key={hoverId ?? 'idle'} entering={m.enter} style={[styles.preview, { top: cy - radius - 62 }]}>
-          <Txt variant="bodyStrong" align="center" numberOfLines={1} adjustsFontSizeToFit>
-            {hovered ? `Release for ${hovered.name}` : 'Slide to a category'}
-          </Txt>
-          <Txt variant="caption" tone="inkSoft" align="center">Center to cancel</Txt>
-        </Animated.View>
-      )}
-      <Animated.View style={[styles.cursor, { borderColor: palette.paper, backgroundColor: palette.ink }, cursorStyle]} />
-    </Animated.View>
+    <>
+      <Animated.View style={[styles.target, tile, { width: size, height: size, left: point.x - size / 2, top: point.y - size / 2 }]}>
+        <View style={[styles.badge, { backgroundColor: palette.raised, borderColor: tint }]}>
+          <CategoryMark categoryId={category.id} size={20} />
+        </View>
+        {size >= 54 && <Txt variant="meta" numberOfLines={1} adjustsFontSizeToFit>{shortCategoryLabel(category)}</Txt>}
+      </Animated.View>
+      <Animated.View style={[styles.preview, preview]}>
+        <Txt variant="title" align="center" numberOfLines={2} adjustsFontSizeToFit>{category.name}</Txt>
+        <Txt variant="caption" tone="inkSoft">Release to save</Txt>
+      </Animated.View>
+    </>
   );
 }
 
+export const CategoryPie = memo(function CategoryPie({ wheel }: { wheel: Wheel }) {
+  const { palette, scheme } = useTheme();
+  const { width, height, visible, hover, categories, fingerX, fingerY } = wheel;
+  const radius = pieOuterRadius(width, height);
+  const step = 2 * Math.PI / categories.length;
+  const layer = useAnimatedStyle(() => ({ opacity: visible.get() ? 1 : 0 }));
+  const hint = useAnimatedStyle(() => ({ opacity: hover.get() === null ? 1 : 0 }));
+  const cursor = useAnimatedStyle(() => ({
+    transform: [{ translateX: fingerX.get() - 10 }, { translateY: fingerY.get() - 10 }],
+  }));
+  return (
+    <Animated.View pointerEvents="none" importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+      style={[StyleSheet.absoluteFill, { backgroundColor: palette.paper }, layer]} testID="category-pie">
+      <Svg width={width} height={height} style={StyleSheet.absoluteFill}>
+        {categories.map((category, i) => (
+          <Path key={category.id} d={pieSlicePath(width / 2, height / 2, radius, i * step, (i + 1) * step)}
+            stroke={palette.paper} strokeWidth={3} fill={categoryColor(category.id, scheme)} fillOpacity={0.16} />
+        ))}
+      </Svg>
+      <View style={[styles.center, { backgroundColor: palette.paper, left: width / 2 - PIE_DEAD_RADIUS, top: height / 2 - PIE_DEAD_RADIUS }]}>
+        <Txt variant="label" align="center">Center to cancel</Txt>
+      </View>
+      <Animated.View style={[styles.preview, hint]}><Txt variant="title">Slide to a category</Txt></Animated.View>
+      {categories.map((category, index) => <Target key={category.id} wheel={wheel} category={category} index={index} />)}
+      <Animated.View style={[styles.cursor, { borderColor: palette.paper, backgroundColor: palette.ink }, cursor]} />
+    </Animated.View>
+  );
+});
+
 const styles = StyleSheet.create({
-  center: { position: 'absolute', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.sm, gap: 2 },
-  preview: { position: 'absolute', left: space.md, right: space.md },
-  cursor: { position: 'absolute', width: 26, height: 26, borderRadius: 13, borderWidth: 4 },
+  target: { position: 'absolute', alignItems: 'center', justifyContent: 'center', gap: 2 },
+  badge: { padding: 6, borderRadius: 18, borderWidth: 1.5 },
+  center: { position: 'absolute', borderRadius: PIE_DEAD_RADIUS, width: PIE_DEAD_RADIUS * 2, height: PIE_DEAD_RADIUS * 2, padding: 10, justifyContent: 'center' },
+  preview: { position: 'absolute', left: 20, right: 20, top: 4, alignItems: 'center' },
+  cursor: { position: 'absolute', width: 20, height: 20, borderRadius: 10, borderWidth: 3 },
 });

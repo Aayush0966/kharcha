@@ -19,6 +19,7 @@ export function Button({
   accessibilityHint,
   testID,
   stretch,
+  forward,
 }: {
   label: string;
   onPress: () => void;
@@ -30,11 +31,12 @@ export function Button({
   accessibilityHint?: string;
   testID?: string;
   stretch?: boolean;
+  forward?: boolean;
 }) {
   const { palette, look } = useTheme();
   const fg =
     kind === 'primary' ? palette.onAccent : kind === 'danger' ? palette.danger : kind === 'quiet' ? palette.accent : palette.ink;
-  const bg = kind === 'primary' ? palette.accent : 'transparent';
+  const bg = kind === 'primary' ? palette.accent : kind === 'secondary' ? palette.raised : kind === 'danger' ? palette.dangerTint : 'transparent';
   const border = kind === 'secondary' ? palette.ruleStrong : kind === 'danger' ? palette.danger : 'transparent';
   return (
     <Tap
@@ -48,16 +50,17 @@ export function Button({
       onPress={onPress}
       style={[
         styles.base,
-        { backgroundColor: bg, borderColor: border, borderRadius: look.radius.control },
+        { backgroundColor: bg, borderColor: border, borderRadius: Math.max(12, look.radius.control) },
         kind === 'quiet' && styles.quiet,
         stretch && styles.stretch,
       ]}
     >
       <View style={styles.row}>
         {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={20} color={fg} /> : null}
-        <Txt variant="label" color={fg}>
+        <Txt variant={stretch ? "bodyStrong" : "label"} color={fg} align="center" style={styles.label}>
           {label}
         </Txt>
+        {forward && !busy ? <Icon name="next" size={20} color={fg} strokeWidth={2.3} /> : null}
       </View>
     </Tap>
   );
@@ -67,11 +70,13 @@ const styles = StyleSheet.create({
   base: {
     borderWidth: 1,
     minHeight: 52,
-    paddingHorizontal: space.xl,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  quiet: { paddingHorizontal: space.md, minHeight: 44 },
-  stretch: { alignSelf: 'stretch' },
+  quiet: { paddingHorizontal: space.sm, minHeight: 48 },
+  label: { flexShrink: 1 },
+  stretch: { alignSelf: 'stretch', minHeight: 56 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

@@ -27,12 +27,14 @@ export function phoneLabel(p: PhoneNumber): string {
 }
 
 /** Phones and SIMs the user carries. Last digits only; never the full number. */
-export function PhoneEditor() {
+export function PhoneEditor({ editing, onEditing }: { editing?: boolean; onEditing?: (value: boolean) => void }) {
   const { palette } = useTheme();
   const m = useMotion();
   const act = useLedgerAction();
   const q = useLedgerQuery((ctx) => repos(ctx.db).phones.list(), []);
-  const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
+  const adding = editing ?? open;
+  const setAdding = (open: boolean) => { setOpen(open); onEditing?.(open); };
   const [label, setLabel] = useState('');
   const [carrier, setCarrier] = useState<Carrier>('ntc');
   const [slot, setSlot] = useState<1 | 2 | null>(1);
@@ -98,7 +100,7 @@ export function PhoneEditor() {
             testID="phone-hint"
           />
           <View style={styles.chips}>
-            <Button label="Save" onPress={save} testID="save-phone" />
+            <Button label="Save SIM" icon="check" onPress={save} testID="save-phone" />
             <Button kind="quiet" label="Cancel" onPress={() => setAdding(false)} />
           </View>
         </Animated.View>
