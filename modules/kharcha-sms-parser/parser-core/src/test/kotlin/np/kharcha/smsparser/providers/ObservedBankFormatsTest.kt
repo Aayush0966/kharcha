@@ -25,6 +25,7 @@ class ObservedBankFormatsTest {
         assertEquals("NPR", event.currency)
         assertEquals("1234", event.accountHint)
         assertEquals("eSewa", event.counterparty)
+        assertEquals("0000", event.counterpartyHint)
         assertEquals(Direction.DEBIT, event.direction)
         assertEquals(EventKind.PAYMENT, event.kind)
         assertEquals(Channel.WALLET, event.channel)
@@ -56,5 +57,6 @@ class ObservedBankFormatsTest {
         assertEquals(listOf(350000L, 9100L, 9000L), listOf(credit, debit, load).map { it.amountMinor })
         assertEquals(listOf(EventKind.TRANSFER_IN, EventKind.TRANSFER_OUT, EventKind.WALLET_LOAD), listOf(credit, debit, load).map { it.kind })
         assertEquals(Channel.INTERBANK, debit.channel)
+        assertEquals("0000", load.counterpartyHint)
     }
 }
