@@ -116,3 +116,47 @@ test('reconciles a Global IME top-up as one transfer and counts only the eSewa m
     await db.close();
   }
 });
+
+test('bank debit loading an eSewa number matching a saved SIM is an own-account transfer, not spending', async () => {
+  const { addPhone } = await import('../../services/manage');
+  const { titleFor } = await import('../../features/present');
+  const db = NodeSqliteDriver.open();
+  try {
+    const start = Date.UTC(2026, 0, 16, 12);
+    let id = 0;
+    const ctx: EngineContext = { db, newId: () => `own-${++id}`, now: () => start };
+    await migrate(db);
+    const bank = await createAccount(ctx, { name: 'Global IME Bank', kind: 'bank_account', institutionId: 'gibl', numberHint: '0598' });
+    await confirmSender(ctx, 'TEST-GIBL', 'gibl');
+    await addPhone(ctx, { label: 'SIM 1', carrier: 'ncell', simSlot: 1, numberHint: '7469' }, 1);
+
+    const base: SanitizedSmsEvent = {
+      schemaVersion: 1, parserVersion: 'test', templateId: 'test', templateVersion: 1,
+      contentFingerprint: 'd'.repeat(64), sender: 'TEST-GIBL', receivedAt: start,
+      kind: 'wallet_load', direction: 'debit', amountMinor: minor(62_000), currency: 'NPR',
+      feeMinor: null, balanceMinor: null, accountHint: '0598', referenceFingerprint: null,
+      referenceTail: null, counterparty: 'eSewa', counterpartyHint: '7469', channel: 'wallet', confidence: 100,
+    };
+    const own = await ingestEvent(ctx, base);
+    if (own.status !== 'linked') throw new Error(JSON.stringify(own));
+    const r = repos(db);
+    const tx = await r.transactions.get(own.transactionId);
+    expect(tx).toMatchObject({ accountId: bank.id, flow: 'internal_transfer', kind: 'wallet_load', categoryId: 'transfer' });
+    const lookups = {
+      accounts: new Map([[bank.id, bank]]),
+      institutions: new Map(),
+      categories: new Map(),
+    } as never;
+    expect(titleFor(tx!, lookups)).toBe('Global IME Bank → eSewa');
+    expect(await spendingForPeriod(db, { from: start, to: start + 60 * 60_000 })).toMatchObject({ totalMinor: 0, expenseCount: 0 });
+
+    // A different eSewa number is a payment to someone else: spending.
+    const other = await ingestEvent(ctx, {
+      ...base, contentFingerprint: 'e'.repeat(64), receivedAt: start + 60_000, counterpartyHint: '0997',
+    });
+    if (other.status !== 'linked') throw new Error(JSON.stringify(other));
+    expect(await r.transactions.get(other.transactionId)).toMatchObject({ flow: 'expense', kind: 'wallet_load' });
+  } finally {
+    await db.close();
+  }
+});

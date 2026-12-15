@@ -35,6 +35,8 @@ export interface SanitizedSmsEvent {
   referenceTail: string | null;
   /** Merchant or counterparty label; digit runs masked; max 40 chars. */
   counterparty: string | null;
+  /** Last 4 digits of the counterparty phone/wallet number, if the message had one. Never the full number. */
+  counterpartyHint?: string | null;
   channel: PaymentChannel;
   /** 0-100. */
   confidence: number;
@@ -71,6 +73,7 @@ const ALLOWED_KEYS = new Set<keyof SanitizedSmsEvent>([
   'referenceFingerprint',
   'referenceTail',
   'counterparty',
+  'counterpartyHint',
   'channel',
   'confidence',
 ]);
@@ -144,6 +147,7 @@ export function parseSanitizedEvent(input: unknown): SanitizedSmsEvent {
     referenceFingerprint: optStr(o, 'referenceFingerprint', 64, HEX64),
     referenceTail: optStr(o, 'referenceTail', 4, /^[A-Z0-9]{1,4}$/),
     counterparty: optStr(o, 'counterparty', 40),
+    counterpartyHint: optStr(o, 'counterpartyHint', 4, /^\d{4}$/),
     channel,
     confidence: int(o, 'confidence', 0, 100),
   };

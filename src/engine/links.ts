@@ -187,7 +187,7 @@ async function holdForReview(o: Ops, tx: Transaction, kind: 'possible_wallet_top
  * Returns true if the transaction was handled here.
  */
 export async function tryInferOwnedTransfer(o: Ops, tx: Transaction): Promise<boolean> {
-  if (tx.flow !== 'expense' && tx.flow !== 'income') return false;
+  if (tx.flow !== 'expense' && tx.flow !== 'income' && !(tx.flow === 'internal_transfer' && tx.transferId === null)) return false;
   const institutions = await o.r.institutions.list();
   const self = await o.r.accounts.get(tx.accountId);
   const mentioned = institutionsMentioned(tx.counterparty, institutions).filter((i) => i.kind !== 'payment_network');

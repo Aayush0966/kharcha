@@ -85,6 +85,7 @@ class SmsParser(
                 referenceFingerprint = reference?.let { fingerprinter.hmacHex("reference\n$it") },
                 referenceTail = reference?.takeLast(4),
                 counterparty = counterparty,
+                counterpartyHint = if (kind == EventKind.FEE) null else Extractors.counterpartyHint(text),
                 channel = Extractors.channel(text),
                 confidence = confidence.coerceIn(0, 100),
             )
