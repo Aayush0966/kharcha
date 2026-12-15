@@ -57,6 +57,11 @@ export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
+/** Start of the current calendar day in Nepal time. */
+export function startOfDayNpt(at: number): number {
+  return Math.floor((at + NPT_OFFSET_MS) / DAY) * DAY - NPT_OFFSET_MS;
+}
+
 /** The Nepal-time month `delta` months away from the month containing `at`. */
 export function shiftMonthNpt(at: number, delta: number): Period {
   const local = new Date(at + NPT_OFFSET_MS);

@@ -23,14 +23,25 @@ object LaxmiSunriseBank : ProviderProfile {
     override val id = "laxmi-sunrise"
     override val displayName = "Laxmi Sunrise Bank"
     override val type = ProviderType.BANK
-    override val parserVersion = 1
+    override val parserVersion = 2
     override val verification = VerificationStatus.PROVISIONAL
     override val senderAliases: Set<String> = setOf("LAXMI")
     override val templates: List<ProviderTemplate> = emptyList()
     override val accountIdentifier = AccountIdentifier.ACCOUNT_NUMBER
     override val rails = setOf(Rail.FONEPAY, Rail.CONNECT_IPS, Rail.NCHL_IPS, Rail.WALLET)
     override val supportNote =
-        "SMS from LAXMI and Laxmi Sunrise app notifications, read by the generic parser. No Laxmi message format is verified yet."
+        "SMS from LAXMI includes account debit and credit alerts; notification formats remain provisional."
+
+    private val accountHeader = Regex(
+        """(?i)^(Dear Customer,\s*Your\s+)#(?=[0-9]{4,20}\s+has been (?:credited|debited)\b)""",
+    )
+    private val interbankRail = Regex("""(?i)(\bremarks\s*:\s*(?:FON\s*:\s*)?)IBFT(?=\s*[:/])""")
+
+    override fun normalizeSms(text: String): String {
+        if (!accountHeader.containsMatchIn(text)) return text
+        val identified = accountHeader.replaceFirst(text, "$1account #")
+        return interbankRail.replaceFirst(identified, "$1interbank transfer")
+    }
 
     /**
      * Laxmi Sunrise mobile banking app. The package name matches its Google

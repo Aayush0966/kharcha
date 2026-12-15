@@ -27,12 +27,15 @@ const KINDS: { kind: Exclude<AccountKind, 'other'>; label: string; inst: Institu
  * Creates an owned account. Institution profiles carry names only (no
  * verified sender IDs), so choosing one never implies message formats.
  */
-export function AccountForm({ onCreated }: { onCreated: (id: Id) => void }) {
+export function AccountForm({ onCreated, suggested }: {
+  onCreated: (id: Id) => void;
+  suggested?: { kind: 'bank_account' | 'wallet'; institutionId: Id };
+}) {
   const { palette, look } = useTheme();
   const act = useLedgerAction();
   const q = useLedgerQuery(loadLookups, [], 'lookups');
-  const [kind, setKind] = useState<AccountKind>('bank_account');
-  const [institutionId, setInstitutionId] = useState<Id | null>(null);
+  const [kind, setKind] = useState<AccountKind>(suggested?.kind ?? 'bank_account');
+  const [institutionId, setInstitutionId] = useState<Id | null>(suggested?.institutionId ?? null);
   const [filter, setFilter] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [name, setName] = useState('');

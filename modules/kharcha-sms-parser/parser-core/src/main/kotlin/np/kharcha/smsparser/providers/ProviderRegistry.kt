@@ -106,7 +106,9 @@ class ProviderRegistry(val providers: List<ProviderProfile>) {
         }
         bySender = senders.mapValues { (_, id) -> providers.first { it.id == id } }
         byPackage = packages
-        templateRegistry = TemplateRegistry(GenericTemplates.V1 + institutionTemplates)
+        templateRegistry = TemplateRegistry(GenericTemplates.V1 + institutionTemplates) { sender, text ->
+            bySender[sender]?.normalizeSms(text) ?: text
+        }
     }
 
     /** The provider whose VERIFIED sender alias this is, or null. Never guesses from text. */

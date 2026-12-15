@@ -111,6 +111,9 @@ interface ProviderProfile {
     /** One line for the app's Sources screen: what is and is not supported. */
     val supportNote: String
 
+    /** Normalize known SMS layouts after shared privacy checks. Only registered SMS aliases use this hook. */
+    fun normalizeSms(text: String): String = text
+
     /**
      * Android apps whose notifications may be read for this provider. Empty
      * means notifications from this provider are never inspected. Adding an

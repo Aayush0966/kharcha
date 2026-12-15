@@ -32,7 +32,6 @@ const SMS_PERMISSIONS_NOT_NEEDED = [
 
 const NEVER_NEEDED = [
   'android.permission.READ_CONTACTS',
-  'android.permission.READ_PHONE_STATE',
   'android.permission.READ_CALL_LOG',
   'android.permission.ACCESS_FINE_LOCATION',
   'android.permission.ACCESS_COARSE_LOCATION',
@@ -61,7 +60,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
-    permissions: [],
+    // Requested only from the optional Detect SIMs step.
+    permissions: ['android.permission.READ_PHONE_STATE', 'android.permission.READ_PHONE_NUMBERS'],
     blockedPermissions: [
       'android.permission.READ_EXTERNAL_STORAGE',
       'android.permission.WRITE_EXTERNAL_STORAGE',

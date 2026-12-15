@@ -72,10 +72,19 @@ function validatePhone(p: PhoneInput): PhoneInput {
   return { ...p, label, numberHint: hint };
 }
 
-export async function addPhone(ctx: EngineContext, input: PhoneInput): Promise<PhoneNumber> {
+export async function addPhone(ctx: EngineContext, input: PhoneInput, subscriptionId: number | null = null): Promise<PhoneNumber> {
   const p = validatePhone(input);
-  const phone: PhoneNumber = { id: ctx.newId(), ...p, subscriptionId: null, createdAt: ctx.now() };
-  await inTx(ctx, (r) => r.phones.insert(phone));
+  if (subscriptionId !== null && (!Number.isInteger(subscriptionId) || subscriptionId < 0)) {
+    throw new LedgerError('Could not identify this SIM.');
+  }
+  const phone: PhoneNumber = { id: ctx.newId(), ...p, subscriptionId, createdAt: ctx.now() };
+  await inTx(ctx, async (r) => {
+    if (subscriptionId !== null && (await r.phones.list()).some((existing) =>
+      existing.subscriptionId === subscriptionId || (p.simSlot !== null && existing.simSlot === p.simSlot)
+    )) throw new LedgerError('This SIM or slot is already saved.');
+    await r.phones.insert(phone);
+    if (subscriptionId !== null) await r.phones.setSubscription(phone.id, subscriptionId);
+  });
   return phone;
 }
 

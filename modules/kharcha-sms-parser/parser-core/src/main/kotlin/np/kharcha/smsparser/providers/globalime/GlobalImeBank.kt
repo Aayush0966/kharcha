@@ -24,14 +24,27 @@ object GlobalImeBank : ProviderProfile {
     override val id = "gibl"
     override val displayName = "Global IME Bank"
     override val type = ProviderType.BANK
-    override val parserVersion = 2
+    override val parserVersion = 3
     override val verification = VerificationStatus.PROVISIONAL
     override val senderAliases: Set<String> = setOf("GBIME_ALERT")
     override val templates: List<ProviderTemplate> = emptyList()
     override val accountIdentifier = AccountIdentifier.ACCOUNT_NUMBER
     override val rails = setOf(Rail.FONEPAY, Rail.CONNECT_IPS, Rail.NCHL_IPS, Rail.WALLET)
     override val supportNote =
-        "SMS from GBIME_ALERT and Global Smart Plus notifications, read by the generic parser. No Global IME message format is verified yet."
+        "SMS from GBIME_ALERT includes FonePay QR debits and eSewa payment confirmations; Global Smart Plus notifications remain provisional."
+
+    // Infer NPR only from this bank's exact local-wallet confirmation layout.
+    // Keep it a payment: the eSewa recipient may belong to somebody else.
+    private val esewaPayment = Regex(
+        """(?i)^payment successful to esewa with amount ([0-9][0-9,]*(?:\.[0-9]{1,2})?)(?= and remarks MOS\s*/\s*eSewa\s*/)""",
+    )
+    private val fonepayQr = Regex("""(?i)\bby\s*:\s*fonepay\s*:\s*fpqr\s*:""")
+
+    override fun normalizeSms(text: String): String {
+        val amount = esewaPayment.find(text)?.groups?.get(1)
+        if (amount != null) return text.substring(0, amount.range.first) + "NPR " + text.substring(amount.range.first)
+        return fonepayQr.replace(text, "by:FonePay:QR:")
+    }
 
     /**
      * Global Smart Plus Android app. The package name matches its public Google Play
