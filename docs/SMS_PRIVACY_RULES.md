@@ -8,7 +8,9 @@ one is a bug, whatever else it fixes.
 - Declared: `READ_SMS` (user-started import of past alerts) and `RECEIVE_SMS`
   (new alerts). Nothing else from the SMS group.
 - Blocked in `app.config.ts`: `SEND_SMS`, `WRITE_SMS`, `RECEIVE_MMS`,
-  `RECEIVE_WAP_PUSH`, contacts, phone state, phone numbers, call log, and more.
+  `RECEIVE_WAP_PUSH`, contacts, call log, and more.
+- Optional SIM detection requests phone state and phone number access. Only
+  the last digits and a Keystore-keyed fingerprint of the SIM are saved.
 - Kharcha is never the default SMS app and never sends a message.
 - The app shows its own disclosure (`src/features/sms/SmsDisclosure.tsx`)
   before Android's prompt. It says plainly that Android's permission covers
@@ -46,8 +48,9 @@ one is a bug, whatever else it fixes.
 ## 4. What is kept from a financial alert
 
 Amount, currency, direction, date, sender ID, the kind of transaction, fee and
-balance when present, the **last digits** of the account and of the
-reference, an HMAC fingerprint of the reference and of the content (keyed with
+balance when present, the **last digits** of the account, the transaction reference (up to
+64 validated characters), an explicitly addressed recipient wallet number
+(or its visible ending if masked), an HMAC fingerprint of the reference and of the content (keyed with
 a Keystore secret), a counterparty label of at most 60 characters, the rail,
 the template id and the parser version. Also the Android subscription id of
 the SIM, as a routing hint.

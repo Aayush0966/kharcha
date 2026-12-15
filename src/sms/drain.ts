@@ -23,7 +23,7 @@ const BATCH = 50;
  *   when it can never be stored (it fails the contract).
  * - A database error stops the drain without acknowledging that event or any
  *   later one, so order is kept and nothing is lost; the next drain retries.
- * - Redelivered events are exact replays and the engine skips them.
+ * - Redelivered events are exact replays and only restored fields trigger a refresh.
  */
 export async function drainSmsQueue(
   ctx: EngineContext,
@@ -52,7 +52,7 @@ export async function drainSmsQueue(
           packageName: envelope.packageName,
           sourceFingerprint: envelope.sourceFingerprint,
         });
-        if (res.status === 'replay') sum.replays++;
+        if (res.status === 'replay' && !res.enriched) sum.replays++;
         else if (res.status === 'rejected') sum.rejected++;
         else sum.stored++;
         done.push(item.id);

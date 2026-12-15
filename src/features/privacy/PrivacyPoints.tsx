@@ -19,7 +19,7 @@ export const PRIVACY_POINTS: { icon: IconName; title: string; body: string }[] =
   {
     icon: 'sms',
     title: 'Messages are read, then forgotten',
-    body: 'If you allow SMS access, messages are filtered on this phone. Kharcha keeps only the amount, date, sender ID and the last digits of an account and reference. Message text, OTPs, PINs, personal chats and promotions are never stored, logged or sent.',
+    body: 'If you allow SMS access, messages are filtered on this phone. Payment details may include the amount, date, sender ID, account ending, full transaction reference and recipient wallet number. Message text, OTPs, PINs, personal chats and promotions are never stored, logged or sent.',
   },
   {
     icon: 'shield',

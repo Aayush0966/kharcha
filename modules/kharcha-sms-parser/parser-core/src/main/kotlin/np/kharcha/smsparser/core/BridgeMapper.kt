@@ -8,7 +8,7 @@ object BridgeMapper {
     val KEYS: List<String> = listOf(
         "schemaVersion", "parserVersion", "templateId", "templateVersion", "contentFingerprint", "sender",
         "receivedAt", "kind", "direction", "amountMinor", "currency", "feeMinor", "balanceMinor", "accountHint",
-        "referenceFingerprint", "referenceTail", "counterparty", "counterpartyHint", "channel", "confidence",
+        "referenceFingerprint", "referenceTail", "reference", "recipientPhone", "recipientFingerprint", "counterparty", "counterpartyHint", "channel", "confidence",
     )
 
     fun toMap(e: SanitizedEvent): Map<String, Any?> = linkedMapOf(
@@ -28,6 +28,9 @@ object BridgeMapper {
         "accountHint" to e.accountHint,
         "referenceFingerprint" to e.referenceFingerprint,
         "referenceTail" to e.referenceTail,
+        "reference" to e.reference,
+        "recipientPhone" to e.recipientPhone,
+        "recipientFingerprint" to e.recipientFingerprint,
         "counterparty" to e.counterparty,
         "counterpartyHint" to e.counterpartyHint,
         "channel" to e.channel?.wire,

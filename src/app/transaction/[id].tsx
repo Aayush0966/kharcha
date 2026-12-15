@@ -42,7 +42,7 @@ import { AccountPicker } from '../../ui/Pickers';
 import { Rule, SectionHead } from '../../ui/Rule';
 import { Screen, TopBar } from '../../ui/Screen';
 import { useSnack } from '../../ui/Snackbar';
-import { EmptyState, ErrorState, LoadingRows, ReviewTag } from '../../ui/States';
+import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
 import { haptic } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import { TransactionRow } from '../../ui/TransactionRow';
@@ -57,7 +57,7 @@ export default function TransactionScreen() {
   const snack = useSnack();
   const act = useLedgerAction();
   const [now] = useState(() => Date.now());
-  const [editing, setEditing] = useState<Editing>('category');
+  const [editing, setEditing] = useState<Editing>(null);
   const [amountText, setAmountText] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [transferTo, setTransferTo] = useState<string | null>(null);
@@ -132,6 +132,11 @@ export default function TransactionScreen() {
       },
     ]);
 
+  const reference = d.observations.find(o => o.reference)?.reference;
+  const tail = d.observations.find(o => o.referenceTail)?.referenceTail;
+  const phone = d.observations.find(o => o.recipientPhone)?.recipientPhone;
+  const hint = d.observations.find(o => o.counterpartyHint)?.counterpartyHint;
+  const recipient = phone ?? (hint ? `•••• ${hint}` : null);
   const otherAccount = d.otherLeg ? l.accounts.get(d.otherLeg.accountId) : undefined;
   const fromAccount = tx.direction === 'debit' ? account : otherAccount;
   const toAccount = tx.direction === 'debit' ? otherAccount : account;
@@ -150,7 +155,6 @@ export default function TransactionScreen() {
             {displayAmount(tx)}
           </Txt>
         </Highlight>
-        {status.needsReview ? <ReviewTag label={status.label} /> : null}
       </View>
 
       {tx.flow === 'expense' || tx.flow === 'income' ? (
@@ -239,7 +243,10 @@ export default function TransactionScreen() {
 
       <SectionHead title="Details" />
       <Fact term="Date" value={`${shortDate(tx.occurredAt, now)}, ${clockTime(tx.occurredAt)}`} mono />
-      <Fact term="Account" value={accountLabel(account, l.institutions)} />
+      <Fact term={tx.direction === 'debit' ? 'Paid from' : 'Account'} value={accountLabel(account, l.institutions)} />
+      {tx.direction === 'debit' && (tx.counterparty || recipient || toAccount) ? (
+        <Fact term="Sent to" value={[toAccount?.name ?? tx.counterparty, recipient].filter(Boolean).join(' · ')} />
+      ) : null}
       {tx.flow === 'expense' || tx.flow === 'income' || isOffset ? (
         <Highlight watch={tx.categoryId}>
           <Fact term="Category" value={categoryName(tx.categoryId, l)} />
@@ -247,25 +254,7 @@ export default function TransactionScreen() {
       ) : null}
       <Fact term="Type" value={KIND_LABEL[tx.kind]} />
       <Fact term="Recorded" value={originDetail(tx)} />
-      <Fact term="Status" value={status.label} />
-      {d.observation?.referenceTail ? <Fact term="Reference" value={`····${d.observation.referenceTail}`} mono /> : null}
-      {d.observations.map((o, i) => (
-        <Fact
-          key={o.id}
-          term={d.observations.length > 1 ? `Evidence ${i + 1}` : 'Evidence'}
-          value={[
-            o.sourceType === 'notification'
-              ? `App notification · ${(o.institutionId && l.institutions.get(o.institutionId)?.name) ?? o.sourcePackage ?? 'app'}`
-              : `SMS · ${o.sender}`,
-            `${shortDate(o.receivedAt, now)}, ${clockTime(o.receivedAt)}`,
-            `${o.templateId.startsWith('generic.') ? 'general rules' : `${o.templateId} v${o.templateVersion}`}, ${o.parseConfidence}% sure`,
-            o.status === 'duplicate' ? 'counted once' : null,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-          mono
-        />
-      ))}
+      {reference || tail ? <Fact term="Reference" value={reference ?? `••••${tail}`} mono selectable /> : null}
       {tx.note ? <Fact term="Note" value={tx.note} /> : null}
       {d.corrections > 0 ? <Fact term="Corrections" value={`${d.corrections} by you`} mono /> : null}
       {d.merchant ? (

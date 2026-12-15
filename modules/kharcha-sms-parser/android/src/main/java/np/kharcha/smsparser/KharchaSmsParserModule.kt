@@ -131,6 +131,10 @@ class KharchaSmsParserModule : Module() {
       true
     }
 
+    AsyncFunction("fingerprintPhone") { number: String ->
+      SmsPipeline.fingerprinter.phoneFingerprint(number)
+    }
+
     /** Active slot, carrier and optional last four digits. Full numbers never cross the bridge. */
     AsyncFunction("getSimSuggestions") {
       val ctx = context
@@ -154,9 +158,9 @@ class KharchaSmsParserModule : Module() {
           return@mapNotNull null
         }
         @Suppress("DEPRECATION")
-        val hint = if (!canReadNumber) null else runCatching {
+        val digits = if (!canReadNumber) null else runCatching {
           val number = if (Build.VERSION.SDK_INT >= 33) manager.getPhoneNumber(info.subscriptionId) else info.number
-          number.orEmpty().filter { it in '0'..'9' }.takeIf { it.length >= 7 }?.takeLast(4)
+          number.orEmpty().filter { it in '0'..'9' }.takeIf { it.length >= 7 }
         }.getOrNull()
         val carrierName = info.carrierName?.toString().orEmpty().trim().take(40)
         val carrier = when {
@@ -167,7 +171,8 @@ class KharchaSmsParserModule : Module() {
           else -> "other"
         }
         mapOf("slot" to info.simSlotIndex + 1, "carrier" to carrier, "carrierName" to carrierName,
-          "numberHint" to hint, "subscriptionId" to info.subscriptionId)
+          "numberHint" to digits?.takeLast(4),
+          "numberFingerprint" to digits?.let(SmsPipeline.fingerprinter::phoneFingerprint), "subscriptionId" to info.subscriptionId)
       }
     }
 

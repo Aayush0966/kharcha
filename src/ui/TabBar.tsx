@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { useEffect } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { useMotion } from '../theme/motion';
@@ -11,76 +11,81 @@ import { Tap } from './Tap';
 import { Txt } from './Text';
 
 const ICONS: Record<string, IconName> = {
-  index: 'overview',
-  activity: 'activity',
-  accounts: 'accounts',
-  review: 'review',
-  settings: 'settings',
+  index: 'overview', activity: 'activity', accounts: 'accounts', review: 'review', settings: 'settings',
 };
 
-/** The active icon lifts a touch; inactive ones sit level. */
-function TabIcon({ name, focused, color }: { name: IconName; focused: boolean; color: string }) {
+// Each tab keeps a 48dp touch target. The selected one grows into the remaining space.
+function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
+  route: string;
+  focused: boolean;
+  label: string;
+  compact: boolean;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const { palette } = useTheme();
   const m = useMotion();
-  const lift = useSharedValue(focused ? 1 : 0);
+  const progress = useSharedValue(focused ? 1 : 0);
   useEffect(() => {
-    lift.set(m.reduced ? (focused ? 1 : 0) : withSpring(focused ? 1 : 0, m.snappy));
-  }, [focused, lift, m.reduced, m.snappy]);
-  const style = useAnimatedStyle(() => ({ transform: [{ translateY: -2 * lift.get() }, { scale: 1 + 0.06 * lift.get() }] }));
+    const next = focused ? 1 : 0;
+    progress.set(m.reduced ? next : withSpring(next, { ...m.snappy, overshootClamping: true }));
+  }, [focused, m, progress]);
+  const size = useAnimatedStyle(() => ({ flexGrow: 1 + progress.get() * 6 }));
+  const active = useAnimatedStyle(() => ({ opacity: progress.get() }));
   return (
-    <Animated.View style={style}>
-      <Icon name={name} color={color} strokeWidth={focused ? 1.9 : 1.6} />
+    <Animated.View style={[styles.slot, size]}>
+      <Tap testID={'tab-' + route} accessibilityRole="tab" accessibilityLabel={label}
+        accessibilityState={{ selected: focused }} hitSlop={0}
+        haptics={focused ? 'none' : 'selection'} pressScale={0.94}
+        onPress={onPress} onLongPress={onLongPress} style={styles.item}>
+        <Animated.View pointerEvents="none" style={[styles.pill, { backgroundColor: palette.accentTint }, active]} />
+        <Icon name={ICONS[route] ?? 'overview'} size={22}
+          color={focused ? palette.accent : palette.navInactive} strokeWidth={focused ? 2 : 1.7} />
+        {focused && !compact ? (
+          <Txt variant="label" tone="accent" adjustsFontSizeToFit numberOfLines={1} style={styles.label}>{label}</Txt>
+        ) : null}
+      </Tap>
     </Animated.View>
   );
 }
 
-/**
- * Bottom navigation (Material: five destinations, labels always shown).
- * The active destination takes the accent colour and its icon lifts.
- */
 export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { palette } = useTheme();
+  const { width, fontScale } = useWindowDimensions();
+  const usable = width - insets.left - insets.right;
+  const compact = usable < 330 || fontScale > 1.5;
   return (
-    <View
-      accessibilityRole="tablist"
-      style={[styles.bar, { backgroundColor: palette.navBar, borderTopColor: palette.rule, paddingBottom: insets.bottom }]}
-    >
-      {state.routes.map((route, index) => {
-        const focused = index === state.index;
-        const options = descriptors[route.key]?.options;
-        const label = typeof options?.title === 'string' ? options.title : route.name;
-        const color = focused ? palette.onAccent : palette.navInactive;
-        return (
-          <Tap
-            key={route.key}
-            testID={`tab-${route.name}`}
-            accessibilityRole="tab"
-            accessibilityLabel={label}
-            accessibilityState={{ selected: focused }}
-            haptics={focused ? 'none' : 'selection'}
-            pressScale={0.94}
-            onPress={() => {
-              const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
-              if (!focused && !event.defaultPrevented) navigateToTab(route.key);
-            }}
-            onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })}
-            style={styles.item}
-          >
-            <View style={[styles.indicator, { backgroundColor: focused ? palette.navActive : 'transparent' }]}>
-              <TabIcon name={ICONS[route.name] ?? 'overview'} focused={focused} color={color} />
-            </View>
-            <Txt variant="meta" adjustsFontSizeToFit color={focused ? palette.navActive : palette.navInactive} numberOfLines={1} style={focused ? styles.activeLabel : undefined}>
-              {label}
-            </Txt>
-          </Tap>
-        );
-      })}
+    <View style={[styles.dock, { backgroundColor: palette.paper, paddingBottom: insets.bottom + space.sm,
+      paddingLeft: insets.left + space.md, paddingRight: insets.right + space.md }]}>
+      <View accessibilityRole="tablist" style={[styles.bar, {
+        backgroundColor: palette.navBar, borderColor: palette.rule, shadowColor: palette.artShadow,
+      }]}>
+        {state.routes.map((route, index) => {
+          const focused = index === state.index;
+          const title = descriptors[route.key]?.options.title;
+          return (
+            <IslandTab key={route.key} route={route.name} focused={focused} compact={compact}
+              label={typeof title === 'string' ? title : route.name}
+              onPress={() => {
+                const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+                if (!focused && !event.defaultPrevented) navigateToTab(route.key);
+              }}
+              onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })} />
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: space.sm, paddingBottom: space.xs, gap: 2, minHeight: 64 },
-  indicator: { width: 46, height: 32, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  activeLabel: { fontFamily: 'Jakarta-Bold' },
+  dock: { alignItems: 'center', paddingTop: space.sm },
+  bar: {
+    width: '100%', maxWidth: 416, padding: 6, flexDirection: 'row', borderRadius: 40, borderWidth: 1,
+    elevation: 9, shadowOffset: { width: 0, height: 5 }, shadowRadius: 12, shadowOpacity: 0.16,
+  },
+  slot: { flexBasis: 48, flexShrink: 1 },
+  item: { minHeight: 50, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xs },
+  pill: { ...StyleSheet.absoluteFill, borderRadius: 32 },
+  label: { marginLeft: 6, flexShrink: 1 },
 });

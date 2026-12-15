@@ -21,9 +21,9 @@ is never kept anywhere.
   ever added a field such as the message body, the event would be dropped.
 - The schema has no column that could hold a message. Review messages and
   correction values are written by the app, never copied from an SMS.
-- Tests enforce this: every fixture lists sensitive tokens (full references,
-  other people's account numbers, OTP codes) that must not reach the payload,
-  and no 16-character window of any message may appear in it.
+- Tests enforce this: fixtures list private tokens such as account numbers
+  and OTPs that must never reach the payload. Validated references and wallet
+  destinations are separate fields in the encrypted queue and ledger.
 
 ## 2. What is kept from a financial message
 
@@ -31,7 +31,9 @@ is never kept anywhere.
 | --- | --- |
 | Amount, fee, balance | integers (paisa) |
 | User's account | last 2-4 digits only |
-| Reference number | keyed HMAC fingerprint plus last 4 characters |
+| Transaction reference | full ID up to 64 characters plus a keyed HMAC for matching |
+| Wallet recipient | explicit Nepal mobile number or last four digits if masked |
+| Saved SIM | last digits and, when available, a keyed HMAC of the full number |
 | Whole message | keyed HMAC fingerprint (for duplicates), never the text |
 | Merchant / counterparty | label, max 40 characters, digit runs of 3+ masked |
 | Sender ID | as sent (an institution's alphanumeric ID) |

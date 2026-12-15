@@ -128,5 +128,6 @@ export interface NativeSimSuggestion {
   carrier: 'ntc' | 'ncell' | 'other';
   carrierName: string;
   numberHint: string | null;
+  numberFingerprint?: string | null;
   subscriptionId: number;
 }
