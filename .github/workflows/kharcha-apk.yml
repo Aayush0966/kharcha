@@ -46,6 +46,8 @@ jobs:
           assert debug_key in release
           p.write_text(first + "        release {" + release.replace(debug_key, "", 1))
           PY
+      - name: Check the production JS bundle before native compilation
+        run: pnpm exec expo export --platform android --output-dir "$RUNNER_TEMP/kharcha-bundle"
       - name: Assemble ARM64 release APK
         working-directory: android
         run: ./gradlew :app:assembleRelease --console=plain --max-workers=2 -PreactNativeArchitectures=arm64-v8a
