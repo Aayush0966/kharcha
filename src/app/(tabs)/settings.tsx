@@ -1,5 +1,6 @@
+import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, Linking, StyleSheet, View } from 'react-native';
 
 import { loadSettings } from '../../features/loaders';
 import { NOTIFICATION_STATE_LABEL } from '../../permissions/notificationAccess';
@@ -21,6 +22,16 @@ import { PageTitle, Screen } from '../../ui/Screen';
 import { LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
+
+const RELEASES_URL = 'https://github.com/Aayush0966/kharcha/releases/latest';
+
+async function openUpdates() {
+  try {
+    await Linking.openURL(RELEASES_URL);
+  } catch {
+    Alert.alert('Couldn’t open GitHub', 'Open Kharcha’s GitHub Releases page in your browser to check for updates.');
+  }
+}
 
 const SMS_STATUS: Record<SmsAccessState['kind'], string> = {
   deferred: 'Not in this version',
@@ -202,7 +213,9 @@ export default function SettingsScreen() {
           </View>
 
           <SectionHead title="About" />
-          <Fact term="Version" value="Kharcha 1.0 · preview" mono />
+          <Fact term="Version" value={Constants.expoConfig?.version ?? 'Unknown'} mono />
+          <Button kind="quiet" label="Check for updates" onPress={() => void openUpdates()} testID="check-for-updates" />
+          <Txt variant="caption" tone="inkMuted">Opens GitHub Releases. Sign in to GitHub to download the APK, then open it to install.</Txt>
           <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />
         </>
       )}
