@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import type { NativeSimSuggestion } from '../../../modules/kharcha-sms-parser';
 import type { Carrier, PhoneNumber } from '../../domain/models';
 import { addPhone, removePhone } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
@@ -27,7 +28,11 @@ export function phoneLabel(p: PhoneNumber): string {
 }
 
 /** Phones and SIMs the user carries. Last digits only; never the full number. */
-export function PhoneEditor({ editing, onEditing }: { editing?: boolean; onEditing?: (value: boolean) => void }) {
+export function PhoneEditor({ editing, onEditing, suggested }: {
+  editing?: boolean;
+  onEditing?: (value: boolean) => void;
+  suggested?: NativeSimSuggestion;
+}) {
   const { palette } = useTheme();
   const m = useMotion();
   const act = useLedgerAction();
@@ -36,14 +41,15 @@ export function PhoneEditor({ editing, onEditing }: { editing?: boolean; onEditi
   const adding = editing ?? open;
   const setAdding = (open: boolean) => { setOpen(open); onEditing?.(open); };
   const [label, setLabel] = useState('');
-  const [carrier, setCarrier] = useState<Carrier>('ntc');
-  const [slot, setSlot] = useState<1 | 2 | null>(1);
-  const [hint, setHint] = useState('');
+  const [carrier, setCarrier] = useState<Carrier>(suggested?.carrier ?? 'ntc');
+  const [slot, setSlot] = useState<1 | 2 | null>(suggested?.slot ?? 1);
+  const [hint, setHint] = useState(suggested?.numberHint ?? '');
   const [error, setError] = useState<string | null>(null);
 
   const save = async () => {
     const r = await act((ctx) =>
-      addPhone(ctx, { label: label || (slot ? `SIM ${slot}` : 'My phone'), carrier, simSlot: slot, numberHint: hint || null }),
+      addPhone(ctx, { label: label || (slot ? `SIM ${slot}` : 'My phone'), carrier, simSlot: slot, numberHint: hint || null },
+        suggested && suggested.slot === slot ? suggested.subscriptionId : null),
     );
     if (!r.ok) return setError(r.error);
     setError(null);

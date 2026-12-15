@@ -24,9 +24,8 @@ import { Spot } from '../../ui/Postcard';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
-import { ScenicCard } from '../../ui/ScenicCard';
-import { Screen } from '../../ui/Screen';
-import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
+import { ScenicPage } from '../../ui/Scenery';
+import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import { TransactionRow } from '../../ui/TransactionRow';
@@ -133,26 +132,26 @@ export default function OverviewScreen() {
         accessibilityLabel="Add a transaction"
         haptics="light"
         onPress={() => router.push('/add')}
-        style={[styles.addBtn, { backgroundColor: palette.accent, borderRadius: look.radius.control + 4 }]}
+        style={styles.addBtn}
         testID="add-button"
       >
-        <Icon name="plus" color={palette.onAccent} strokeWidth={2} />
+        <Icon name="plus" color={scenic.shade} strokeWidth={2} />
       </Tap>
     </View>
   );
 
   if (q.status === 'error') {
     return (
-      <Screen header={header}>
+      <ScenicPage scene="pokhara" header={header} summary={null}>
         <ErrorState message={q.error} onRetry={q.reload} />
-      </Screen>
+      </ScenicPage>
     );
   }
   if (q.status === 'loading') {
     return (
-      <Screen header={header}>
+      <ScenicPage scene="pokhara" header={header} summary={null}>
         <LoadingRows rows={5} />
-      </Screen>
+      </ScenicPage>
     );
   }
 
@@ -164,55 +163,50 @@ export default function OverviewScreen() {
   const activeAccounts = [...d.lookups.accounts.values()].filter((a) => !a.archived);
 
   return (
-    <Screen header={header} testID="overview-screen">
-      <View style={styles.month}>
-        <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
-      </View>
-
-      {!hasAccounts ? (
-        <EmptyState
-          testID="overview-empty"
-          art="welcome"
-          title="Start with one account"
-          body="Add the bank account, wallet or cash you spend from. Everything stays on this phone."
-          action={{ label: 'Add an account', onPress: () => router.push('/account/new') }}
-        />
-      ) : null}
-      {!hasAccounts ? null : (
+    <ScenicPage scene="pokhara" header={header} testID="overview-screen"
+      summary={
         <>
-          <ScenicCard
-            scene="dawn"
-            style={styles.hero}
-            accessible
-            accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}. Confirmed ${formatMinor(confirmedMinor)}, to check ${formatMinor(unconfirmedMinor)}.`}
-            heading={
-              <>
-                <Txt variant="label" color={scenic.secondary}>Spent in {monthName}</Txt>
-                <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
-              </>
-            }
-          >
-            <View style={styles.heroSplit}>
-              <View style={styles.flex}>
-                <Txt variant="caption" color={scenic.secondary}>Confirmed</Txt>
-                <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatMinor(confirmedMinor)}
-                </Txt>
-              </View>
-              <View style={styles.heroDivider} />
-              <View style={styles.flex}>
-                <Txt variant="caption" color={scenic.secondary}>To check</Txt>
-                <Txt variant="amountLarge" color={unconfirmedCount ? scenic.spending : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-                  {formatMinor(unconfirmedMinor)}
-                </Txt>
+          <View style={styles.month}>
+            <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
+          </View>
+          {hasAccounts && (
+            <View accessible style={styles.hero}
+              accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}. Confirmed ${formatMinor(confirmedMinor)}, to check ${formatMinor(unconfirmedMinor)}.`}>
+              <Txt variant="label" color={scenic.secondary}>Total spent</Txt>
+              <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
+              <View style={styles.heroSplit}>
+                <View style={styles.flex}>
+                  <Txt variant="caption" color={scenic.secondary}>Confirmed</Txt>
+                  <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatMinor(confirmedMinor)}
+                  </Txt>
+                </View>
+                <View style={styles.heroDivider} />
+                <View style={styles.flex}>
+                  <Txt variant="caption" color={scenic.secondary}>To check</Txt>
+                  <Txt variant="amountLarge" color={unconfirmedCount ? scenic.spending : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
+                    {formatMinor(unconfirmedMinor)}
+                  </Txt>
+                </View>
               </View>
             </View>
-          </ScenicCard>
-          <Txt variant="body" tone="inkSoft" style={styles.sub} testID="certainty-line">
+          )}
+        </>
+      }
+    >
+      {!hasAccounts ? (
+        <View style={styles.start} testID="overview-empty">
+          <Txt variant="headline">Start with one account</Txt>
+          <Txt tone="inkSoft">Add the bank account, wallet or cash you spend from. Everything stays on this phone.</Txt>
+          <Button label="Add an account" icon="plus" onPress={() => router.push('/account/new')} stretch />
+        </View>
+      ) : (
+        <>
+          <Txt variant="body" tone="inkSoft" style={styles.certainty} testID="certainty-line">
             {summary.expenseCount === 0
               ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
               : unconfirmedCount > 0
-                ? `${formatMinor(confirmedMinor)} is confirmed. ${formatMinor(unconfirmedMinor)} across ${unconfirmedCount} payment${unconfirmedCount === 1 ? '' : 's'} still needs a look.`
+                ? `${unconfirmedCount} payment${unconfirmedCount === 1 ? ' needs' : 's need'} a look. Transfers between your accounts are excluded.`
                 : `All ${summary.expenseCount} payment${summary.expenseCount === 1 ? '' : 's'} confirmed. Transfers between your own accounts are left out.`}
           </Txt>
           {d.budget ? (
@@ -352,22 +346,24 @@ export default function OverviewScreen() {
           )}
         </>
       )}
-    </Screen>
+    </ScenicPage>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  month: { alignItems: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, paddingTop: space.sm, minHeight: 64 },
+  start: { paddingTop: space.xl, gap: space.md },
+  month: { alignItems: 'center', alignSelf: 'center', backgroundColor: scenic.glass, borderRadius: space.xl },
+  header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, minHeight: 64 },
   heading: { fontSize: 24, lineHeight: 30 },
-  addBtn: { width: 44, height: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  hero: { marginTop: space.md },
-  heroSplit: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: scenic.line },
+  addBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: scenic.text, alignItems: 'center', justifyContent: 'center' },
+  hero: { marginTop: space.md, gap: space.xs },
+  heroSplit: { marginTop: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: scenic.line },
   heroDivider: { backgroundColor: scenic.line, width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
   strip: { flexDirection: 'row', height: 8, marginTop: space.lg, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },
   listCard: { paddingHorizontal: space.lg },
+  certainty: { marginTop: space.xl },
   sub: { marginTop: space.sm },
   reviewBand: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, paddingHorizontal: space.lg },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },

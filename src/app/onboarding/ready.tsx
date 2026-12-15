@@ -68,7 +68,8 @@ export default function OnboardingReady() {
     <OnboardingFrame
       step={5}
       back={!busy}
-      title="Your ledger is ready"
+      title="You’re ready to go"
+      lede="Here’s what you set up. You can change it later in Settings or Accounts."
       footer={
         <Button
           label="Open Kharcha" forward

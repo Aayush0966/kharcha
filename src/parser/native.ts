@@ -1,6 +1,7 @@
 import KharchaSmsParser from '../../modules/kharcha-sms-parser';
 import type {
   NativeImportState,
+  NativeSimSuggestion,
   NativeNotificationStatus,
   NativeQueuedEvent,
   ParserInfo,
@@ -13,6 +14,11 @@ import type { PermissionSnapshot } from '../permissions/smsAccess';
  */
 
 export const nativeSmsAvailable = KharchaSmsParser !== null;
+export const simDiscoveryAvailable = typeof KharchaSmsParser?.getSimSuggestions === 'function';
+
+export async function listNativeSimSuggestions(): Promise<NativeSimSuggestion[]> {
+  return (await KharchaSmsParser?.getSimSuggestions?.()) ?? [];
+}
 
 /** Parser metadata, or null when the native module is not in this build. */
 export function getNativeParserInfo(): ParserInfo | null {

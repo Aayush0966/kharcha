@@ -15,20 +15,17 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
   const { look } = useTheme();
   const { period, spending, income, net } = report;
   const peak = Math.max(1, income, spending.totalMinor);
-  return (
-    <ScenicCard
-      scene="evening"
-      style={styles.card}
-      heading={
-        <>
-          <Txt variant="label" color={scenic.text}>Net in {monthLabel(period)}</Txt>
-          <Txt variant="headline" color={net < 0 ? scenic.negative : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-            {formatMinor(net)}
-          </Txt>
-          <Txt variant="caption" color={scenic.secondary}>{accountId ? 'This account' : 'All accounts'}</Txt>
-        </>
-      }
-    >
+  const heading = (
+    <>
+      <Txt variant="label" color={scenic.text}>Net in {monthLabel(period)}</Txt>
+      <Txt variant={accountId ? 'headline' : 'display'} color={net < 0 ? scenic.negative : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
+        {formatMinor(net)}
+      </Txt>
+      <Txt variant="caption" color={scenic.secondary}>{accountId ? 'This account' : 'All accounts'}</Txt>
+    </>
+  );
+  const details = (
+    <>
       <View style={styles.row}>
         {(['Income', 'Spending'] as const).map((label, i) => {
           const amount = i ? spending.totalMinor : income;
@@ -50,11 +47,21 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
         <Txt variant="label" color={scenic.text} style={styles.link}>Six-month trends</Txt>
         <Icon name="chevron" color={scenic.text} size={18} />
       </Tap>
-    </ScenicCard>
+    </>
+  );
+  return accountId ? (
+    <ScenicCard scene="evening" style={styles.card} heading={heading}>{details}</ScenicCard>
+  ) : (
+    <View style={styles.panel}>
+      <View style={styles.heading}>{heading}</View>
+      {details}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  panel: { gap: space.md },
+  heading: { gap: space.xs },
   card: { marginTop: space.md },
   row: { flexDirection: 'row', gap: space.lg },
   column: { flex: 1, gap: space.xs },

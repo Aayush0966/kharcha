@@ -94,6 +94,15 @@ describe('accounts and phones', () => {
     expect(p.numberHint).toBe('67');
   });
 
+  test('a confirmed detected SIM retains its routing ID without creating a duplicate', async () => {
+    const ctx = await setup();
+    const input = { label: 'SIM 2', carrier: 'ncell', simSlot: 2, numberHint: '5678' } as const;
+    const sim = await addPhone(ctx, input, 42);
+    expect(await repos(ctx.db).phones.bySubscription(42)).toMatchObject({ id: sim.id, numberHint: '5678' });
+    await expect(addPhone(ctx, input, 42)).rejects.toThrow('already saved');
+    await expect(addPhone(ctx, input, 43)).rejects.toThrow('already saved');
+  });
+
   test('a phone link is never evidence of account ownership', async () => {
     const ctx = await setup();
     const { wallet } = await bankAndWallet(ctx);

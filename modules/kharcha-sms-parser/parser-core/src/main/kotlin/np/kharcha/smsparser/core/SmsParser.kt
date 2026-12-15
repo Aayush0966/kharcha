@@ -1,5 +1,10 @@
 package np.kharcha.smsparser.core
 
+/** Fixed labels for debug diagnostics; these never carry message data. */
+enum class SmsRejectStage {
+    EMPTY_SENDER, RESERVED_SENDER, NO_COMPLETED_PAYMENT_WORDING, NO_RECOGNIZED_AMOUNT,
+}
+
 /**
  * Turns one raw message into either a sanitized event or an ignore reason.
  *
@@ -12,16 +17,26 @@ class SmsParser(
     private val registry: TemplateRegistry = TemplateRegistry(GenericTemplates.V1),
     private val fingerprinter: Fingerprinter,
 ) {
-    fun parse(raw: RawSms): ParseOutcome {
+    fun parse(raw: RawSms, diagnose: ((SmsRejectStage) -> Unit)? = null): ParseOutcome {
         val sender = TextNormalizer.normalizeSender(raw.sender)
-        if (sender.isEmpty()) return ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL)
+        if (sender.isEmpty()) {
+            diagnose?.invoke(SmsRejectStage.EMPTY_SENDER)
+            return ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL)
+        }
         if (Gates.isPersonalSender(sender)) return ParseOutcome.Ignored(IgnoreReason.PERSONAL_SENDER)
 
-        val text = TextNormalizer.normalize(raw.body)
-        Gates.check(text)?.let { return ParseOutcome.Ignored(it) }
+        val normalized = TextNormalizer.normalize(raw.body)
+        Gates.check(normalized)?.let {
+            if (it == IgnoreReason.NOT_FINANCIAL) diagnose?.invoke(SmsRejectStage.NO_COMPLETED_PAYMENT_WORDING)
+            return ParseOutcome.Ignored(it)
+        }
 
+        val text = registry.normalizeSms(sender, normalized)
         val amounts = AmountExtractor.extract(text)
-        if (amounts.isEmpty()) return ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL)
+        if (amounts.isEmpty()) {
+            diagnose?.invoke(SmsRejectStage.NO_RECOGNIZED_AMOUNT)
+            return ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL)
+        }
         val txAmounts = amounts.filter { it.role == AmountRole.TRANSACTION }
 
         for (template in registry.candidatesFor(sender)) {
@@ -57,7 +72,7 @@ class SmsParser(
                 parserVersion = PARSER_VERSION,
                 templateId = template.id,
                 templateVersion = template.version,
-                contentFingerprint = fingerprinter.hmacHex("content\n$sender\n$text"),
+                contentFingerprint = fingerprinter.hmacHex("content\n$sender\n$normalized"),
                 sender = sender,
                 receivedAt = raw.receivedAtMillis,
                 kind = kind,

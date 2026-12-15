@@ -14,8 +14,8 @@ import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
 import { Spot } from '../../ui/Postcard';
-import { PageTitle, Screen } from '../../ui/Screen';
-import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
+import { ScenicPage } from '../../ui/Scenery';
+import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 
@@ -28,11 +28,18 @@ export default function AccountsScreen() {
   const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from], `accounts:${month.period.from}`);
   const add = <Button kind="quiet" icon="plus" label="Add" onPress={() => router.push('/account/new')} testID="accounts-add" />;
 
+  const header = (
+    <View style={styles.header}>
+      <Txt variant="title" accessibilityRole="header" style={styles.title}>Accounts</Txt>
+      {add}
+    </View>
+  );
+
   if (q.status !== 'ready') {
     return (
-      <Screen header={<View style={styles.pad}><PageTitle title="Accounts" trailing={add} /></View>}>
+      <ScenicPage scene="city" header={header} summary={null}>
         {q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows />}
-      </Screen>
+      </ScenicPage>
     );
   }
   const d = q.data;
@@ -40,18 +47,17 @@ export default function AccountsScreen() {
   const archived = d.accounts.filter((a) => a.archived);
 
   return (
-    <Screen header={<View style={styles.pad}><PageTitle title="Accounts" trailing={add} /></View>} testID="accounts-screen">
+    <ScenicPage scene="city" header={header} testID="accounts-screen"
+      summary={active.length ? <AccountSummary report={d.report} /> : null}>
 
       {active.length === 0 ? (
-        <EmptyState
-          title="No accounts yet"
-          art="connect"
-          body="Add each bank account, wallet and cash you use. Owning an account is something only you can confirm."
-          action={{ label: 'Add an account', onPress: () => router.push('/account/new') }}
-        />
+        <View style={styles.start}>
+          <Txt variant="headline">No accounts yet</Txt>
+          <Txt tone="inkSoft">Add the bank accounts, wallets and cash you use. Only you can confirm which accounts are yours.</Txt>
+          <Button label="Add an account" icon="plus" onPress={() => router.push('/account/new')} stretch />
+        </View>
       ) : (
         <>
-          <AccountSummary report={d.report} />
           <SectionHead title="Yours" />
           {active.map((a) => {
             const act = d.activity.get(a.id);
@@ -133,12 +139,14 @@ export default function AccountsScreen() {
             : null}
         </>
       ) : null}
-    </Screen>
+    </ScenicPage>
   );
 }
 
 const styles = StyleSheet.create({
-  pad: { paddingHorizontal: space.xl },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: space.xl, paddingRight: space.lg },
+  title: { fontSize: 24, lineHeight: 30, flexShrink: 1 },
+  start: { paddingTop: space.xl, gap: space.md },
   flex: { flex: 1, gap: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   right: { maxWidth: '47%', alignItems: 'flex-end' },
