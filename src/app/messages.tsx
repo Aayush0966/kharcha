@@ -7,16 +7,17 @@ import { loadMessages, type SourceProvider } from '../features/loaders';
 import { NotificationPanel } from '../features/notifications/NotificationPanel';
 import { SmsDisclosure } from '../features/sms/SmsDisclosure';
 import { forgetSender } from '../services/manage';
+import { NOTIFICATION_STATE_LABEL } from '../permissions/notificationAccess';
 import { useNotificationTracking } from '../state/NotificationProvider';
 import { useSms } from '../state/SmsProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
-import { space } from '../theme/tokens';
+import { scenic, space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { Fact } from '../ui/Facts';
 import { Rule, SectionHead } from '../ui/Rule';
-import { Postcard } from '../ui/Postcard';
+import { ScenicCard } from '../ui/ScenicCard';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
@@ -113,7 +114,7 @@ export default function MessagesScreen() {
   const snack = useSnack();
   const act = useLedgerAction();
   const sms = useSms();
-  const { sourceError, retrySources } = useNotificationTracking();
+  const { state, sourceError, retrySources } = useNotificationTracking();
   const q = useLedgerQuery(loadMessages, [], 'messages');
   const [dateReference] = useState(Date.now);
   const { access } = sms;
@@ -165,9 +166,20 @@ export default function MessagesScreen() {
 
   return (
     <Screen header={<TopBar title="Automatic tracking" />} testID="messages-screen">
-      <View style={{ marginBottom: space.md }}><Postcard subject="message" compact /></View>
+      <ScenicCard
+        scene="dawn"
+        style={{ marginBottom: space.md }}
+        heading={
+          <>
+            <Txt variant="caption" color={scenic.secondary}>SMS tracking</Txt>
+            <Txt variant="bodyStrong" color={scenic.text}>{sms.tracking ? 'On' : 'Off'}</Txt>
+            <Txt variant="caption" color={scenic.secondary} style={styles.note}>App notifications</Txt>
+            <Txt variant="bodyStrong" color={scenic.text}>{NOTIFICATION_STATE_LABEL[state.kind]}</Txt>
+          </>
+        }
+      />
       <Txt variant="body" tone="inkSoft">
-        SMS alerts and bank or wallet app notifications are separate sources. Use either, both, or neither: manual entry always works. When both report one payment, it is counted once.
+        Use either source or both. A payment reported twice counts once. You can always add payments by hand.
       </Txt>
       {sourceError ? (
         <>
