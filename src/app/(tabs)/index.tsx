@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { formatMinor } from '../../domain/money';
@@ -24,10 +24,11 @@ import { Spot } from '../../ui/Postcard';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
-import { ScenicPage } from '../../ui/Scenery';
+import { SummaryPage } from '../../ui/SummaryPage';
 import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
+import { WalletPrint } from '../../ui/WalletPrint';
 import { TransactionRow } from '../../ui/TransactionRow';
 
 const MONTH_ONLY = (label: string) => label.split(' ')[0];
@@ -112,6 +113,7 @@ function CategoryLine({
 export default function OverviewScreen() {
   const { palette, look, scheme } = useTheme();
   const month = useMonth();
+  const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const q = useLedgerQuery((ctx) => loadOverview(ctx, month.period), [month.period.from], `overview:${month.period.from}`);
@@ -132,26 +134,26 @@ export default function OverviewScreen() {
         accessibilityLabel="Add a transaction"
         haptics="light"
         onPress={() => router.push('/add')}
-        style={styles.addBtn}
+        style={[styles.addBtn, { backgroundColor: palette.accent }]}
         testID="add-button"
       >
-        <Icon name="plus" color={scenic.shade} strokeWidth={2} />
+        <Icon name="plus" color={palette.onAccent} strokeWidth={2} />
       </Tap>
     </View>
   );
 
   if (q.status === 'error') {
     return (
-      <ScenicPage scene="pokhara" header={header} summary={null}>
+      <SummaryPage header={header} summary={null}>
         <ErrorState message={q.error} onRetry={q.reload} />
-      </ScenicPage>
+      </SummaryPage>
     );
   }
   if (q.status === 'loading') {
     return (
-      <ScenicPage scene="pokhara" header={header} summary={null}>
+      <SummaryPage header={header} summary={null}>
         <LoadingRows rows={5} />
-      </ScenicPage>
+      </SummaryPage>
     );
   }
 
@@ -163,7 +165,7 @@ export default function OverviewScreen() {
   const activeAccounts = [...d.lookups.accounts.values()].filter((a) => !a.archived);
 
   return (
-    <ScenicPage scene="pokhara" header={header} testID="overview-screen"
+    <SummaryPage header={header} testID="overview-screen"
       summary={
         <>
           <View style={styles.month}>
@@ -172,11 +174,22 @@ export default function OverviewScreen() {
           {hasAccounts && (
             <View accessible style={styles.hero}
               accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}. Confirmed ${formatMinor(confirmedMinor)}, to check ${formatMinor(unconfirmedMinor)}.`}>
-              <Txt variant="label" color={scenic.secondary}>Total spent</Txt>
-              <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
+              <View style={styles.totalRow}>
+                <View style={styles.flex}>
+                  <Txt variant="label" color={scenic.secondary}>Total spent</Txt>
+                  <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
+                </View>
+                {width / fontScale >= 370 && formatMinor(summary.totalMinor).length <= 10 && <WalletPrint small />}
+              </View>
+              {summary.totalMinor > 0 && (
+                <View style={styles.progress}>
+                  <View style={{ flex: Math.max(0, confirmedMinor), backgroundColor: scenic.income }} />
+                  <View style={{ flex: Math.max(0, unconfirmedMinor), backgroundColor: scenic.spending }} />
+                </View>
+              )}
               <View style={styles.heroSplit}>
                 <View style={styles.flex}>
-                  <Txt variant="caption" color={scenic.secondary}>Confirmed</Txt>
+                  <Txt variant="caption" color={scenic.income}>Confirmed</Txt>
                   <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>
                     {formatMinor(confirmedMinor)}
                   </Txt>
@@ -202,47 +215,6 @@ export default function OverviewScreen() {
         </View>
       ) : (
         <>
-          <Txt variant="body" tone="inkSoft" style={styles.certainty} testID="certainty-line">
-            {summary.expenseCount === 0
-              ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
-              : unconfirmedCount > 0
-                ? `${unconfirmedCount} payment${unconfirmedCount === 1 ? ' needs' : 's need'} a look. Transfers between your accounts are excluded.`
-                : `All ${summary.expenseCount} payment${summary.expenseCount === 1 ? '' : 's'} confirmed. Transfers between your own accounts are left out.`}
-          </Txt>
-          {d.budget ? (
-            <Card style={styles.section}>
-              <BudgetMeter spent={summary.totalMinor} budget={d.budget} />
-            </Card>
-          ) : null}
-          {cats.length > 0 ? (
-            <View
-              style={[styles.strip, { backgroundColor: palette.chartTrack, borderRadius: look.radius.control / 2 }]}
-              accessible
-              accessibilityLabel={`Share of spending: ${cats
-                .slice(0, 4)
-                .map((c) => `${categoryName(c.categoryId, d.lookups)} ${Math.round((c.amountMinor / Math.max(summary.totalMinor, 1)) * 100)}%`)
-                .join(', ')}`}
-              testID="composition-strip"
-            >
-              {cats.map((c) => (
-                <View key={c.categoryId} style={{ flex: c.amountMinor, backgroundColor: categoryColor(c.categoryId, scheme) }} />
-              ))}
-            </View>
-          ) : null}
-          <Card style={styles.section}>
-            <HomeStacks inputs={cats} names={nameOf} totalMinor={summary.totalMinor} monthFrom={month.period.from} />
-          </Card>
-          {summary.offsetsMinor > 0 || summary.transferFeesMinor > 0 ? (
-            <Txt variant="meta" tone="inkMuted" style={styles.sub}>
-              {[
-                summary.offsetsMinor > 0 ? `refunds −${formatMinor(summary.offsetsMinor)}` : null,
-                summary.transferFeesMinor > 0 ? `transfer fees ${formatMinor(summary.transferFeesMinor)}` : null,
-              ]
-                .filter(Boolean)
-                .join('  ·  ')}
-            </Txt>
-          ) : null}
-
           {d.openReviewCount > 0 ? (
             <Tap
               accessibilityRole="button"
@@ -261,11 +233,47 @@ export default function OverviewScreen() {
             </Tap>
           ) : null}
 
-
+          <Txt variant="caption" tone="inkSoft" style={styles.certainty} testID="certainty-line">
+            {summary.expenseCount === 0
+              ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
+              : `${summary.expenseCount} payment${summary.expenseCount === 1 ? '' : 's'} in ${monthName} · Own transfers excluded`}
+          </Txt>
+          {d.budget ? (
+            <Card style={styles.section}>
+              <BudgetMeter spent={summary.totalMinor} budget={d.budget} />
+            </Card>
+          ) : null}
           {cats.length > 0 ? (
             <>
               <SectionHead title="Where it went" />
-              <Card>
+              <View
+                style={[styles.strip, { backgroundColor: palette.chartTrack, borderRadius: look.radius.control / 2 }]}
+                accessible
+                accessibilityLabel={`Share of spending: ${cats
+                  .slice(0, 4)
+                  .map((c) => `${categoryName(c.categoryId, d.lookups)} ${Math.round((c.amountMinor / Math.max(summary.totalMinor, 1)) * 100)}%`)
+                  .join(', ')}`}
+                testID="composition-strip"
+              >
+                {cats.map((c) => (
+                  <View key={c.categoryId} style={{ flex: c.amountMinor, backgroundColor: categoryColor(c.categoryId, scheme) }} />
+                ))}
+              </View>
+            </>
+          ) : null}
+          {summary.offsetsMinor > 0 || summary.transferFeesMinor > 0 ? (
+            <Txt variant="meta" tone="inkMuted" style={styles.sub}>
+              {[
+                summary.offsetsMinor > 0 ? `refunds −${formatMinor(summary.offsetsMinor)}` : null,
+                summary.transferFeesMinor > 0 ? `transfer fees ${formatMinor(summary.transferFeesMinor)}` : null,
+              ]
+                .filter(Boolean)
+                .join('  ·  ')}
+            </Txt>
+          ) : null}
+
+          {cats.length > 0 ? (
+            <Card>
               {shownCats.map((c) => (
                 <CategoryLine
                   key={c.categoryId}
@@ -283,10 +291,12 @@ export default function OverviewScreen() {
               {cats.length > 5 ? (
                 <Button kind="quiet" label={showAll ? 'Show fewer' : `Show all ${cats.length}`} onPress={() => setShowAll((s) => !s)} />
               ) : null}
-              </Card>
-            </>
+            </Card>
           ) : null}
 
+          <Card style={styles.section}>
+            <HomeStacks inputs={cats} names={nameOf} totalMinor={summary.totalMinor} monthFrom={month.period.from} />
+          </Card>
           <SectionHead title="Accounts" />
           <Card padded={false}>
           {d.coverage.map((c) => {
@@ -346,24 +356,26 @@ export default function OverviewScreen() {
           )}
         </>
       )}
-    </ScenicPage>
+    </SummaryPage>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   start: { paddingTop: space.xl, gap: space.md },
-  month: { alignItems: 'center', alignSelf: 'center', backgroundColor: scenic.glass, borderRadius: space.xl },
+  month: { alignItems: 'center', alignSelf: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, minHeight: 64 },
-  heading: { fontSize: 24, lineHeight: 30 },
-  addBtn: { width: 48, height: 48, borderRadius: 24, backgroundColor: scenic.text, alignItems: 'center', justifyContent: 'center' },
-  hero: { marginTop: space.md, gap: space.xs },
-  heroSplit: { marginTop: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: scenic.line },
+  heading: { fontSize: 30, lineHeight: 38 },
+  addBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  hero: { marginTop: space.md, gap: space.sm, backgroundColor: scenic.shade, padding: space.lg, borderRadius: 22 },
+  totalRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  progress: { flexDirection: 'row', height: 7, borderRadius: 4, overflow: 'hidden', gap: 2 },
+  heroSplit: { marginTop: space.sm, flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingTop: 0 },
   heroDivider: { backgroundColor: scenic.line, width: StyleSheet.hairlineWidth, alignSelf: 'stretch' },
-  strip: { flexDirection: 'row', height: 8, marginTop: space.lg, overflow: 'hidden', gap: 2 },
+  strip: { flexDirection: 'row', height: 8, marginBottom: space.md, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },
   listCard: { paddingHorizontal: space.lg },
-  certainty: { marginTop: space.xl },
+  certainty: { marginTop: space.md },
   sub: { marginTop: space.sm },
   reviewBand: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.xl, paddingHorizontal: space.lg },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
