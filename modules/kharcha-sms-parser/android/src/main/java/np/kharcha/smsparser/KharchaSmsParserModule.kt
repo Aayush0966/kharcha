@@ -124,10 +124,23 @@ class KharchaSmsParserModule : Module() {
       PendingEventQueue.size(context)
     }
 
+    AsyncFunction("getSmsDiagnostics") {
+      SmsDiagnostics.read(context)
+    }
+
+    AsyncFunction("recordSmsDrain") { stored: Int, duplicate: Int, rejected: Int, failed: Boolean ->
+      SmsDiagnostics.drain(context, stored, duplicate, rejected, failed)
+    }
+
+    AsyncFunction("clearSmsDiagnostics") {
+      SmsDiagnostics.clear(context)
+    }
+
     /** Erase-all: stops SMS and notification tracking and import, clears the queue, checkpoint, selections and pins. */
     AsyncFunction("resetSmsState") {
       NotificationPipeline.reset(context)
       InboxImporter.reset(context)
+      SmsDiagnostics.clear(context)
       true
     }
 

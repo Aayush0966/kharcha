@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Telephony
+import np.kharcha.smsparser.core.IgnoreReason
+import np.kharcha.smsparser.providers.Providers
 import java.util.concurrent.Executors
 
 /**
@@ -48,9 +50,22 @@ class SmsReceiver : BroadcastReceiver() {
     WORKER.execute {
       try {
         for ((address, body, sentAt) in messages) {
+          // Only known bank/wallet senders are traced. No SMS fields are stored here.
+          val trace = Providers.REGISTRY.providerForSender(address) != null
+          fun mark(result: SmsDiagnostics.Live) {
+            if (trace) runCatching { SmsDiagnostics.live(app, result) }
+          }
+          mark(SmsDiagnostics.Live.CHECKING)
           try {
-            SmsPipeline.process(app, address, body, sentAt, subscriptionId, "live")
+            val result = SmsPipeline.process(app, address, body, sentAt, subscriptionId, "live")
+            mark(when (result) {
+              null -> SmsDiagnostics.Live.QUEUED
+              IgnoreReason.SOURCE_NOT_APPROVED -> SmsDiagnostics.Live.NOT_APPROVED
+              IgnoreReason.NOT_FINANCIAL, IgnoreReason.AMBIGUOUS -> SmsDiagnostics.Live.UNRECOGNIZED
+              else -> SmsDiagnostics.Live.FILTERED
+            })
           } catch (t: Throwable) {
+            mark(SmsDiagnostics.Live.FAILED)
             SmsPipeline.logFailure("receiver", t)
           }
         }
