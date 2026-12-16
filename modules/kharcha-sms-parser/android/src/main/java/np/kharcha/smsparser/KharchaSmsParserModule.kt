@@ -192,6 +192,26 @@ class KharchaSmsParserModule : Module() {
     // -- App notifications (Phase 3.5) ---------------------------------------
 
     /** Access, listener and per-app state. Flags, dates, counts and package names only. */
+    // Only the four supported providers. No arbitrary package queries or network access.
+    AsyncFunction("providerIcon") { providerId: String ->
+      val ctx = context
+      ProviderApps.all().firstNotNullOfOrNull { (provider, entry) ->
+        if (provider.id != providerId) null else runCatching {
+          val drawable = ctx.packageManager.getApplicationIcon(entry.packageName)
+          val bitmap = android.graphics.Bitmap.createBitmap(120, 120, android.graphics.Bitmap.Config.ARGB_8888)
+          try {
+            drawable.setBounds(0, 0, 120, 120)
+            drawable.draw(android.graphics.Canvas(bitmap))
+            val bytes = java.io.ByteArrayOutputStream()
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bytes))
+            "data:image/png;base64," + android.util.Base64.encodeToString(bytes.toByteArray(), android.util.Base64.NO_WRAP)
+          } finally {
+            bitmap.recycle()
+          }
+        }.getOrNull()
+      }
+    }
+
     AsyncFunction("getNotificationStatus") {
       NotificationSettingsStore(context).status()
     }

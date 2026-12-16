@@ -33,6 +33,7 @@ function Navigator() {
         <Stack.Screen name="phones" />
         <Stack.Screen name="privacy" />
         <Stack.Screen name="messages" />
+        <Stack.Screen name="events" />
         <Stack.Screen name="themes" />
         <Stack.Screen name="analytics" />
         <Stack.Screen name="data" />

@@ -28,6 +28,7 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
   clearSmsDiagnostics?(): Promise<void>;
   resetSmsState(): Promise<boolean>;
   /** Absent in builds older than Phase 3.5. */
+  providerIcon?(providerId: string): Promise<string | null>;
   getNotificationStatus?(): Promise<NativeNotificationStatus>;
   fingerprintPhone?(number: string): Promise<string | null>;
   getSimSuggestions?(): Promise<NativeSimSuggestion[]>;

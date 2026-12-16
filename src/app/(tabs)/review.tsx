@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { memo, useCallback, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { SectionList, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
-import { useSharedValue } from 'react-native-reanimated';
+import Animated, { useSharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { BUILTIN_CATEGORIES, selectableCategory } from '../../domain/categories';
@@ -22,14 +22,14 @@ import {
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
-import { Spot } from '../../ui/Postcard';
+import { useMotion } from '../../theme/motion';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { CategoryPie, type Wheel } from '../../ui/CategoryPie';
 import { dragSlice, pieDrop, pieOuterRadius } from '../../ui/categoryPie';
 import { Chip } from '../../ui/Chip';
 import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
-import { Rule, SectionHead } from '../../ui/Rule';
+import { SectionHead } from '../../ui/Rule';
 import { PageTitle, Screen } from '../../ui/Screen';
 import { useSnack } from '../../ui/Snackbar';
 import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
@@ -60,11 +60,13 @@ const GROUP_TITLE: Record<Group, string> = {
 };
 
 function Card({ children, testID }: { children: ReactNode; testID?: string }) {
+  const { palette } = useTheme();
+  const m = useMotion();
   return (
-    <View style={styles.card} testID={testID}>
+    <Animated.View entering={m.enter} layout={m.listLayout} testID={testID}
+      style={[styles.card, { backgroundColor: palette.raised, borderColor: palette.rule }]}>
       {children}
-      <Rule />
-    </View>
+    </Animated.View>
   );
 }
 
@@ -325,7 +327,7 @@ function pieCategories(lookups: Lookups): Category[] {
 }
 
 function ReviewQueue({ data }: { data: ReviewData }) {
-  const { palette, look } = useTheme();
+  const { palette } = useTheme();
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<ReviewSection['key'] | 'all'>('all');
   const queue = useRef<ComponentRef<typeof View>>(null);
@@ -417,21 +419,13 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         renderSectionHeader={({ section }) => (
           <View>
             <SectionHead title={section.title} trailing={<Txt variant="meta" tone="review">{section.data.length}</Txt>} />
-            {section.key === 'uncategorised' ? (
-              <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>Choose a category for each expense.</Txt>
-            ) : null}
-            {section.key === 'guessed' ? (
-              <Txt variant="caption" tone="inkSoft" style={styles.sectionHint}>
-                {enabled ? 'Hold and slide to change a guess, or tap It’s right.' : 'Confirm a guess or choose another category.'}
-              </Txt>
-            ) : null}
           </View>
         )}
         ListHeaderComponent={
           <View style={styles.filterBar}>
-            <View style={[styles.summary, { backgroundColor: palette.reviewTint, borderRadius: look.radius.control }]}>
-              <Spot subject="files" size={44} />
-              <Txt variant="bodyStrong" tone="review" style={styles.flex}>{total} {total === 1 ? 'item' : 'items'} to review</Txt>
+            <View style={[styles.summary, { backgroundColor: palette.reviewTint }]}>
+              <Txt variant="label" tone="review">{total} left</Txt>
+              <Txt variant="caption" tone="review" style={styles.flex}>{enabled ? 'Hold and slide to categorize' : 'Tap a payment for details'}</Txt>
             </View>
             <View style={styles.chips}>
               <Chip label="All" count={total} selected={filter === 'all'} onPress={() => setFilter('all')} />
@@ -455,7 +449,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
 
 export default function ReviewScreen() {
   const q = useLedgerQuery(loadReview, [], 'review');
-  const header = <View style={styles.pad}><PageTitle title="Review" /></View>;
+  const header = <View style={styles.pad}><PageTitle title="Review" trailing={<Button kind="quiet" label="Done" onPress={() => router.navigate("/")} />} /></View>;
 
   if (q.status !== 'ready') {
     return <Screen header={header}>{q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows />}</Screen>;
@@ -473,9 +467,8 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: space.xl },
   list: { paddingHorizontal: space.xl, paddingBottom: space.xxxl },
   filterBar: { gap: space.md },
-  summary: { flexDirection: 'row', paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.md, alignItems: 'center' },
-  card: { paddingTop: space.md, gap: space.xs },
+  summary: { borderRadius: 19, flexDirection: 'row', paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.md, alignItems: 'center' },
+  card: { padding: space.md, gap: space.xs, borderWidth: 1, borderRadius: 20, marginBottom: space.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingVertical: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  sectionHint: { paddingBottom: space.sm },
 });

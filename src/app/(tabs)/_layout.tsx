@@ -17,7 +17,7 @@ export default function TabsLayout() {
         transitionSpec: { animation: 'timing', config: { duration: 180 } },
       }}
     >
-      <Tabs.Screen name="index" options={{ title: 'Overview' }} />
+      <Tabs.Screen name="index" options={{ title: 'Home' }} />
       <Tabs.Screen name="activity" options={{ title: 'Activity' }} />
       <Tabs.Screen name="accounts" options={{ title: 'Accounts' }} />
       <Tabs.Screen name="review" options={{ title: 'Review' }} />

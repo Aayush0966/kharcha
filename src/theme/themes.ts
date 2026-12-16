@@ -33,10 +33,10 @@ export const FAMILIES: readonly ThemeFamily[] = [
   {
     id: 'kharcha',
     name: 'Kharcha',
-    blurb: 'Warm paper, deep teal and apricot with editorial headlines.',
+    blurb: 'Ivory, forest green and copper by the lake.',
     light: 'day',
     dark: 'night',
-    look: { face: 'serif', radius: { control: 14, card: 22 } },
+    look: { face: 'sans', radius: { control: 16, card: 20 } },
     pigment: { light: '#194FC0', dark: '#99C0FF', amount: 0 },
   },
   {
@@ -182,7 +182,7 @@ export const ACCENTS: readonly AccentTheme[] = [
   },
 ];
 
-export const DEFAULT_ACCENT: AccentId = 'teal';
+export const DEFAULT_ACCENT: AccentId = 'emerald';
 
 export function isAccentId(v: unknown): v is AccentId {
   return typeof v === 'string' && ACCENTS.some((a) => a.id === v);

@@ -7,7 +7,7 @@ import { Fact } from '../../ui/Facts';
 import { SectionHead } from '../../ui/Rule';
 import { Txt } from '../../ui/Text';
 
-const OUTCOME: Record<NonNullable<NativeSmsDiagnostics['live']>, string> = {
+export const OUTCOME: Record<NonNullable<NativeSmsDiagnostics['live']>, string> = {
   checking: 'Received; processing not finished',
   queued: 'Parsed and queued',
   source_not_approved: 'Sender not enabled for your accounts',

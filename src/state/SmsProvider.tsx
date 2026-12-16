@@ -1,4 +1,4 @@
-import { noteAppEvent } from '../diagnostics/appLog';
+import { noteAppEvent, recordEvents } from '../diagnostics/appLog';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
@@ -99,7 +99,7 @@ export function SmsProvider({ children }: { children: ReactNode }) {
               lastReload.current = now;
               changed();
             }
-          }, Infinity);
+          }, Infinity, recordEvents);
           if (sum.stored > storedBefore) {
             lastReload.current = Date.now();
             changed();
@@ -147,23 +147,35 @@ export function SmsProvider({ children }: { children: ReactNode }) {
     getSetting(ctx, SETTING.smsDisclosureAt)
       .then((v) => live && setDisclosureAccepted(v !== null))
       .catch(() => undefined);
+    // A status query failure must never block already queued payments.
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const flush = async (attempt = 0): Promise<void> => {
+      if (!live) return;
+      const ok = await drain();
+      if (!live) return;
+      clearTimeout(retry);
+      if (nativeSmsAvailable && !ok && attempt < 3) {
+        retry = setTimeout(() => void flush(attempt + 1), 2000 * 2 ** attempt);
+      }
+    };
     const refreshAndDrain = async () => {
-      await refresh();
-      if (live) await drain();
+      await refresh().catch(() => noteAppEvent('sms_check_failed'));
+      await flush();
     };
     void Promise.resolve().then(async () => { if (live) await refreshAndDrain(); }).catch(() => undefined);
-    const offPending = onNativePending(() => void drain());
+    const offPending = onNativePending(() => void flush());
     const offProgress = onNativeImportProgress((s) => {
       setImportState(s);
       if (s.state === 'failed') noteAppEvent('sms_scan_failed');
       if (s.state === 'done') noteAppEvent('sms_scan_finished');
-      if (s.state !== 'running') void drain();
+      if (s.state !== 'running') void flush();
     });
     const appSub = RNAppState.addEventListener('change', (st) => {
       if (st === 'active') void refreshAndDrain().catch(() => undefined);
     });
     return () => {
       live = false;
+      clearTimeout(retry);
       offPending();
       offProgress();
       appSub.remove();
@@ -187,6 +199,7 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       if (on && !snap?.receiveSmsGranted) throw new Error('Allow SMS access first.');
       await setNativeTrackingEnabled(on);
       setTrackingState(on);
+      noteAppEvent(on ? 'sms_enabled' : 'sms_disabled');
       if (on) setPaused(false);
     },
     [],
@@ -198,6 +211,7 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       const from = range === 'today' ? startOfDayNpt(to) : to - range * DAY;
       const started = await startNativeImport(Math.max(0, from), to);
       setImportState(await getNativeImportState());
+      if (started) noteAppEvent('sms_scan_started');
       return started;
     },
     [],
