@@ -114,6 +114,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     async (on: boolean) => {
       if (on) await setSetting(ctx, SETTING.notificationDisclosureAt, String(ctx.now()));
       await setNativeNotificationTracking(on);
+      noteAppEvent(on ? 'notification_enabled' : 'notification_disabled');
       await refresh();
     },
     [ctx, refresh],

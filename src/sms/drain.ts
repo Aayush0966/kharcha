@@ -1,3 +1,4 @@
+import type { Code } from '../diagnostics/appLog';
 import type { EngineContext } from '../engine/context';
 import { ingestValidatedEvent } from '../engine/ingest';
 import { ackNativeQueue, drainNativeQueue } from '../parser/native';
@@ -29,17 +30,20 @@ export async function drainSmsQueue(
   ctx: EngineContext,
   onBatch?: (s: DrainSummary) => void,
   maxBatches = 40,
+  onEvents?: (rows: { at: number; code: Code }[]) => void,
 ): Promise<DrainSummary> {
   const sum: DrainSummary = { stored: 0, replays: 0, rejected: 0, interrupted: false };
   for (let b = 0; b < maxBatches; b++) {
     const items = await drainNativeQueue(BATCH);
     if (items.length === 0) break;
     const done: string[] = [];
+    const outcomes: { at: number; code: Code }[] = [];
     for (const item of items) {
       let envelope;
       try {
         envelope = parseQueuedEnvelope(item.json);
       } catch {
+        outcomes.push({ at: Date.now(), code: 'envelope_rejected' });
         sum.rejected++;
         done.push(item.id);
         continue;
@@ -52,6 +56,10 @@ export async function drainSmsQueue(
           packageName: envelope.packageName,
           sourceFingerprint: envelope.sourceFingerprint,
         });
+        const source = envelope.source === 'notification' ? 'notification' : 'sms';
+        const outcome = (res.status === 'linked' && res.mergedWith) || (res.status === 'replay' && res.enriched)
+          ? 'matched' : res.status;
+        outcomes.push({ at: Date.now(), code: `${source}_${outcome}` });
         if (res.status === 'replay' && !res.enriched) sum.replays++;
         else if (res.status === 'rejected') sum.rejected++;
         else sum.stored++;
@@ -62,6 +70,7 @@ export async function drainSmsQueue(
       }
     }
     await ackNativeQueue(done);
+    onEvents?.(outcomes);
     onBatch?.(sum);
     if (sum.interrupted || items.length < BATCH) break;
   }

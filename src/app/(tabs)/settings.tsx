@@ -15,6 +15,7 @@ import { ACCENTS } from '../../theme/themes';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
+import { Card } from '../../ui/Card';
 import { Fact } from '../../ui/Facts';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
@@ -104,12 +105,10 @@ function MessagesRow() {
       style={styles.option}
       testID="open-messages"
     >
-      <Spot subject="message" />
+      <Icon name="track" color={palette.accent} />
       <View style={styles.flex}>
-        <Txt variant="body">SMS and app notifications</Txt>
-        <Txt variant="caption" tone="inkMuted">
-          {detail}
-        </Txt>
+        <Txt variant="body">Automatic tracking</Txt>
+        <Txt variant="caption" tone="inkMuted">{notifications.sourceError ? 'Check sources' : tracking && notifications.state.kind === 'active' ? 'Both sources active' : tracking ? 'SMS on' : notif}</Txt>
       </View>
       <Icon name="chevron" size={20} color={palette.inkMuted} />
     </Tap>
@@ -145,22 +144,17 @@ export default function SettingsScreen() {
         <LoadingRows rows={3} />
       ) : (
         <>
-          <SectionHead title="Appearance" />
+          <Card>
+            <MessagesRow />
+            <Rule />
+            <AppLogButton />
+            <Rule />
+            <Button kind="quiet" icon="review" label="Review payments" onPress={() => router.push('/review')} />
+          </Card>
+          <SectionHead title="Personalize" />
+          <Card>
           <ThemeRow />
-
-          <SectionHead title="Automatic tracking" />
-          <MessagesRow />
           <Rule />
-          <Txt variant="caption" tone="inkMuted" style={styles.note}>
-            {q.data.smsChoice === 'without_sms'
-              ? 'You chose to add spending yourself. You can turn on SMS or notification tracking here at any time.'
-              : 'Manual entry always works, with or without automatic tracking.'}
-          </Txt>
-
-          <SectionHead title="Privacy" />
-          <Button kind="quiet" icon="shield" label="How your data is kept" onPress={() => router.push('/privacy')} testID="open-privacy" />
-
-          <SectionHead title="Sources" />
           <Tap accessibilityRole="button" onPress={() => router.push('/accounts')} pressTint pressScale={1} style={styles.option}>
             <Spot subject="bank" />
             <Txt variant="body" style={styles.flex}>
@@ -184,14 +178,16 @@ export default function SettingsScreen() {
           </Tap>
           <Rule />
 
+          </Card>
           <SectionHead title="Your data" />
+          <Card>
+          <Button kind="quiet" icon="shield" label="Privacy and security" onPress={() => router.push('/privacy')} testID="open-privacy" />
+          <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/analytics')} pressTint pressScale={1} style={styles.option} testID="open-analytics">
             <Spot subject="chart" />
             <View style={styles.flex}>
               <Txt variant="body">Analytics</Txt>
-              <Txt variant="caption" tone="inkMuted">
-                Monthly reports and budget
-              </Txt>
+
             </View>
             <Icon name="chevron" size={20} color={palette.inkMuted} />
           </Tap>
@@ -200,15 +196,12 @@ export default function SettingsScreen() {
             <Spot subject="files" />
             <View style={styles.flex}>
               <Txt variant="body">Import and export</Txt>
-              <Txt variant="caption" tone="inkMuted">
-                Bring in PDF or CSV statements, or save a CSV copy
-              </Txt>
+
             </View>
             <Icon name="chevron" size={20} color={palette.inkMuted} />
           </Tap>
           <Rule />
-          <Fact term="Transactions" value={String(q.data.counts.transactions)} mono />
-          <Fact term="Stored in" value="Encrypted, on this phone only" />
+          </Card>
           <View style={styles.erase}>
             <Button kind="danger" icon="trash" label="Erase all local data" onPress={erase} testID="erase-all" />
           </View>
@@ -216,11 +209,8 @@ export default function SettingsScreen() {
           <SectionHead title="About" />
           <Fact term="Version" value={Constants.expoConfig?.version ?? 'Unknown'} mono />
           <Button kind="quiet" label="Check for updates" onPress={() => void openUpdates()} testID="check-for-updates" />
-          <Txt variant="caption" tone="inkMuted">Opens GitHub Releases. Sign in to GitHub to download the APK, then open it to install.</Txt>
-          <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />
         </>
       )}
-      <AppLogButton />
     </Screen>
   );
 }

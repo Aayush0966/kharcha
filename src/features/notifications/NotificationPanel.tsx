@@ -9,12 +9,13 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Facts';
+import { ProviderMark } from '../../ui/ProviderMark';
 import { Rule } from '../../ui/Rule';
 import { useSnack } from '../../ui/Snackbar';
 import { Txt } from '../../ui/Text';
 import { BUILD_PROBLEM_TEXT, isRestricted, notificationBuildProblem, RESTRICTED_TEXT } from '../../permissions/diagnostics';
 
-const OUTCOME_LABEL: Record<NotificationOutcome, string> = {
+export const OUTCOME_LABEL: Record<NotificationOutcome, string> = {
   processed: 'Financial notification processed',
   duplicate: 'Repeat of one already recorded',
   ignored: 'Not a completed payment (skipped, not kept)',
@@ -28,7 +29,7 @@ const OUTCOME_LABEL: Record<NotificationOutcome, string> = {
  * switch, Android notification access, and which supported apps to read.
  * Every app is off until the user turns it on.
  */
-export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
+export function NotificationPanel({ reviewCount, expanded = true }: { reviewCount: number; expanded?: boolean }) {
   const { palette } = useTheme();
   const snack = useSnack();
   const n = useNotificationTracking();
@@ -81,13 +82,15 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
 
   return (
     <View style={styles.block}>
-      <Txt variant="body" tone="inkSoft">
-        Android gives a notification reader access to every app’s notifications; it cannot be limited to chosen apps. Kharcha ignores, without reading, everything except the apps of the banks and wallets you added as accounts, and from those it keeps only payment fields. Notification text, OTPs and other apps’ notifications are never stored.
-      </Txt>
+      {!s.accessGranted && (
+        <Txt variant="caption" tone="inkSoft">
+          Android grants access to all notifications. Kharcha reads only linked financial apps and discards raw text and OTPs.
+        </Txt>
+      )}
 
       <View style={styles.switchRow}>
         <View style={styles.flex}>
-          <Txt variant="body">Track app notifications</Txt>
+          <Txt variant="body">App notifications</Txt>
           <Txt variant="caption" tone="inkMuted">
             {NOTIFICATION_STATE_LABEL[state.kind]}
           </Txt>
@@ -129,6 +132,7 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
         </Txt>
       ) : null}
 
+      {expanded && <>
       <Rule />
       <Txt variant="bodyStrong">Apps</Txt>
       {mine.length === 0 ? (
@@ -138,6 +142,7 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
       ) : (
         reading.map((a) => (
           <View key={a.packageName} style={styles.app} testID={`notif-app-${a.providerId}`}>
+            <ProviderMark id={a.providerId} />
             <View style={styles.flex}>
               <Txt variant="body">{a.displayName}</Txt>
               <Txt variant="caption" tone="inkMuted">
@@ -172,9 +177,7 @@ export function NotificationPanel({ reviewCount }: { reviewCount: number }) {
       <Fact term="Processed" value={String(s.counts.processed ?? 0)} mono />
       <Fact term="Unsupported format" value={String(s.counts.unsupported_format ?? 0)} mono />
       {reviewCount > 0 ? <Fact term="Need review" value={String(reviewCount)} mono /> : null}
-      <Txt variant="caption" tone="inkMuted">
-        Only notifications that are posted while tracking is on and Kharcha is connected can be read. Kharcha cannot recover notifications that were never shown, were dismissed earlier, or that Android hid.
-      </Txt>
+      </>}
     </View>
   );
 }

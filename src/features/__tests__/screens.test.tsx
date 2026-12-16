@@ -280,6 +280,7 @@ test('history starts only after Scan messages is pressed', async () => {
 test('today’s SMS scan waits for an explicit tap and uses the today range', async () => {
   mockStartImport.mockClear();
   await mount(<MessagesScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Scan past SMS' }));
   await fireEvent.press(await screen.findByRole('button', { name: 'Today' }));
   expect(mockStartImport).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByRole('button', { name: 'Scan today’s messages' }));
@@ -289,6 +290,7 @@ test('today’s SMS scan waits for an explicit tap and uses the today range', as
 
 test('Analytics opens from the Activity header', async () => {
   await mount(<ActivityScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Filters' }));
   await fireEvent.press(await screen.findByRole('button', { name: 'Analytics' }));
   expect(router.push).toHaveBeenCalledWith({
     pathname: '/analytics',
@@ -335,7 +337,7 @@ test('wallet expense shows category, recipient and complete reference without pa
   expect(screen.queryByTestId('category-drag')).toBeNull();
 });
 
-test('island keeps all five destinations accessible and honors prevented tab presses', async () => {
+test('island exposes four tabs around the add button and honors prevented tab presses', async () => {
   const routes = ['index', 'activity', 'accounts', 'review', 'settings'].map(name => ({ name, key: name }));
   const emit = jest.fn(() => ({ defaultPrevented: false }));
   const navigateToTab = jest.fn();
@@ -344,12 +346,12 @@ test('island keeps all five destinations accessible and honors prevented tab pre
     emitter: { emit }, navigateToTab, insets: { top: 0, left: 0, right: 0, bottom: 24 },
   };
   await mount(<KharchaTabBar {...(props as unknown as BottomTabBarProps)} />);
-  expect(screen.getAllByRole('tab')).toHaveLength(5);
+  expect(screen.getAllByRole('tab')).toHaveLength(4);
   expect(screen.getByRole('tab', { name: 'Overview', selected: true })).toBeTruthy();
   await fireEvent.press(screen.getByTestId('tab-activity'));
   expect(navigateToTab).toHaveBeenCalledWith('activity');
   emit.mockReturnValueOnce({ defaultPrevented: true });
-  await fireEvent.press(screen.getByTestId('tab-review'));
+  await fireEvent.press(screen.getByTestId('tab-settings'));
   expect(navigateToTab).toHaveBeenCalledTimes(1);
 });
 

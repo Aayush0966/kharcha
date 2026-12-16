@@ -5,6 +5,14 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
  * shape allows. Drawn for this app; no emoji or third-party glyph fonts.
  */
 export type IconName =
+  | 'sun'
+  | 'moon'
+  | 'eye'
+  | 'bell'
+  | 'home'
+  | 'track'
+  | 'down'
+  | 'up'
   | 'overview'
   | 'activity'
   | 'accounts'
@@ -49,6 +57,22 @@ export function Icon({
     <Svg width={size} height={size} viewBox="0 0 24 24" accessible={false} importantForAccessibility="no">
       {(() => {
         switch (name) {
+          case 'sun':
+            return <Path d="M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5" {...p} />;
+          case 'moon':
+            return <Path d="M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z" {...p} />;
+          case 'eye':
+            return <Path d="M2 12Q12 -2 22 12Q12 26 2 12ZM15 12A3 3 0 1 1 9 12A3 3 0 1 1 15 12" {...p} />;
+          case 'bell':
+            return <Path d="M18 8A6 6 0 0 0 6 8Q6 14 3 17H21Q18 14 18 8M10 21H14" {...p} />;
+          case 'home':
+            return <Path d="M3 10 12 3 21 10V21H15V14H9V21H3Z" {...p} />;
+          case 'track':
+            return <Path d="M2 12H7L10 4 14 20 17 12H22" {...p} />;
+          case 'down':
+            return <Path d="M18 6L6 18M6 8V18H16" {...p} />;
+          case 'up':
+            return <Path d="M6 18L18 6M8 6H18V16" {...p} />;
           case 'overview':
             // Three stacked notes.
             return (
