@@ -67,8 +67,9 @@ export function recordEvents(batch: readonly Entry[], coalesce = false) {
   if (!batch.length) return;
   const safe = batch.filter(e => Object.hasOwn(APP_EVENTS, e.code) && Number.isSafeInteger(e.at))
     .map(({ at, code }) => ({ at, code }));
-  if (!safe.length) return;
-  const { at, code } = safe[0];
+  const first = safe[0];
+  if (!first) return;
+  const { at, code } = first;
   pending = pending.then(async () => {
     const rows = await read().catch(() => []);
     if (coalesce && rows.slice(-8).some((row) => row.code === code && at - row.at >= 0 && at - row.at < 30_000)) return;

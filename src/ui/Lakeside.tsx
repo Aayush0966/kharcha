@@ -15,7 +15,7 @@ const night = {
 };
 
 const illustration = (c: typeof dawn) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 134 400 216" preserveAspectRatio="none"><defs>
-<linearGradient id="sky" x2="0%" y2="100%"><stop stop-color="${c.sky}" offset=".28"/><stop stop-color="${c.haze}" offset=".8"/></linearGradient>
+<linearGradient id="sky" x2="0%" y2="100%"><stop stop-color="${c.sky}" offset=".385"/><stop stop-color="${c.haze}" offset=".8"/></linearGradient>
 <linearGradient id="water" x2="0%" y2="100%"><stop stop-color="${c.lake}"/><stop offset="1" stop-color="${c.mid}"/></linearGradient>
 <path id="fir" fill="${c.pine}" d="M0 0-3 6-1.6 6-5 12-2.5 12-6 19-1 18-1 22H1V18L6 19 2.5 12 5 12 1.6 6 3 6Z"/></defs>
 <rect width="400" height="350" fill="url(#sky)"/>
