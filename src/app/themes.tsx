@@ -1,5 +1,9 @@
 import { StyleSheet, View } from 'react-native';
 
+import Animated from 'react-native-reanimated';
+
+import { surfaceTransition } from '../theme/transition';
+import { useMotion } from '../theme/motion';
 import type { Appearance } from '../services/manage';
 import { useAppState } from '../state/AppState';
 import { ACCENTS, withAccent, type AccentTheme } from '../theme/themes';
@@ -20,7 +24,8 @@ const APPEARANCE: { value: Appearance; label: string }[] = [
 
 /** A small preview of the theme in the current mode: a hero card, a pill and a tab dot. */
 function ThemeCard({ theme, selected, onPress }: { theme: AccentTheme; selected: boolean; onPress: () => void }) {
-  const { mode, look, palette } = useTheme();
+  const { mode, look, palette, reducedMotion } = useTheme();
+  const blend = !reducedMotion && surfaceTransition;
   const p = withAccent(palettes[mode === 'light' ? 'day' : 'night'], theme.id, mode);
   return (
     <Tap
@@ -31,18 +36,18 @@ function ThemeCard({ theme, selected, onPress }: { theme: AccentTheme; selected:
       onPress={onPress}
       style={[
         styles.card,
-        { backgroundColor: p.raised, borderColor: selected ? p.accent : p.rule, borderRadius: look.radius.card, borderWidth: selected ? 2 : 1 },
+        { backgroundColor: p.raised, borderColor: selected ? p.accent : p.rule, borderRadius: look.radius.card, borderWidth: 2 },
       ]}
       testID={`theme-${theme.id}`}
     >
-      <View style={[styles.hero, { backgroundColor: p.accent, borderRadius: look.radius.control }]}>
-        <View style={[styles.heroLine, { backgroundColor: p.onAccent, opacity: 0.7, width: '45%' }]} />
-        <View style={[styles.heroLine, { backgroundColor: p.onAccent, width: '70%', height: 8 }]} />
-      </View>
+      <Animated.View style={[blend, styles.hero, { backgroundColor: p.accent, borderRadius: look.radius.control }]}>
+        <Animated.View style={[blend, styles.heroLine, { backgroundColor: p.onAccent, opacity: 0.7, width: '45%' }]} />
+        <Animated.View style={[blend, styles.heroLine, { backgroundColor: p.onAccent, width: '70%', height: 8 }]} />
+      </Animated.View>
       <View style={styles.row}>
-        <View style={[styles.pill, { backgroundColor: p.accent }]} />
-        <View style={[styles.pill, { backgroundColor: p.sunk }]} />
-        <View style={[styles.dot, { backgroundColor: p.navActive }]} />
+        <Animated.View style={[blend, styles.pill, { backgroundColor: p.accent }]} />
+        <Animated.View style={[blend, styles.pill, { backgroundColor: p.sunk }]} />
+        <Animated.View style={[blend, styles.dot, { backgroundColor: p.navActive }]} />
       </View>
       <View style={styles.row}>
         <Txt variant="label" style={styles.flex}>
@@ -55,6 +60,7 @@ function ThemeCard({ theme, selected, onPress }: { theme: AccentTheme; selected:
 }
 
 export default function ThemesScreen() {
+  const motion = useMotion();
   const { preference, accent } = useTheme();
   const { setAppearance, setThemeAccent } = useAppState();
   return (
@@ -67,8 +73,10 @@ export default function ThemesScreen() {
       </View>
       <SectionHead title="Colour" />
       <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Colour theme">
-        {ACCENTS.map((t) => (
-          <ThemeCard key={t.id} theme={t} selected={accent === t.id} onPress={() => void setThemeAccent(t.id)} />
+        {ACCENTS.map((t, i) => (
+          <Animated.View key={t.id} entering={motion.rise(i)} style={styles.cell}>
+            <ThemeCard theme={t} selected={accent === t.id} onPress={() => void setThemeAccent(t.id)} />
+          </Animated.View>
         ))}
       </View>
       <Txt variant="caption" tone="inkMuted" style={styles.note}>
@@ -82,7 +90,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   chips: { flexDirection: 'row', gap: space.sm },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
-  card: { width: '47%', flexGrow: 1, padding: space.md, gap: space.sm },
+  cell: { width: '47%', flexGrow: 1 },
+  card: { padding: space.md, gap: space.sm },
   hero: { height: 56, padding: space.sm, justifyContent: 'flex-end', gap: 5 },
   heroLine: { height: 5, borderRadius: 3 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.xs },

@@ -1,3 +1,5 @@
+import { surfaceTransition } from '../theme/transition';
+import Animated from 'react-native-reanimated';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View, type RefreshControlProps } from 'react-native';
@@ -64,7 +66,7 @@ export function Screen({
   testID?: string;
   padded?: boolean;
 }) {
-  const { palette } = useTheme();
+  const { palette, reducedMotion } = useTheme();
   const insets = useSafeAreaInsets();
   const body = scroll ? (
     <ScrollView
@@ -78,11 +80,11 @@ export function Screen({
     <View style={[styles.flex, padded && styles.padded]}>{children}</View>
   );
   return (
-    <View testID={testID} style={[styles.flex, { backgroundColor: palette.paper, paddingTop: insets.top }]}>
+    <Animated.View testID={testID} style={[styles.flex, !reducedMotion && surfaceTransition, { backgroundColor: palette.paper, paddingTop: insets.top }]}>
       {header}
       {body}
       {footer ? <View style={{ paddingBottom: Math.max(insets.bottom, space.md) }}>{footer}</View> : null}
-    </View>
+    </Animated.View>
   );
 }
 
