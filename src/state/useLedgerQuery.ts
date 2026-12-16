@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState, type DependencyList } from 'react';
 
+import { noteAppEvent } from '../diagnostics/appLog';
 import type { EngineContext } from '../engine/context';
 import { useLedger } from './LedgerProvider';
 
@@ -78,6 +79,7 @@ export function useLedgerQuery<T>(load: (ctx: EngineContext) => Promise<T>, deps
       })
       .catch((e: unknown) => {
         if (!live) return;
+        noteAppEvent('ledger_read_failed');
         setState((s) => ({ ...s, error: e instanceof Error ? e.message : 'Could not load.', loaded: true }));
       });
     return () => {
@@ -111,6 +113,7 @@ export function useLedgerAction<T = never>(cacheKey?: string) {
         }
         return { ok: true, value };
       } catch (e) {
+        noteAppEvent('ledger_save_failed');
         return { ok: false, error: e instanceof Error ? e.message : 'Something went wrong.' };
       }
     },
