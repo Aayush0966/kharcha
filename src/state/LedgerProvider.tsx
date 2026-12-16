@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 
+import { AppLogButton } from '../diagnostics/AppLogButton';
+import { clearAppLog, noteAppEvent } from '../diagnostics/appLog';
 import type { EngineContext } from '../engine/context';
 import { setSetting, SETTING } from '../services/manage';
 import { resolveWaitingMessages } from '../services/ledger';
@@ -66,16 +68,18 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
       .then(async (ctx) => {
         if (afterErase) await setSetting(ctx, SETTING.setupHistory, 'manual');
         ctxRef.current = ctx;
+        noteAppEvent('ledger_ready');
         setBoot({ state: 'ready', ctx });
       })
-      .catch((e: unknown) =>
+      .catch((e: unknown) => {
+        noteAppEvent('ledger_open_failed');
         setBoot({
           state: 'error',
           // Messages from our own storage layer carry no financial data.
           message: e instanceof Error ? e.message : 'Could not open the encrypted database.',
           canWipe: backend.canEraseAfter(e),
-        }),
-      );
+        });
+      });
   }, [backend]);
 
   useEffect(open, [open]);
@@ -90,6 +94,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
     try {
       await task?.done;
       await backend.erase();
+      await clearAppLog().catch(() => undefined);
       changed();
       open(true);
     } catch {
@@ -150,6 +155,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
         <Txt variant="body" tone="inkSoft">
           {boot.message}
         </Txt>
+        <AppLogButton />
         {boot.canWipe ? (
           <Button
             kind="danger"

@@ -1,3 +1,4 @@
+import { noteAppEvent } from '../diagnostics/appLog';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
@@ -154,7 +155,10 @@ export default function DataScreen() {
         }
       }
     } catch (e) {
-      if (errorCode(e) !== 'ERR_PICKER_CANCELLED') snack(e instanceof Error ? e.message : 'Export failed.');
+      if (errorCode(e) !== 'ERR_PICKER_CANCELLED') {
+        noteAppEvent('export_failed');
+        snack(e instanceof Error ? e.message : 'Export failed.');
+      }
     } finally {
       setBusy(null);
     }
@@ -195,6 +199,7 @@ export default function DataScreen() {
       }
       discard(uri);
       setStep({ kind: 'idle' });
+      noteAppEvent('pdf_read_failed');
       snack(e instanceof Error ? e.message : 'Could not read that PDF.');
     }
   };
@@ -237,6 +242,7 @@ export default function DataScreen() {
     } catch (e) {
       discard(uri);
       setStep({ kind: 'idle' });
+      noteAppEvent('csv_read_failed');
       snack(e instanceof Error ? e.message : 'Could not read that file.');
     }
   };
@@ -275,6 +281,7 @@ export default function DataScreen() {
       return;
     }
     setStep({ kind: 'idle' });
+    noteAppEvent('statement_saved');
     const { count, saved } = r.value;
     const suffix = (saved ? ' · ' + saved + ' existing matches saved' : '') + (opening ? ' · opening balance saved' : '');
     snack(count ? 'Imported ' + count + ' transaction' + (count === 1 ? '' : 's') + suffix

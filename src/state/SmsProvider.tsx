@@ -1,3 +1,4 @@
+import { noteAppEvent } from '../diagnostics/appLog';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState as RNAppState } from 'react-native';
 
@@ -106,10 +107,14 @@ export function SmsProvider({ children }: { children: ReactNode }) {
           if (sum.stored || sum.replays || sum.rejected || sum.interrupted) {
             void recordNativeSmsDrain(sum.stored, sum.replays, sum.rejected, sum.interrupted).catch(() => undefined);
           }
-          if (sum.interrupted) return false;
+          if (sum.interrupted) {
+            noteAppEvent('tracking_save_failed');
+            return false;
+          }
         } while (again.current);
         return true;
       } catch {
+        noteAppEvent('tracking_save_failed');
         void recordNativeSmsDrain(0, 0, 0, true).catch(() => undefined);
         return false;
       } finally {
@@ -130,6 +135,7 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       await setNativeTrackingEnabled(false);
       setTrackingState(false);
       setPaused(true);
+      noteAppEvent('sms_permission_removed');
     } else {
       setTrackingState(on);
     }
@@ -149,6 +155,8 @@ export function SmsProvider({ children }: { children: ReactNode }) {
     const offPending = onNativePending(() => void drain());
     const offProgress = onNativeImportProgress((s) => {
       setImportState(s);
+      if (s.state === 'failed') noteAppEvent('sms_scan_failed');
+      if (s.state === 'done') noteAppEvent('sms_scan_finished');
       if (s.state !== 'running') void drain();
     });
     const appSub = RNAppState.addEventListener('change', (st) => {
