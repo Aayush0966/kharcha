@@ -131,3 +131,16 @@ export interface NativeSimSuggestion {
   numberFingerprint?: string | null;
   subscriptionId: number;
 }
+
+/** Local, bounded tracking status with no underlying messages or transaction fields. */
+export interface NativeSmsDiagnostics {
+  receiverEnabled: boolean;
+  pending: number | null;
+  live?: 'checking' | 'queued' | 'source_not_approved' | 'filtered' | 'unrecognized' | 'failed';
+  liveAt?: number;
+  drainAt?: number;
+  stored?: number;
+  duplicate?: number;
+  rejected?: number;
+  failed?: boolean;
+}

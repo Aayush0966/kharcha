@@ -79,7 +79,7 @@ internal object SmsPipeline {
     if (source == "live" && (
       !SmsSettingsStore(context).trackingEnabled ||
         context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED
-      )) return@synchronized null
+      )) return@synchronized IgnoreReason.NOT_ELIGIBLE
     if (source == "import" &&
       context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
     ) throw SecurityException("READ_SMS is not granted")
