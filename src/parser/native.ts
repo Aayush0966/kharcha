@@ -38,6 +38,15 @@ export function isNativeTrackingEnabled(): boolean {
   return KharchaSmsParser?.isTrackingEnabled?.() ?? false;
 }
 
+/**
+ * Asks native capture to repair itself: reschedule recovery, rebind the
+ * notification listener, replay still-showing notifications. Safe to call
+ * on every foreground; native side no-ops when tracking is off.
+ */
+export async function recoverNativeCapture(): Promise<void> {
+  await KharchaSmsParser?.recoverNow?.().catch(() => undefined);
+}
+
 export async function setNativeTrackingEnabled(enabled: boolean): Promise<void> {
   await KharchaSmsParser?.setTrackingEnabled?.(enabled);
 }

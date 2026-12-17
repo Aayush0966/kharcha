@@ -100,7 +100,7 @@ export const TransactionRow = memo(function TransactionRow({
           <Txt variant="bodyStrong" numberOfLines={1} style={tx.flow === 'excluded' ? styles.struck : undefined}>
             {isTransfer ? 'Transfer' : title}
           </Txt>
-          <Txt variant="caption" tone="inkMuted" numberOfLines={1}>
+          <Txt variant="caption" tone="inkMuted" numberOfLines={2}>
             {secondary}
           </Txt>
         </View>

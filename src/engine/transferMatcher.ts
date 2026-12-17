@@ -15,6 +15,27 @@ import { institutionsMentioned } from './text';
 export const AUTO_LINK_THRESHOLD = 70;
 /** Max fee the sending side may be charged inside the same debit (Rs 100). */
 export const MAX_INLINE_FEE_MINOR = 10_000;
+/** Flat interbank fees (about Rs 10-25) stay plausible even on a small transfer. */
+export const FLAT_FEE_ALLOWANCE_MINOR = 2_500;
+
+const INTERBANK = /\b(?:ibft|interbank|connectips|fonepay|nchl|ips)\b/i;
+
+/** Long reference tokens (IBFT numbers etc.) shared by both legs' remarks. */
+function referenceTokens(tx: Transaction): Set<string> {
+  const text = `${tx.counterparty ?? ''} ${tx.note ?? ''}`.toUpperCase();
+  const out = new Set<string>();
+  for (const token of text.match(/[A-Z0-9]+(?:[/:_-][A-Z0-9]+)*/g) ?? []) {
+    for (const part of token.split(/[/:_-]/)) {
+      if (/^\d{6,}$/.test(part)) out.add(part);
+    }
+    if (token.length >= 8 && /\d/.test(token) && /[A-Z]/.test(token)) out.add(token);
+  }
+  return out;
+}
+
+function remarks(tx: Transaction): string {
+  return `${tx.counterparty ?? ''} ${tx.note ?? ''}`;
+}
 
 const TRANSFER_KINDS_OUT = new Set<Transaction['kind']>(['wallet_load', 'bank_transfer', 'p2p_transfer']);
 const TRANSFER_KINDS_IN = new Set<Transaction['kind']>(['wallet_load', 'bank_transfer', 'p2p_transfer']);
@@ -46,11 +67,14 @@ export function scoreTransferPair(
   if (d.externalRecipient) return null;
   if (d.accountId === c.accountId) return null;
   if (d.transferId !== null || c.transferId !== null) return null;
-  if (d.confidence === 'user_verified' || c.confidence === 'user_verified') return null;
+  // Statement imports were stored as user_verified; two imported legs may
+  // still be linked to each other. A hand-checked entry is never overridden.
+  const bothImported = [d, c].every((t) => t.note?.startsWith('Imported from'));
+  if ((d.confidence === 'user_verified' || c.confidence === 'user_verified') && !bothImported) return null;
   if (d.deleted || c.deleted) return null;
 
   const fee = d.amountMinor - c.amountMinor;
-  if (fee < 0 || fee > MAX_INLINE_FEE_MINOR || fee > Math.floor(c.amountMinor / 50)) return null;
+  if (fee < 0 || fee > MAX_INLINE_FEE_MINOR || fee > Math.max(Math.floor(c.amountMinor / 50), FLAT_FEE_ALLOWANCE_MINOR)) return null;
 
   // Credit may be recorded slightly before the debit (message ordering).
   const dt = c.occurredAt - d.occurredAt;
@@ -59,21 +83,28 @@ export function scoreTransferPair(
   const evidence: string[] = [];
   const debitNamesCredit =
     credit.account.institutionId !== null &&
-    institutionsMentioned(d.counterparty, institutions).some((i) => i.id === credit.account.institutionId);
+    institutionsMentioned(remarks(d), institutions).some((i) => i.id === credit.account.institutionId);
   const creditNamesDebit =
     debit.account.institutionId !== null &&
-    institutionsMentioned(c.counterparty, institutions).some((i) => i.id === debit.account.institutionId);
+    institutionsMentioned(remarks(c), institutions).some((i) => i.id === debit.account.institutionId);
   const kindsAgree = TRANSFER_KINDS_OUT.has(d.kind) && TRANSFER_KINDS_IN.has(c.kind);
+  const creditRefs = referenceTokens(c);
+  const sharedReference = [...referenceTokens(d)].some((t) => creditRefs.has(t));
+  const interbankBoth = INTERBANK.test(remarks(d)) && INTERBANK.test(remarks(c));
 
   if (debitNamesCredit) evidence.push('debit_names_credit_institution');
   if (creditNamesDebit) evidence.push('credit_names_debit_institution');
   if (kindsAgree) evidence.push('transfer_kinds');
+  if (sharedReference) evidence.push('shared_reference');
+  if (interbankBoth) evidence.push('interbank_remarks');
   if (evidence.length === 0) return null;
 
   let score = 40;
   if (debitNamesCredit) score += 25;
   if (creditNamesDebit) score += 25;
   if (kindsAgree) score += 15;
+  if (sharedReference) score += 35;
+  if (interbankBoth) score += 10;
   if (fee === 0) score += 15;
   else evidence.push('inline_fee');
   const adt = Math.abs(dt);

@@ -139,3 +139,33 @@ test('an SMS arriving after preview refreshes selection before any import writes
   expect((await repos(ctx.db).accounts.get(bank.id))?.openingBalanceAt).toBeNull();
   await ctx.db.close();
 });
+
+test('interbank statement pair with Rs 10 fee links as one transfer, fee counts as spending', async () => {
+  const { ctx } = await setup();
+  const global = await createAccount(ctx, { name: 'Global IME', kind: 'bank_account', institutionId: 'gibl' });
+  const laxmi = await createAccount(ctx, { name: 'Laxmi Sunrise', kind: 'bank_account', institutionId: 'laxmi-sunrise' });
+  await importRows(ctx, global.id, [row('2026-12-07', 101_000, 'debit', 'IBFT/257174997/LXBLN/DEMO')], 'global.pdf');
+  await importRows(ctx, laxmi.id, [row('2026-12-07', 100_000, 'credit', 'IBFT/257174997/GLBBN/DEMO')], 'laxmi.pdf');
+  const r = repos(ctx.db);
+  const txs = await r.transactions.find({});
+  const pair = txs.filter((t) => t.counterparty?.includes('257174997'));
+  expect(pair).toHaveLength(2);
+  expect(pair.every((t) => t.flow === 'internal_transfer' && t.transferId)).toBe(true);
+  expect(pair[0]!.transferId).toBe(pair[1]!.transferId);
+  const transfer = await r.transfers.get(pair[0]!.transferId!);
+  expect(transfer).toMatchObject({ amountMinor: 100_000, feeMinor: 1_000 });
+  expect(await accountBalance(ctx, global.id)).toBe(-101_000);
+  expect(await accountBalance(ctx, laxmi.id)).toBe(100_000);
+  await ctx.db.close();
+});
+
+test('equal shop debit and unrelated credit without transfer evidence do not link', async () => {
+  const { ctx } = await setup();
+  const global = await createAccount(ctx, { name: 'Global IME', kind: 'bank_account', institutionId: 'gibl' });
+  const laxmi = await createAccount(ctx, { name: 'Laxmi Sunrise', kind: 'bank_account', institutionId: 'laxmi-sunrise' });
+  await importRows(ctx, global.id, [row('2026-12-07', 50_000, 'debit', 'Bhatbhateni')], 'global.pdf');
+  await importRows(ctx, laxmi.id, [row('2026-12-07', 49_000, 'credit', 'Friend sent money')], 'laxmi.pdf');
+  const txs = await repos(ctx.db).transactions.find({});
+  expect(txs.filter((t) => t.transferId)).toHaveLength(0);
+  await ctx.db.close();
+});
