@@ -177,6 +177,7 @@ const signature = (match?: StatementMatch) => match?.kind === 'sms' ? 'sms:' + m
 export async function commitStatement(
   ctx: EngineContext, accountId: Id, rows: readonly ImportRow[], include: readonly boolean[],
   reviewed: ReadonlyMap<number, StatementMatch>, fileName: string, opening?: Opening,
+  pdf?: { text: string; pages: number },
 ): Promise<{ fresh: Map<number, StatementMatch> } | { count: number; saved: number }> {
   return ctx.db.transaction(async db => {
     const o: Ops = { r: repos(db), newId: ctx.newId, now: ctx.now };
@@ -199,6 +200,16 @@ export async function commitStatement(
       newRows.push(row);
     }
     const count = await insertRows(o, accountId, newRows, fileName, opening, ctx.fingerprintPhone);
+    if (pdf) {
+      // Keep source data and the user's row decisions in the same encrypted
+      // transaction as the posted entries. Never persist a URI or password.
+      await db.run(
+        `INSERT INTO statement_sources (id, account_id, imported_at, file_name, extracted_text, page_count, rows_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [ctx.newId(), accountId, ctx.now(), fileName, pdf.text, pdf.pages,
+          JSON.stringify({ rows, include, matches: [...fresh], opening })],
+      );
+    }
     return { count, saved };
   });
 }

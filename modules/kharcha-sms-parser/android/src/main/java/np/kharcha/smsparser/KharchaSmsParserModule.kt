@@ -17,8 +17,8 @@ import np.kharcha.smsparser.providers.Providers
 /**
  * Bridge surface (Phase 3, notifications in Phase 3.5).
  *
- * Deliberately absent: any function that accepts or returns message or
- * notification text. Raw messages and notifications are read and parsed only
+ * Only nextCaptureReview exposes one unmatched alert on explicit request.
+ * Raw messages and notifications are read and parsed only
  * natively ([SmsReceiver], [InboxImporter] -> [SmsPipeline];
  * [KharchaNotificationListener] -> [NotificationPipeline]); JavaScript
  * receives sanitized events from the one encrypted queue, in batches, and
@@ -90,6 +90,7 @@ class KharchaSmsParserModule : Module() {
     /** Off stops new ingestion only; nothing already recorded is deleted. */
     AsyncFunction("setTrackingEnabled") { enabled: Boolean ->
       SmsPipeline.setTracking(context, enabled)
+      Recovery.configure(context)
       enabled
     }
 
@@ -112,17 +113,32 @@ class KharchaSmsParserModule : Module() {
 
     /** Up to [limit] queued events, oldest first, as { id, json }. Not removed until acknowledged. */
     AsyncFunction("drainPendingEvents") { limit: Int ->
-      PendingEventQueue.peek(context, limit.coerceIn(1, MAX_BATCH)).map { (id, json) -> mapOf("id" to id, "json" to json) }
+      val batch = limit.coerceIn(1, MAX_BATCH)
+      val old = runCatching { PendingEventQueue.peek(context, batch) }.getOrElse {
+        // A damaged legacy file must not keep new payments out of the ledger.
+        Recovery.failure(context)
+        emptyList()
+      }
+      val current = CaptureArchive.peek(context, batch - old.size)
+      (old + current).map { (id, json) -> mapOf("id" to id, "json" to json) }
     }
 
     AsyncFunction("ackPendingEvents") { ids: List<String> ->
-      PendingEventQueue.ack(context, ids)
+      CaptureArchive.ack(context, ids.filter { it.startsWith("a") || it.startsWith("!a") })
+      PendingEventQueue.ack(context, ids.filter { it.all(Char::isDigit) })
+      SmsPipeline.notifyListenerState()
       true
     }
 
     AsyncFunction("pendingEventCount") {
-      PendingEventQueue.size(context)
+      PendingEventQueue.size(context) + CaptureArchive.count(context, "pending")
     }
+
+    AsyncFunction("captureHealth") { Recovery.health(context) }
+    AsyncFunction("nextCaptureReview") { CaptureArchive.nextReview(context) }
+    AsyncFunction("resolveCapture") { id: String -> CaptureArchive.reviewed(context, id); SmsPipeline.notifyListenerState() }
+    AsyncFunction("dismissCaptureWarning") { at: Double -> Recovery.dismiss(context, at.toLong()) }
+    AsyncFunction("recoverNow") { Recovery.configure(context, true) }
 
     AsyncFunction("getSmsDiagnostics") {
       SmsDiagnostics.read(context)
@@ -222,6 +238,7 @@ class KharchaSmsParserModule : Module() {
       store.setTrackingEnabled(enabled)
       // Picks up provider apps installed since the last account sync.
       if (enabled) store.syncProviders(store.allowedProviders)
+      Recovery.configure(context)
       SmsPipeline.notifyListenerState()
       enabled
     }
@@ -237,6 +254,7 @@ class KharchaSmsParserModule : Module() {
       val ids = providerIds.toSet()
       SmsSettingsStore(context).setAllowedSenders(Providers.REGISTRY.allowedSmsSenders(ids, smsSenders))
       NotificationSettingsStore(context).syncProviders(ids)
+      Recovery.configure(context)
       SmsPipeline.notifyListenerState()
       true
     }

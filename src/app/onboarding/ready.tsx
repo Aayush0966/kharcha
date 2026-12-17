@@ -42,8 +42,7 @@ function Step({ state, title, detail, index }: { state: State; title: string; de
   );
 }
 
-/** Summarizes what the user enabled during setup. History is never scanned
- * here: past messages are only read when the user asks, from Settings. */
+/** Summarizes what the user enabled during setup. Native recovery runs separately. */
 export default function OnboardingReady() {
   const { sms } = useLocalSearchParams<{ sms?: string }>();
   const choice: SmsChoice = sms === 'automatic' ? 'automatic' : sms === 'later' ? 'later' : 'without_sms';
@@ -53,7 +52,7 @@ export default function OnboardingReady() {
   const canImport = access.kind === 'granted' || (access.kind === 'partial' && access.canImport);
   const smsState = tracking || canImport ? 'done' : choice === 'automatic' ? 'later' : 'skipped';
   const smsDetail = tracking
-    ? 'New bank and wallet alerts are tracked. To scan past messages, open Automatic tracking in Settings.'
+    ? 'New payments and recent SMS are checked automatically. Scan older messages from Settings.'
     : canImport
       ? 'You can scan past messages from Automatic tracking in Settings, whenever you want.'
       : 'You can set up SMS access from Automatic tracking in Settings.';

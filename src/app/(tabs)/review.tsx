@@ -30,6 +30,7 @@ import { dragSlice, pieDrop, pieOuterRadius } from '../../ui/categoryPie';
 import { Chip } from '../../ui/Chip';
 import { AccountPicker, CategoryPicker } from '../../ui/Pickers';
 import { SectionHead } from '../../ui/Rule';
+import { AlertReview, useCaptureHealth } from '../../features/CaptureHealth';
 import { PageTitle, Screen } from '../../ui/Screen';
 import { useSnack } from '../../ui/Snackbar';
 import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
@@ -330,6 +331,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   const { palette } = useTheme();
   const [now] = useState(() => Date.now());
   const [filter, setFilter] = useState<ReviewSection['key'] | 'all'>('all');
+  const alerts = useCaptureHealth().health?.review ?? 0;
   const queue = useRef<ComponentRef<typeof View>>(null);
   const [frame, setFrame] = useState({ left: 0, top: 0, width: 0, height: 0 });
   const { width, height } = frame;
@@ -389,6 +391,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
   const selected = sections.find((section) => section.key === filter);
   if (filter !== 'all' && !selected) setFilter('all');
 
+  if (total === 0 && alerts > 0) return <View style={styles.pad}><AlertReview count={alerts} /></View>;
   if (total === 0) {
     return <EmptyState testID="review-empty" art="reviewClear" title="All clear" body="Nothing needs review." />;
   }
@@ -423,6 +426,7 @@ function ReviewQueue({ data }: { data: ReviewData }) {
         )}
         ListHeaderComponent={
           <View style={styles.filterBar}>
+            {alerts > 0 && <AlertReview count={alerts} />}
             <View style={[styles.summary, { backgroundColor: palette.reviewTint }]}>
               <Txt variant="label" tone="review">{total} left</Txt>
               <Txt variant="caption" tone="review" style={styles.flex}>{enabled ? 'Hold and slide to categorize' : 'Tap a payment for details'}</Txt>

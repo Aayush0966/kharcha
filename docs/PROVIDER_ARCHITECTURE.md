@@ -17,12 +17,12 @@ sanitized contract.
 ## 1. Pipeline
 
 ```
-SMS_RECEIVED broadcast          Inbox import (user-started)
+SMS_RECEIVED broadcast          Inbox import / recovery
   SmsReceiver (goAsync)           InboxImporter (own thread, batched, checkpointed)
         │                                │
         └──────────────┬─────────────────┘
                        ▼
-              SmsPipeline.process            ← raw text exists only here, in memory
+              SmsPipeline.process            ← approved senders only
                 SmsIntake → SmsParser
                   TextNormalizer
                   Gates: personal sender, OTP/PIN, failed, pending, promo
@@ -32,7 +32,7 @@ SMS_RECEIVED broadcast          Inbox import (user-started)
                   SanitizedEvent  → BridgeMapper
                        │  envelope {source, subscriptionId, providerId, event}
                        ▼
-              PendingEventQueue  (AES-GCM files, noBackupFilesDir, Keystore key)
+              CaptureArchive  (AES-GCM payloads, noBackupFilesDir, Keystore key)
                        │  "onPendingSmsEvents" (no payload)
                        ▼
 JS: src/sms/drain.ts → parseQueuedEnvelope (strict) → engine/ingest.ts
@@ -41,9 +41,8 @@ JS: src/sms/drain.ts → parseQueuedEnvelope (strict) → engine/ingest.ts
               SQLCipher ledger
 ```
 
-- Raw text never leaves `SmsPipeline.process`. The queue holds sanitized
-  envelopes only, so a crash or a closed app loses nothing and retains no raw
-  text. See [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md).
+- Eligible payment text is encrypted in the archive. Only sanitized events
+  enter the ledger. See [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md).
 - One path serves live alerts and imports. Order is the queue order (oldest
   first). Idempotency comes from the keyed content fingerprint plus the sender
   timestamp: the engine returns `replay` for an exact repeat and writes
