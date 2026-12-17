@@ -12,6 +12,7 @@ import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useMotion } from '../theme/motion';
 import { space } from '../theme/tokens';
 import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
 import { Field } from '../ui/Field';
 import { AccountPicker, CategoryPicker } from '../ui/Pickers';
@@ -123,6 +124,8 @@ export default function AddScreen() {
         <Chip label="Transfer" selected={type === 'transfer'} onPress={() => setType('transfer')} testID="type-transfer" />
       </View>
 
+      <Animated.View entering={m.rise()} style={{ marginTop: space.md }}>
+        <Card>
       <Field
         label="Amount (NPR)"
         value={amount}
@@ -134,11 +137,13 @@ export default function AddScreen() {
         error={errors.amount}
         testID="amount"
       />
+        </Card>
+      </Animated.View>
 
       {type === 'transfer' ? (
-        <Animated.View entering={m.enter} key="transfer">
+        <Animated.View entering={m.rise(1)} key="transfer">
           <Txt variant="caption" tone="inkSoft">
-            Moving money between your own accounts, such as loading eSewa from your bank. It never counts as spending.
+            Transfers between your accounts don’t count as spending.
           </Txt>
           <SectionHead title="From" />
           <AccountPicker label="From account" accounts={accounts} institutions={q.data.institutions} value={account} onChange={setAccountId} />
@@ -159,7 +164,7 @@ export default function AddScreen() {
           <Field label="Fee charged (optional)" value={fee} onChangeText={setFee} keyboardType="decimal-pad" mono error={errors.fee} hint="A fee counts as spending." />
         </Animated.View>
       ) : (
-        <Animated.View entering={m.enter} key="single">
+        <Animated.View entering={m.rise(1)} key="single">
           <Field
             label={type === 'expense' ? 'Paid to' : 'Received from'}
             value={counterparty}
@@ -171,7 +176,7 @@ export default function AddScreen() {
           <AccountPicker label="Account" accounts={accounts} institutions={q.data.institutions} value={account} onChange={setAccountId} />
           <SectionHead title="Category" />
           <Txt variant="caption" tone="inkMuted">
-            Optional. Left empty, Kharcha uses what it knows about the payee.
+            Optional · Suggest from payee
           </Txt>
           <CategoryPicker
             categories={[...q.data.categories.values()]}

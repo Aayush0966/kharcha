@@ -29,7 +29,13 @@ export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manu
     text = `${source} on · ${smsCount} recorded from alerts in this period`;
   } else if (notifications.status?.trackingEnabled) text = 'Notification tracking needs attention. Check access and linked apps.';
   else text = manualOnly ? 'Set up automatic tracking for bank and wallet payments.' : 'Automatic tracking is off.';
-  if (!text) return null;
+  const alert = pausedByRevocation || !!notifications.sourceError ||
+    (!!notifications.status?.trackingEnabled && !active);
+  const label = alert ? 'Check tracking'
+    : importState?.state === 'running' ? 'Scanning SMS…'
+    : syncing ? 'Recording…'
+    : tracking && active ? 'Tracking active'
+    : active ? 'Notifications on' : tracking ? 'SMS on' : 'Tracking off';
   return (
     <Tap
       accessibilityRole="button"
@@ -41,15 +47,15 @@ export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manu
       style={styles.row}
       testID="sms-status"
     >
-      <Icon name="sms" size={18} color={pausedByRevocation ? palette.review : palette.inkMuted} />
-      <Txt variant="caption" tone={pausedByRevocation ? 'review' : 'inkMuted'} style={styles.flex}>
-        {text}
+      <Icon name="track" size={18} color={alert ? palette.review : palette.accent} />
+      <Txt variant="caption" tone={alert ? 'review' : 'accent'} style={styles.flex}>
+        {label}
       </Txt>
     </Tap>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm, paddingVertical: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   flex: { flex: 1 },
 });
