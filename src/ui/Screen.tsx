@@ -90,7 +90,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   padded: { paddingHorizontal: space.xl },
   pageTitle: { flexDirection: 'row', alignItems: 'center', paddingTop: space.lg, paddingBottom: space.sm, gap: space.sm },
-  title: { fontFamily: 'Fraunces-SemiBold' },
+  title: { fontSize: 27, lineHeight: 36, letterSpacing: -0.9 },
   topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.sm, gap: space.xs, minHeight: 56 },
   iconButton: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
 });

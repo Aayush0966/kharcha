@@ -19,9 +19,9 @@ import type {
   Transfer,
 } from '../domain/models';
 import { ownedStatementWallet } from '../engine/walletRecipient';
-import type { Minor } from '../domain/money';
+import { sumMinor, type Minor } from '../domain/money';
 import type { Period } from '../domain/time';
-import { monthReport, readBudget, type MonthReport } from '../engine/analytics';
+import { monthReport, type MonthReport } from '../engine/analytics';
 import { spendingForPeriod, UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
 import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
@@ -58,19 +58,27 @@ export interface OverviewData {
   spending: SpendingSummary;
   recent: Transaction[];
   budget: Minor | null;
+  balances: Map<Id, Minor>;
+  balance: Minor;
+  income: Minor;
+  pending: number;
   coverage: AccountActivity[];
 }
 
 export async function loadOverview(ctx: EngineContext, period: Period): Promise<OverviewData> {
   const r = repos(ctx.db);
-  const [lookups, spending, recent, coverage, budget] = await Promise.all([
+  const [lookups, report, recent, coverage, pending] = await Promise.all([
     loadLookups(ctx),
-    spendingForPeriod(ctx.db, period),
+    monthReport(ctx, period),
     r.transactions.find({ from: period.from, to: period.to, limit: 6 }),
     r.insights.accountActivity(period.from, period.to),
-    readBudget(ctx, period),
+    r.reviews.countPending(),
   ]);
-  return { lookups, spending, recent, coverage, budget };
+  const balances = new Map<Id, Minor>();
+  for (const a of lookups.accounts.values()) {
+    if (!a.archived) balances.set(a.id, await accountBalance(ctx, a.id));
+  }
+  return { lookups, ...report, recent, coverage, balances, balance: sumMinor(balances.values()), pending };
 }
 
 // -- Activity ------------------------------------------------------------------

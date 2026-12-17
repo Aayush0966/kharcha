@@ -45,7 +45,7 @@ export const TransactionRow = memo(function TransactionRow({
   draggable?: boolean;
   showReviewStatus?: boolean;
 }) {
-  const { palette, scheme, look } = useTheme();
+  const { palette, scheme } = useTheme();
   const m = useMotion();
   const status = statusLabel(tx.confidence);
   const needsReview = showReviewStatus && status.needsReview;
@@ -85,11 +85,11 @@ export const TransactionRow = memo(function TransactionRow({
         onLongPress={draggable ? suppressTap : undefined}
         onPress={onPress ?? (() => router.push(`/transaction/${tx.id}`))}
         pressTint
-        pressScale={1}
+        pressScale={0.98}
         style={styles.row}
         testID={`tx-${tx.id}`}
       >
-        <View style={[styles.mark, { backgroundColor: tile, borderRadius: look.radius.control - 2 }]}>
+        <View style={[styles.mark, { backgroundColor: tile, borderRadius: 22 }]}>
           {tx.flow === 'expense' ? (
             <CategoryMark categoryId={tx.categoryId} size={20} />
           ) : (
@@ -105,7 +105,7 @@ export const TransactionRow = memo(function TransactionRow({
           </Txt>
         </View>
         <View style={styles.right}>
-          <Txt variant="amount" color={amountColor}>
+          <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit color={amountColor}>
             {displayAmount(tx)}
           </Txt>
           <View style={styles.metaRow}>
@@ -124,7 +124,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, minHeight: 64 },
   mark: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 2 },
-  right: { alignItems: 'flex-end', gap: 2 },
+  right: { alignItems: 'flex-end', gap: 2, maxWidth: '46%' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   struck: { textDecorationLine: 'line-through' },
