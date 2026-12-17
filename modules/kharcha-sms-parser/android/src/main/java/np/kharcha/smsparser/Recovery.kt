@@ -130,6 +130,16 @@ internal object Recovery {
   }
 
   fun health(ctx: Context): Map<String, Any> {
+    // Reading health also repairs it: if the job was dropped (reboot,
+    // battery manager), reschedule before deciding recovery has failed.
+    if (enabled(ctx)) runCatching {
+      val jobs = scheduler(ctx)
+      if (jobs.getPendingJob(JOB) == null) {
+        val info = JobInfo.Builder(JOB, ComponentName(ctx, RecoveryJob::class.java))
+          .setPeriodic(15 * MIN).setPersisted(true).build()
+        jobs.schedule(info)
+      }
+    }
     val p = prefs(ctx)
     val scheduled = runCatching { scheduler(ctx).getPendingJob(JOB) != null }.getOrDefault(false)
     return mapOf(

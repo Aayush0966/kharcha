@@ -42,6 +42,10 @@ class KharchaSmsParserModule : Module() {
     Events(EVENT_PENDING, EVENT_PROGRESS, EVENT_LISTENER_STATE)
 
     OnCreate {
+      // Self-heal after reboot, app update or Xiaomi/HyperOS killing the
+      // process: reschedule recovery and ask Android to rebind the
+      // notification listener instead of waiting for a manual reconnect.
+      runCatching { Recovery.configure(context) }
       SmsPipeline.addPendingListener(onPending)
       SmsPipeline.addProgressListener(onProgress)
       SmsPipeline.addListenerStateListener(onListenerState)

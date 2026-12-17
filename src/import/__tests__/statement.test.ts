@@ -136,3 +136,20 @@ test('PDF balance fields and period stay separate from transaction rows', () => 
   expect(readStatementBalances('Opening Balance 20.00 Dr\nOpening Balance 30.00').openingMinor).toBeNull();
   expect(readStatementBalances('Opening Balance 20.00 Dr')).toMatchObject({ openingMinor: -2000, from: null });
 });
+
+test('remarks are kept: CSV remarks column merges, PDF wrapped narration joins the row', () => {
+  const csv = [
+    'Date,Description,Remarks,Debit,Credit,Balance',
+    '07/12/2026,IBFT transfer,IBFT/257174997/GLBBN/DEMO RENT,1010.00,,9000.00',
+  ].join('\n');
+  expect(rowsFromCsv(csv)[0]?.description).toBe('IBFT transfer · IBFT/257174997/GLBBN/DEMO RENT');
+
+  const pdf = [
+    '07/12/2026 IBFT/257174997/GLBBN 1,010.00 Dr 9,000.00',
+    'DEMO RENT FOR DECEMBER',
+    '08/12/2026 SALARY 50,000.00 Cr 59,000.00',
+  ].join('\n');
+  const rows = rowsFromStatementText(pdf);
+  expect(rows[0]?.description).toContain('IBFT/257174997/GLBBN');
+  expect(rows[0]?.description).toContain('DEMO RENT FOR DECEMBER');
+});

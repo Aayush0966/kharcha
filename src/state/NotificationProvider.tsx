@@ -7,6 +7,7 @@ import {
   getNativeNotificationStatus,
   onNativeListenerState,
   openNativeNotificationAccess,
+  recoverNativeCapture,
   setNativeIntakeSources,
   setNativeNotificationTracking,
   UnsupportedSourceSync,
@@ -65,10 +66,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    // Self-heal a listener Android/HyperOS unbound while we were away;
+    // the user should never need the manual Reconnect button.
+    void recoverNativeCapture().then(refresh);
     void Promise.resolve().then(refresh);
     const off = onNativeListenerState(() => void refresh());
     const sub = RNAppState.addEventListener('change', (st) => {
       if (st !== 'active') return;
+      void recoverNativeCapture().then(refresh);
       void refresh();
       setForeground((f) => f + 1);
     });
