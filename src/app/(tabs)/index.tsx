@@ -113,7 +113,7 @@ function CategoryLine({
 }
 
 export default function OverviewScreen() {
-  const { palette, look, scheme } = useTheme();
+  const { palette, look, scheme, mode } = useTheme();
   const month = useMonth();
   const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -124,7 +124,6 @@ export default function OverviewScreen() {
   const nameOf = useCallback((id: string) => (lookups ? categoryName(id, lookups) : id), [lookups]);
   const monthName = MONTH_ONLY(monthLabel(month.period));
 
-  const { mode } = useTheme();
   const { setAppearance } = useAppState();
   const snack = useSnack();
   const motion = useMotion();

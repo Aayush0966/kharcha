@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
-import { useEffect } from 'react';
+import { Fragment, useEffect } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
@@ -15,7 +15,7 @@ const ICONS: Record<string, IconName> = {
   index: 'home', activity: 'transfer', accounts: 'accounts', review: 'review', settings: 'settings',
 };
 
-// Each tab keeps a 48dp touch target. The selected one grows into the remaining space.
+// Keep the add action centered while the selected destination lifts.
 function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
   route: string;
   focused: boolean;
@@ -30,7 +30,7 @@ function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
     const next = focused ? 1 : 0;
     progress.set(m.reduced ? next : withSpring(next, { ...m.snappy, overshootClamping: true }));
   }, [focused, m, progress]);
-  const size = useAnimatedStyle(() => ({ flexGrow: 1 + progress.get() * 0.12 }));
+  const size = useAnimatedStyle(() => ({ transform: [{ translateY: -2 * progress.get() }] }));
   const active = useAnimatedStyle(() => ({ opacity: progress.get() }));
   return (
     <Animated.View style={[styles.slot, size]}>
@@ -65,7 +65,7 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
           const focused = index === state.index;
           const title = descriptors[route.key]?.options.title;
           return (
-            <View key={route.key} style={{ flexDirection: 'row', flex: route.name === 'accounts' ? 2 : 1, alignItems: 'center' }}>
+            <Fragment key={route.key}>
               {route.name === 'accounts' && (
                 <Tap accessibilityRole="button" accessibilityLabel="Add a transaction" haptics="light"
                   style={styles.add} testID="add-button" onPress={() => router.push('/add')}>
@@ -79,7 +79,7 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
                 if (!focused && !event.defaultPrevented) navigateToTab(route.key);
               }}
               onLongPress={() => emitter.emit({ type: 'tabLongPress', target: route.key })} />
-            </View>
+            </Fragment>
           );
         })}
       </View>
@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     width: '100%', maxWidth: 416, padding: 6, flexDirection: 'row', borderRadius: 40, borderWidth: 1,
     elevation: 9, shadowOffset: { width: 0, height: 5 }, shadowRadius: 12, shadowOpacity: 0.16,
   },
-  slot: { flexBasis: 48, flexShrink: 1 },
+  slot: { flex: 1 },
   add: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#EDAA79', alignItems: 'center', justifyContent: 'center' },
   item: { minHeight: 50, gap: 3, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.xs },
   pill: { position: 'absolute', top: -6, width: 19, height: 3, borderRadius: 4 },
