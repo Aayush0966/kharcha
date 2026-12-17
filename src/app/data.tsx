@@ -35,7 +35,7 @@ type Step =
   | { kind: 'idle' }
   | { kind: 'reading' }
   | { kind: 'password'; uri: string; name: string; wrong: boolean }
-  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; matches: Map<number, StatementMatch>; balances?: StatementBalances; useOpening: boolean };
+  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; matches: Map<number, StatementMatch>; balances?: StatementBalances; useOpening: boolean; pdf?: { text: string; pages: number } };
 
 /**
  * Picker, file and share modules load on first use, so a build made before
@@ -164,7 +164,7 @@ export default function DataScreen() {
     }
   };
 
-  const showRows = async (name: string, rows: ImportRow[], skipped = 0, balances?: StatementBalances) => {
+  const showRows = async (name: string, rows: ImportRow[], skipped = 0, balances?: StatementBalances, pdf?: { text: string; pages: number }) => {
     if ((!rows.length && balances?.openingMinor == null && balances?.closingMinor == null) || !account) {
       setStep({ kind: 'idle' });
       snack(skipped ? `No importable payments. Skipped ${skipped} rows.` : 'No payments found. Choose a CSV or a text-based PDF with dated amounts.');
@@ -174,7 +174,7 @@ export default function DataScreen() {
     sumMinor(rows.map((r) => minor(r.amountMinor)));
     const matches = await matchStatement(ctx, account, rows);
     setStep({ kind: 'preview', name, rows, skipped, include: rows.map((r, i) => selectable(matches.get(i)) && !r.uncertain),
-      matches, balances, useOpening: false });
+      matches, balances, pdf, useOpening: false });
   };
 
   const readPdf = async (uri: string, name: string, pw: string | null) => {
@@ -191,7 +191,7 @@ export default function DataScreen() {
       if (pages > 200) throw new Error('Split the PDF into files of 200 pages or fewer.');
       discard(uri);
       setPassword('');
-      await showRows(name, rowsFromStatementText(text), 0, readStatementBalances(text));
+      await showRows(name, rowsFromStatementText(text), 0, readStatementBalances(text), { text, pages });
     } catch (e) {
       if (errorCode(e) === 'ERR_PDF_PASSWORD') {
         setStep({ kind: 'password', uri, name, wrong: pw !== null });
@@ -271,7 +271,7 @@ export default function DataScreen() {
     setBusy('import');
     const opening = step.useOpening && step.balances?.from != null && step.balances.openingMinor != null
       ? { at: step.balances.from, amountMinor: step.balances.openingMinor } : undefined;
-    const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening));
+    const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening, step.pdf));
     setBusy(null);
     if (!r.ok) return snack(r.error);
     if ('fresh' in r.value) {
@@ -329,6 +329,7 @@ export default function DataScreen() {
           ListHeaderComponent={
             <View style={styles.block}>
               <Txt variant="label" numberOfLines={2}>{step.name}</Txt>
+              {step.pdf && <Txt variant="caption" tone="inkSoft">Import keeps the full extracted text and all rows encrypted on this phone, including unselected rows. The PDF and password are discarded.</Txt>}
               <Txt variant="bodyStrong">{step.rows[0]?.sourceAccount ? `${step.rows[0].sourceAccount} → ` : ''}{accountLabel(target)}</Txt>
               {hasBalances ? (
                 <Card style={styles.balanceCard}>

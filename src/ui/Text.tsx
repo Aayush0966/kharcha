@@ -1,5 +1,7 @@
+import { inkTransition } from '../theme/transition';
+import Animated from 'react-native-reanimated';
 import { Children, isValidElement, type ReactNode } from 'react';
-import { Text as RNText, type TextProps, type TextStyle } from 'react-native';
+import { type TextProps, type TextStyle } from 'react-native';
 
 import { fontFor } from '../theme/fonts';
 import { useTheme } from '../theme/ThemeProvider';
@@ -49,16 +51,16 @@ export function textStyle(variant: TypeVariant, palette: Palette, tone: InkTone,
  * (display sizes are capped so totals never break the layout).
  */
 export function Txt({ variant = 'body', tone = 'ink', color, align, style, children, ...rest }: TxtProps) {
-  const { palette, look } = useTheme();
+  const { palette, look, reducedMotion } = useTheme();
   const t = type[variant];
   const base = textStyle(variant, palette, tone, plainText(children), look.face);
   return (
-    <RNText
+    <Animated.Text
       {...rest}
       maxFontSizeMultiplier={'maxScale' in t ? t.maxScale : 2}
-      style={[base, color ? { color } : null, align ? { textAlign: align } : null, style]}
+      style={[!reducedMotion && inkTransition, base, color ? { color } : null, align ? { textAlign: align } : null, style]}
     >
       {children}
-    </RNText>
+    </Animated.Text>
   );
 }

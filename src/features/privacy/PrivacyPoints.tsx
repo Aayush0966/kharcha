@@ -18,18 +18,18 @@ export const PRIVACY_POINTS: { icon: IconName; title: string; body: string }[] =
   },
   {
     icon: 'sms',
-    title: 'Messages are read, then forgotten',
-    body: 'If you allow SMS access, messages are filtered on this phone. Payment details may include the amount, date, sender ID, account ending, full transaction reference and recipient wallet number. Message text, OTPs, PINs, personal chats and promotions are never stored, logged or sent.',
+    title: 'Payment alerts stay encrypted',
+    body: 'Kharcha saves full payment SMS from linked senders on this phone. It filters out OTPs, PINs, personal messages and promotions.',
   },
   {
     icon: 'shield',
     title: 'Notifications: only the apps you pick',
-    body: 'Android’s notification access covers every app and cannot be narrowed. Kharcha narrows it itself: it ignores, without reading, all notifications except those from the apps of banks and wallets you added as accounts, and keeps only payment fields from those. Notification text is never stored.',
+    body: 'Android grants access to all apps. Kharcha reads only linked financial apps and encrypts payment alert text locally.',
   },
   {
     icon: 'trash',
     title: 'Yours to erase',
-    body: 'Settings has one button that deletes the database and its key. After that, nothing can be recovered, by you or anyone else.',
+    body: 'Erase all data removes the ledger, saved alerts and imported PDF text and rows. Deleting a transaction alone leaves the source archive intact.',
   },
 ];
 

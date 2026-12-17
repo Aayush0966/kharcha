@@ -1,7 +1,7 @@
 # Kharcha
 
 A Nepal-first, privacy-first Android expense tracker. Offline only; data is
-encrypted on the device; raw SMS is never stored or sent.
+encrypted on the device. Eligible payment alerts and imported statement text stay encrypted locally.
 
 **Phase 1:** financial engine, encrypted storage, manual entry, and a tested
 on-device SMS parser.

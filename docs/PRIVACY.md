@@ -1,14 +1,14 @@
 # Privacy decisions
 
-Kharcha's rule: financial data stays on the phone, encrypted, and raw SMS text
-is never kept anywhere.
+## 1. On-device source history
 
-## 1. Raw SMS is never stored or sent
+Kharcha saves eligible payment SMS and notification text in a separate local archive.
+A Keystore AES-GCM key protects each payload. Only opaque keyed IDs and delivery
+states are indexed outside the ciphertext. The automatic ledger bridge receives
+sanitized fields. Review can request one unmatched alert when the user taps to read it.
+Deleting individual transactions leaves source history intact. Erase all data
+removes the archive and its key. See [SMS privacy rules](SMS_PRIVACY_RULES.md).
 
-- `RawSms` exists only inside one native `parse` call. Its `toString()` is
-  redacted so it cannot leak into logs.
-- The bridge has **no function that accepts or returns message text**. The
-  only native → JS path is `SmsIntake`, which emits the `BridgeMapper` map.
 - Only senders of the user's own accounts are read: a sender is allowed only
   if it is a sender ID of a bank the user added as an account (for example
   GBIME_ALERT for Global IME Bank, LAXMI for Laxmi Sunrise Bank) or one the
@@ -19,7 +19,7 @@ is never kept anywhere.
   senders) produce a reason code and nothing else.
 - TypeScript's `parseSanitizedEvent` rejects unknown keys, so if native code
   ever added a field such as the message body, the event would be dropped.
-- The schema has no column that could hold a message. Review messages and
+- Ledger observations contain no message body. Review messages and
   correction values are written by the app, never copied from an SMS.
 - Tests enforce this: fixtures list private tokens such as account numbers
   and OTPs that must never reach the payload. Validated references and wallet
@@ -34,7 +34,7 @@ is never kept anywhere.
 | Transaction reference | full ID up to 64 characters plus a keyed HMAC for matching |
 | Wallet recipient | explicit Nepal mobile number or last four digits if masked |
 | Saved SIM | last digits and, when available, a keyed HMAC of the full number |
-| Whole message | keyed HMAC fingerprint (for duplicates), never the text |
+| Whole message | keyed HMAC for duplicates, encrypted text in the native archive |
 | Merchant / counterparty | label, max 40 characters, digit runs of 3+ masked |
 | Sender ID | as sent (an institution's alphanumeric ID) |
 
@@ -73,7 +73,7 @@ parsing, so messages from people are never read for amounts.
 
 ## 6. Permissions
 
-Phase 3 declares `READ_SMS` and `RECEIVE_SMS` only. Phase 3.5 adds no
+Background recovery uses RECEIVE_BOOT_COMPLETED for a persisted Android job. Phase 3 declares `READ_SMS` and `RECEIVE_SMS` only. Phase 3.5 adds no
 permission: notification access is a system setting the user grants (§7). `SEND_SMS`, `WRITE_SMS`,
 MMS, contacts, phone state, call log, location, microphone, camera and overlay
 permissions stay in `blockedPermissions`. Full rules:
@@ -104,8 +104,8 @@ approved. The original checklist:
   account.
 - From approved notifications only title, text, expanded text, inbox lines
   and sub text are read, in memory, and reduced to the same sanitized fields
-  as an SMS. Notification text is never stored, logged, sent to JavaScript or
-  uploaded. The package name and a keyed fingerprint are stored.
+  as an SMS. The archive retains eligible text, package and timing details.
+  No alert text is logged or uploaded.
 - No new runtime permission, accessibility service, VPN, screen capture or
   network access is involved. Rules: [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md) §10.
 
@@ -115,9 +115,9 @@ approved. The original checklist:
 - **Import** reads only a file the user picks (PDF or CSV statement). The
   picked copy in the app cache is deleted as soon as it is read. PDF text is
   extracted on the phone by the `kharcha-pdf-text` module (PdfBox-Android,
-  offline) and handed to JavaScript only to build the preview; it is never
-  stored. A PDF password is used once and not saved. Only the rows the user
-  ticks are saved, as manual transactions noted "Imported from <file>".
+  offline). Confirming an import saves extracted text, all parsed rows,
+  selection and matching decisions in SQLCipher. Only selected new rows
+  create payments. The PDF file and password are not archived.
 - **Export** writes every transaction to a CSV file and opens the Android
   share sheet. That file is **not encrypted**; the screen says so before
   exporting. The cache copy is deleted after sharing. Cells that start with

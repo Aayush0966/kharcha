@@ -15,8 +15,7 @@ import type { Lookups } from '../loaders';
 
 /**
  * A message Kharcha read but could not tie to one of the user's accounts.
- * Shows only sanitised fields (sender ID, amount, last digits); the message
- * text itself was never stored.
+ * Shows only sanitised fields (sender ID, amount, last digits); the native archive stays separate.
  */
 export function UnknownAccount({
   obs, lookups, now, busy, onAssign,
