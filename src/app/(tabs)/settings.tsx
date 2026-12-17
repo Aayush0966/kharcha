@@ -176,8 +176,6 @@ export default function SettingsScreen() {
             </Txt>
             <Icon name="chevron" size={20} color={palette.inkMuted} />
           </Tap>
-          <Rule />
-
           </Card>
           <SectionHead title="Your data" />
           <Card>
@@ -219,7 +217,6 @@ const styles = StyleSheet.create({
   pad: { paddingHorizontal: space.xl },
   flex: { flex: 1 },
   option: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
-  note: { marginTop: space.sm },
   samples: { width: 48, height: 36 },
   swatch: { width: 21, height: 34, borderRadius: 6, borderWidth: 1.5, position: 'absolute' },
   erase: { marginTop: space.lg },
