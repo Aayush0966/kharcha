@@ -1,3 +1,4 @@
+import { surfaceTransition } from '../theme/transition';
 import * as Haptics from 'expo-haptics';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
@@ -68,7 +69,7 @@ export function Tap({ style, children, haptics = 'none', pressTint = false, pres
         haptic(haptics);
         onPress?.(e);
       }}
-      style={[{ minHeight: touch.min, opacity: disabled ? 0.45 : 1 }, style, anim]}
+      style={[{ minHeight: touch.min, opacity: disabled ? 0.45 : 1 }, !reduced && surfaceTransition, style, anim]}
     >
       {pressTint ? <PressTint pressed={pressed} color={palette.sunk} /> : null}
       {children}
