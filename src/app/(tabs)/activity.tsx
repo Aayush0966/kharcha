@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
+import { monthLabel } from '../../domain/time';
 import type { Id, Transaction } from '../../domain/models';
 import { loadActivity, type ActivityKind } from '../../features/loaders';
 import { accountLabel } from '../../features/present';
@@ -33,6 +34,7 @@ const KINDS: { kind: ActivityKind; label: string }[] = [
 export default function ActivityScreen() {
   const { palette, look } = useTheme();
   const month = useMonth();
+  const [more, setMore] = useState(false);
   const [allTime, setAllTime] = useState(false);
   const [kind, setKind] = useState<ActivityKind>('all');
   const [search, setSearch] = useState('');
@@ -53,7 +55,7 @@ export default function ActivityScreen() {
   const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
   const lookups = q.data?.lookups;
   const renderItem = useCallback(
-    ({ item }: { item: Transaction }) => (lookups ? <TransactionRow tx={item} lookups={lookups} now={month.now} /> : null),
+    ({ item, index }: { item: Transaction; index: number }) => (lookups ? <TransactionRow enterIndex={index < 5 ? index : undefined} tx={item} lookups={lookups} now={month.now} /> : null),
     [lookups, month.now],
   );
 
@@ -61,17 +63,10 @@ export default function ActivityScreen() {
     <View style={styles.headerWrap}>
       <PageTitle
         title="Activity"
-        trailing={
-          <Button
-            kind="quiet"
-            icon="bars"
-            label="Analytics"
-            testID="open-analytics"
-            onPress={() => router.push({ pathname: '/analytics', params: { month: month.period.from } })}
-          />
-        }
+        trailing={<Button kind="quiet" icon="review" label="Review" onPress={() => router.push('/review')} />}
       />
-      <View style={[styles.search, { borderColor: palette.rule, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
+      <View style={styles.monthRow}>
+      <View style={[styles.flex, styles.search, { borderColor: palette.rule, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
         <Icon name="search" size={20} color={palette.inkMuted} />
         <TextInput
           value={search}
@@ -90,11 +85,18 @@ export default function ActivityScreen() {
           </Tap>
         ) : null}
       </View>
+      <Tap accessibilityRole="button" accessibilityLabel="Filters" accessibilityState={{ expanded: more }}
+        style={[styles.clear, { height: 46, borderRadius: 16, backgroundColor: more || accountId || allTime ? palette.accentTint : palette.raised }]}
+        onPress={() => setMore(!more)}>
+        <Icon name="settings" color={palette.accent} size={21} />
+      </Tap>
+      </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {KINDS.map((k) => (
           <Chip key={k.kind} label={k.label} selected={kind === k.kind} onPress={() => setKind(k.kind)} testID={`kind-${k.kind}`} />
         ))}
       </ScrollView>
+      {more && <>
       {accounts.length > 1 ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           <Chip label="Every account" selected={accountId === null} onPress={() => setAccountId(null)} />
@@ -115,6 +117,17 @@ export default function ActivityScreen() {
         )}
         <Chip label="All time" selected={allTime} onPress={() => setAllTime((v) => !v)} testID="all-time" />
       </View>
+      <Button kind="quiet" icon="bars" label="Analytics" testID="open-analytics"
+        onPress={() => router.push({ pathname: '/analytics', params: { month: month.period.from } })} />
+      </>}
+      {!more && (
+        <Tap accessibilityRole="button" onPress={() => setMore(true)} style={styles.monthRow}>
+          <Txt variant="caption" tone="inkMuted" style={styles.flex}>
+            {allTime ? 'All time' : monthLabel(month.period)}{accountId ? ' · ' + accountLabel(lookups?.accounts.get(accountId)) : ''}
+          </Txt>
+          <Icon name="chevron" size={15} color={palette.inkMuted} />
+        </Tap>
+      )}
       <Rule />
     </View>
   );

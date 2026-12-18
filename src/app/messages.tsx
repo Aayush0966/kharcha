@@ -12,12 +12,14 @@ import { useNotificationTracking } from '../state/NotificationProvider';
 import { useSms, type SmsImportRange } from '../state/SmsProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
-import { scenic, space } from '../theme/tokens';
+import { space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Chip } from '../ui/Chip';
 import { Fact } from '../ui/Facts';
 import { Rule, SectionHead } from '../ui/Rule';
-import { SummaryCard } from '../ui/SummaryCard';
+import { AppLogButton } from '../diagnostics/AppLogButton';
+import { Icon } from '../ui/Icon';
+import { Card } from '../ui/Card';
 import { Screen, TopBar } from '../ui/Screen';
 import { useSnack } from '../ui/Snackbar';
 import { LoadingRows } from '../ui/States';
@@ -120,6 +122,10 @@ export default function MessagesScreen() {
   const q = useLedgerQuery(loadMessages, [], 'messages');
   const [dateReference] = useState(Date.now);
   const { access } = sms;
+  const [advanced, setAdvanced] = useState(false);
+  const [scan, setScan] = useState(false);
+  const running = sms.importState?.state === 'running';
+  const sources = Number(sms.tracking) + Number(state.kind === 'active');
 
   const allow = async () => {
     const result = await sms.requestPermission();
@@ -168,31 +174,21 @@ export default function MessagesScreen() {
 
   return (
     <Screen header={<TopBar title="Automatic tracking" />} testID="messages-screen">
-      <SummaryCard
-        subject="message"
-        style={{ marginBottom: space.md }}
-        heading={
-          <>
-            <Txt variant="caption" color={scenic.secondary}>SMS tracking</Txt>
-            <Txt variant="bodyStrong" color={scenic.text}>{sms.tracking ? 'On' : 'Off'}</Txt>
-            <Txt variant="caption" color={scenic.secondary} style={styles.note}>App notifications</Txt>
-            <Txt variant="bodyStrong" color={scenic.text}>{NOTIFICATION_STATE_LABEL[state.kind]}</Txt>
-          </>
-        }
-      />
-      <Txt variant="body" tone="inkSoft">
-        Use either source or both. A payment reported twice counts once. You can always add payments by hand.
-      </Txt>
+      <View style={[styles.summary, { backgroundColor: palette.accentTint }]}>
+        <Icon name="track" color={palette.accent} size={34} />
+        <View style={styles.flex}>
+          <Txt variant="title" tone="accent">{sources === 2 ? 'Both sources active' : sources ? 'One source active' : 'No active sources'}</Txt>
+          <Txt variant="caption" tone="inkSoft">{'SMS ' + (sms.tracking ? 'on' : 'off') + ' · ' + NOTIFICATION_STATE_LABEL[state.kind]}</Txt>
+        </View>
+      </View>
       {sourceError ? (
         <>
           <Txt variant="caption" tone="review" style={styles.note}>{sourceError}</Txt>
           <Button kind="secondary" label="Sync accounts again" onPress={retrySources} />
         </>
       ) : null}
-      <SectionHead title="SMS tracking" />
-      <Txt variant="body" tone="inkSoft">
-        {statusText}
-      </Txt>
+      <Card>
+      {access.kind !== 'granted' && <Txt variant="caption" tone="inkSoft">{statusText}</Txt>}
       {(access.kind === 'needs_permission' || access.kind === 'partial') && isRestricted(getNativePermissionSnapshot()?.restrictedSettings) ? (
         <Txt variant="caption" tone="review" style={styles.note} testID="sms-restricted">
           {RESTRICTED_TEXT}
@@ -232,10 +228,8 @@ export default function MessagesScreen() {
         <>
           <View style={styles.switchRow}>
             <View style={styles.flex}>
-              <Txt variant="body">Track new alerts</Txt>
-              <Txt variant="caption" tone="inkMuted">
-                Records payments as alerts arrive, even when Kharcha is closed.
-              </Txt>
+              <Txt variant="body">Bank SMS</Txt>
+              <Txt variant="caption" tone="inkMuted">{sms.tracking ? 'Listening for payments' : 'Off'}</Txt>
             </View>
             <Switch
               value={sms.tracking}
@@ -247,17 +241,27 @@ export default function MessagesScreen() {
               testID="sms-tracking"
             />
           </View>
-          <Rule />
-          <SectionHead title="Past messages" />
-          <ImportPanel />
         </>
       ) : null}
-
       <Rule />
+      <NotificationPanel expanded={advanced} reviewCount={q.status === 'ready' ? q.data.notificationReviewCount : 0} />
+      </Card>
+      <SectionHead title="Capture history" />
+      <Card>
+        <AppLogButton />
+        <Rule />
+        {(access.kind === 'granted' || access.kind === 'partial') && (
+          <>
+            <Button kind="quiet" icon="sms" label={scan ? 'Hide SMS scan' : 'Scan past SMS'} onPress={() => setScan(!scan)} />
+            {(running || scan) && <ImportPanel />}
+            <Rule />
+          </>
+        )}
+        <Button kind="quiet" icon="accounts" label="Compare a statement" onPress={() => router.push('/data')} />
+      </Card>
+      <Button kind="quiet" icon="settings" label={advanced ? 'Hide source details' : 'Source settings'} onPress={() => setAdvanced(!advanced)} />
+      {advanced && <>
       <SmsDiagnosticsPanel />
-      <SectionHead title="Notification tracking" />
-      <NotificationPanel reviewCount={q.status === 'ready' ? q.data.notificationReviewCount : 0} />
-
       {q.status !== 'ready' ? (
         <LoadingRows rows={3} />
       ) : (
@@ -351,12 +355,14 @@ export default function MessagesScreen() {
           <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />
         </>
       )}
+      </>}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  summary: { flexDirection: 'row', gap: space.md, alignItems: 'center', borderRadius: 22, padding: space.lg, marginBottom: space.md },
   block: { gap: space.sm },
   note: { marginTop: space.sm },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },

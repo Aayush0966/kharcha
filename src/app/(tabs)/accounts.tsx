@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { formatMinor, ZERO } from '../../domain/money';
-import { AccountSummary } from '../../features/accounts/AccountSummary';
+import { formatMinor, sumMinor, ZERO } from '../../domain/money';
+import { useMotion } from '../../theme/motion';
+import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { loadAccounts } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
@@ -12,8 +14,8 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
 import { Button } from '../../ui/Button';
 import { Icon } from '../../ui/Icon';
-import { Rule, SectionHead } from '../../ui/Rule';
-import { Spot } from '../../ui/Postcard';
+import { SectionHead } from '../../ui/Rule';
+import { ProviderMark } from '../../ui/ProviderMark';
 import { SummaryPage } from '../../ui/SummaryPage';
 import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
@@ -24,6 +26,7 @@ const KIND_NAME = { bank_account: 'Bank', wallet: 'Wallet', card: 'Card', cash: 
 export default function AccountsScreen() {
   const { palette } = useTheme();
   const month = useMonth();
+  const m = useMotion();
   const [showArchived, setShowArchived] = useState(false);
   const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from], `accounts:${month.period.from}`);
   const add = <Button kind="quiet" icon="plus" label="Add" onPress={() => router.push('/account/new')} testID="accounts-add" />;
@@ -48,7 +51,12 @@ export default function AccountsScreen() {
 
   return (
     <SummaryPage header={header} testID="accounts-screen"
-      summary={active.length ? <AccountSummary report={d.report} /> : null}>
+      summary={active.length ? (
+        <View style={{ gap: space.xs }}>
+          <Txt variant="label" tone="inkMuted">Combined balance</Txt>
+          <AnimatedAmount value={sumMinor(active.map(a => d.balances.get(a.id) ?? ZERO))} />
+        </View>
+      ) : null}>
 
       {active.length === 0 ? (
         <View style={styles.start}>
@@ -58,13 +66,13 @@ export default function AccountsScreen() {
         </View>
       ) : (
         <>
-          <SectionHead title="Yours" />
-          {active.map((a) => {
+          <SectionHead title="Balances" trailing={<Button kind="quiet" label="Insights" icon="bars" onPress={() => router.push('/analytics')} />} />
+          {active.map((a, index) => {
             const act = d.activity.get(a.id);
             const inst = a.institutionId ? d.lookups.institutions.get(a.institutionId) : undefined;
             const phones = d.links.filter((l) => l.accountId === a.id).length;
             return (
-              <View key={a.id}>
+              <Animated.View key={a.id} entering={m.rise(index)} style={[styles.surface, { backgroundColor: palette.raised, borderColor: palette.rule }]}>
                 <Tap
                   accessibilityRole="button"
                   accessibilityHint="Opens account"
@@ -74,7 +82,7 @@ export default function AccountsScreen() {
                   style={styles.row}
                   testID={`account-row-${a.id}`}
                 >
-                  <Spot subject={a.kind === 'bank_account' ? 'bank' : a.kind === 'other' ? 'wallet' : a.kind} size={40} />
+                  <ProviderMark id={a.institutionId} size={40} />
                   <View style={styles.flex}>
                     <Txt variant="bodyStrong" numberOfLines={1}>
                       {a.name}
@@ -93,17 +101,14 @@ export default function AccountsScreen() {
                   </View>
                   <View style={styles.right}>
                     <Txt variant="amount" numberOfLines={1} adjustsFontSizeToFit>{formatMinor(d.balances.get(a.id) ?? ZERO)}</Txt>
-                    <Txt variant="meta" tone="inkMuted">
-                      recorded balance
-                    </Txt>
+
                   </View>
                 </Tap>
-                <Rule />
-              </View>
+              </Animated.View>
             );
           })}
           <Txt variant="caption" tone="inkMuted" style={styles.note}>
-            Balances are your opening balance plus what Kharcha has recorded, not a live bank balance.
+            Based on recorded transactions and opening balances.
           </Txt>
         </>
       )}
@@ -121,9 +126,7 @@ export default function AccountsScreen() {
           </View>
         ))
       )}
-      <Txt variant="caption" tone="inkMuted" style={styles.note}>
-        A SIM receiving a bank’s messages does not prove the account is yours. Kharcha only counts accounts you added.
-      </Txt>
+
 
       {archived.length > 0 ? (
         <>
@@ -148,6 +151,7 @@ const styles = StyleSheet.create({
   title: { fontSize: 30, lineHeight: 38, flexShrink: 1 },
   start: { paddingTop: space.xl, gap: space.md },
   flex: { flex: 1, gap: 2 },
+  surface: { paddingHorizontal: space.md, marginBottom: space.sm, borderRadius: 20, borderWidth: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   right: { maxWidth: '47%', alignItems: 'flex-end' },
   phone: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 40 },
