@@ -50,7 +50,7 @@ export interface InstitutionSender {
 }
 
 // ---------------------------------------------------------------------------
-// Observations (sanitized; the raw SMS or notification is never stored)
+// Observations (sanitized; source text lives separately in the native archive)
 // ---------------------------------------------------------------------------
 
 /**
