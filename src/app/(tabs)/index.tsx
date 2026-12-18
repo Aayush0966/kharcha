@@ -13,6 +13,7 @@ import { HomeStacks } from '../../features/stacks/HomeStacks';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
+import { surfaceTransition, THEME_MS } from '../../theme/transition';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -127,6 +128,17 @@ export default function OverviewScreen() {
   const { setAppearance } = useAppState();
   const snack = useSnack();
   const motion = useMotion();
+  const turn = useSharedValue(mode === 'dark' ? 1 : 0);
+  useEffect(() => {
+    const value = mode === 'dark' ? 1 : 0;
+    turn.set(motion.reduced ? value : withTiming(value, { duration: THEME_MS }));
+  }, [mode, motion.reduced, turn]);
+  const still = motion.reduced;
+  const orbit = useAnimatedStyle(() => still ? { transform: [] } : ({
+    transform: [{ rotate: `${(turn.get() - (mode === 'dark' ? 1 : 0)) * 110}deg` },
+      { scale: 1 - Math.sin(Math.PI * turn.get()) * 0.25 }],
+  }));
+  const blend = !motion.reduced && surfaceTransition;
   const [hidden, setHidden] = useState(false);
   const [breakdown, setBreakdown] = useState(false);
   if (q.status !== 'ready') return (
@@ -141,14 +153,14 @@ export default function OverviewScreen() {
   const compact = width / fontScale < 315;
   return (
     <Screen padded={false} testID="overview-screen">
-      <View style={{ backgroundColor: skyColor(mode === 'dark') }}>
+      <Animated.View style={[blend, { backgroundColor: skyColor(mode === 'dark') }]}>
         <View style={styles.hero}>
           <View style={styles.row}>
             <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
             <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.brand]}>Kharcha</Txt>
             <Tap accessibilityRole="button" accessibilityLabel="Switch theme" style={[styles.icon, { backgroundColor: palette.raised }]}
               onPress={() => void setAppearance(mode === 'dark' ? 'light' : 'dark').catch(() => snack('Theme could not be saved'))}>
-              <Icon name={mode === 'dark' ? 'sun' : 'moon'} color={palette.ink} size={20} />
+              <Animated.View style={orbit}><Icon name={mode === 'dark' ? 'sun' : 'moon'} color={palette.ink} size={20} /></Animated.View>
             </Tap>
             <Tap accessibilityRole="button" accessibilityLabel="Event log" style={[styles.icon, { backgroundColor: palette.raised }]} onPress={() => router.push('/events')}>
               <Icon name="bell" color={palette.ink} size={20} />
@@ -166,9 +178,9 @@ export default function OverviewScreen() {
               const income = direction === 'down';
               return (
                 <View key={direction} style={[styles.row, !compact && styles.flex]}>
-                  <View style={[styles.flow, { backgroundColor: income ? palette.accentTint : palette.reviewTint }]}>
+                  <Animated.View style={[blend, styles.flow, { backgroundColor: income ? palette.accentTint : palette.reviewTint }]}>
                     <Icon name={direction} color={income ? palette.accent : palette.review} size={17} />
-                  </View>
+                  </Animated.View>
                   <View style={styles.flex}>
                     <Txt variant="caption" tone="inkSoft">{income ? 'In' : 'Spent'} · {monthName}</Txt>
                     <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit testID={income ? 'month-income' : 'month-total'}>
@@ -181,8 +193,8 @@ export default function OverviewScreen() {
           </Animated.View>
         </View>
         <Lakeside />
-      </View>
-      <Animated.View entering={motion.rise(2)} style={[styles.sheet, { backgroundColor: palette.paper }]}>
+      </Animated.View>
+      <Animated.View entering={motion.rise(2)} style={[blend, styles.sheet, { backgroundColor: palette.paper }]}>
         <View style={[styles.row, compact && styles.vertical]}>
           <View style={!compact && styles.flex}><SmsStatusLine smsCount={d.coverage.reduce((n,c) => n+c.smsCount,0)} manualOnly={!accounts.length} /></View>
           <Tap accessibilityRole="button" onPress={() => router.push('/review')} style={[styles.review, { backgroundColor: d.pending ? palette.reviewTint : palette.accentTint }]}>

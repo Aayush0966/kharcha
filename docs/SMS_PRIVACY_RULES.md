@@ -5,7 +5,7 @@ one is a bug, whatever else it fixes.
 
 ## 1. Permissions
 
-- Declared: `READ_SMS` (user-started import of past alerts) and `RECEIVE_SMS`
+- Declared: `READ_SMS` (manual imports and background recovery) and `RECEIVE_SMS`
   (new alerts). Nothing else from the SMS group.
 - Blocked in `app.config.ts`: `SEND_SMS`, `WRITE_SMS`, `RECEIVE_MMS`,
   `RECEIVE_WAP_PUSH`, contacts, call log, and more.
@@ -20,14 +20,10 @@ one is a bug, whatever else it fixes.
 
 ## 2. Raw text
 
-- Raw message text exists only in memory, inside
-  `SmsPipeline.process` on the device, for the time it takes to parse one
-  message.
-- It is never written to disk, a database, a queue, a log, a crash report or
-  a preference.
-- It is never sent to React Native. The bridge carries only the sanitized
-  envelope defined in `src/parser/contract.ts`, and the validator rejects
-  unknown keys.
+- Eligible payment SMS and notification text are encrypted with AES-GCM
+  using an Android Keystore key in no-backup storage. Never log source text.
+- The ledger receives sanitized envelopes. Only the explicit Review action
+  retrieves one unmatched alert for local display.
 - It is never uploaded. Kharcha has no server and production builds block
   `INTERNET`.
 - No external AI or LLM API is called, for parsing or anything else.
@@ -43,7 +39,7 @@ one is a bug, whatever else it fixes.
 - Messages from personal numbers (7+ digit senders) are not parsed at all.
 - OTPs, PINs, passwords and verification codes: the whole message is dropped.
 - Promotions, failed payments and pending payments: dropped.
-- Anything the parser cannot read confidently as a financial alert: dropped.
+- Unmatched financial candidates go to Review without changing balances.
 
 ## 4. What is kept from a financial alert
 
@@ -57,11 +53,14 @@ the SIM, as a routing hint.
 
 ## 5. Background work
 
-- The receiver does not hold raw text in a retry queue. It parses at once and
-  queues only the sanitized envelope, encrypted with AES-GCM under an Android
-  Keystore key, in `noBackupFilesDir`.
-- An unreadable queue file stops draining without deleting the queued data.
-- The importer stores only a checkpoint (date and row id), never text.
+- The source and any pending envelope are sealed together before delivery.
+  Acknowledgement updates delivery state and keeps the source. A rejected
+  envelope goes to Review. The legacy queue remains readable during upgrades.
+- Enabled sources are checked on foreground and by a persisted periodic job
+  requested every 15 minutes. Android may defer it. SMS checks overlap by
+  30 minutes, extend to at least 24 hours daily and on first setup, and
+  preserve longer gaps. Explicit history import has its own cursor.
+- Only currently active notifications can be recovered on reconnect.
 
 ## 6. Logs
 
@@ -76,7 +75,7 @@ sender, no amount, no reference.
   it on every message. The app switches tracking off on the next foreground
   and says why.
 - **Forget a sender:** future messages from it are ignored unless it is a sender ID of one of your banks; past records stay.
-- **Erase everything:** deletes the database and its key, the native queue,
+- **Erase everything:** deletes the database and its key, the native archive and its key, the legacy queue,
   the import checkpoint and the tracking switch.
 
 ## 8. Fixtures and git
@@ -115,16 +114,11 @@ The same rules apply to notifications, with these additions.
   text. Pictures, actions, people, conversation messages and other extras are
   never touched. Notifications are never cancelled, snoozed or changed.
 - **Same gates.** OTP/PIN, failed, pending and promotional text is dropped by
-  the shared parser. Text that cannot be parsed safely is discarded, never
-  kept for later. Notifications Android redacts (for example OTPs on newer
-  versions) are not worked around.
-- **Kept.** The same sanitized event as an SMS, plus the package name,
-  provider id and a keyed source fingerprint. Raw notification text never
-  reaches JavaScript, the queue, the database or logs.
-- **Repeats.** A small no-backup preference set holds keyed fingerprints of
-  recently queued notifications (3 days, at most 300) and outcome counters.
-- **No extra surfaces.** No accessibility service, screen capture, VPN or
-  network interception, polling, or permanent foreground service.
+  the shared parser. Android redaction is respected.
+- **Kept.** Eligible notification text and metadata use the same encrypted
+  archive as SMS. Pending ledger envelopes contain only sanitized fields.
+  Unrecognized payment alerts remain available for manual review.
+- **Repeats.** A keyed source ID prevents re-enqueuing the same alert.
 - **Control.** Switching notification tracking off disables the listener
   component; anything already recorded stays. Erase-all also clears
   selections, pins and counters. Notification access itself can only be

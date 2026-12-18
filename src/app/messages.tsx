@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 
+import { CaptureStatus } from '../features/CaptureHealth';
 import { shortDate } from '../domain/time';
 import { loadMessages, type SourceProvider } from '../features/loaders';
 import { NotificationPanel } from '../features/notifications/NotificationPanel';
@@ -85,7 +86,7 @@ function ImportPanel() {
             </View>
           ) : null}
           <Txt variant="caption" tone="inkMuted">
-            {`${s.accepted} financial alerts found · ${s.ignored} other messages skipped (not kept)`}
+            {`${s.accepted} financial alerts found · ${s.ignored} outside the ledger`}
             {syncing ? ' · recording…' : ''}
           </Txt>
           <View style={styles.actions}>
@@ -229,7 +230,7 @@ export default function MessagesScreen() {
           <View style={styles.switchRow}>
             <View style={styles.flex}>
               <Txt variant="body">Bank SMS</Txt>
-              <Txt variant="caption" tone="inkMuted">{sms.tracking ? 'Listening for payments' : 'Off'}</Txt>
+              <Txt variant="caption" tone="inkMuted">{sms.tracking ? 'New alerts and inbox recovery' : 'Off'}</Txt>
             </View>
             <Switch
               value={sms.tracking}
@@ -248,6 +249,7 @@ export default function MessagesScreen() {
       </Card>
       <SectionHead title="Capture history" />
       <Card>
+        <CaptureStatus expanded={advanced} />
         <AppLogButton />
         <Rule />
         {(access.kind === 'granted' || access.kind === 'partial') && (
@@ -349,7 +351,7 @@ export default function MessagesScreen() {
 
           <SectionHead title="Privacy" />
           <Txt variant="body" tone="inkSoft">
-            Message and notification text, OTPs, PINs, personal conversations and promotions are never stored, logged or uploaded. Only sanitized fields reach the app, encrypted on this phone.
+            Eligible payment alerts stay encrypted on this phone until you erase all data. Kharcha filters personal messages, OTPs, PINs and promotions.
           </Txt>
           <Button kind="quiet" icon="shield" label="How your data is kept" onPress={() => router.push('/privacy')} />
           <Fact term="Parser" value={q.data.parserVersion ?? 'Not in this build'} mono />

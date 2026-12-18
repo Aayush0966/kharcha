@@ -3,6 +3,7 @@ import { StyleSheet, TextInput, useWindowDimensions, View, type TextStyle } from
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { formatMinor, type Minor } from '../domain/money';
+import { inkTransition } from '../theme/transition';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { type TypeVariant } from '../theme/typography';
@@ -79,7 +80,7 @@ export function AnimatedAmount({
           accessibilityLabel={exact}
           defaultValue={exact}
           animatedProps={animatedProps}
-          style={[base, styles.input, { fontSize: size, color: color ?? base.color }]}
+          style={[inkTransition, base, styles.input, { fontSize: size, color: color ?? base.color }]}
         />
       ) : (
         <Txt variant={variant} color={color} numberOfLines={1} adjustsFontSizeToFit testID={testID}>

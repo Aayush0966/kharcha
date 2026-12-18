@@ -154,8 +154,10 @@ export function SmsProvider({ children }: { children: ReactNode }) {
       const ok = await drain();
       if (!live) return;
       clearTimeout(retry);
-      if (nativeSmsAvailable && !ok && attempt < 3) {
-        retry = setTimeout(() => void flush(attempt + 1), 2000 * 2 ** attempt);
+      if (nativeSmsAvailable && !ok) {
+        // Retain failed events across restarts and keep retrying while alive.
+        const next = Math.min(6, attempt + 1);
+        retry = setTimeout(() => void flush(next), Math.min(120_000, 2000 * 2 ** attempt));
       }
     };
     const refreshAndDrain = async () => {

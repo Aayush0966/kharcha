@@ -18,8 +18,8 @@ import { BUILD_PROBLEM_TEXT, isRestricted, notificationBuildProblem, RESTRICTED_
 export const OUTCOME_LABEL: Record<NotificationOutcome, string> = {
   processed: 'Financial notification processed',
   duplicate: 'Repeat of one already recorded',
-  ignored: 'Not a completed payment (skipped, not kept)',
-  unsupported_format: 'Unsupported notification format (skipped, not kept)',
+  ignored: 'No payment recorded',
+  unsupported_format: 'Unrecognized payment format',
   redacted: 'Notification text was hidden or empty',
   rejected_source: 'App could not be verified (skipped, not read)',
 };
@@ -82,9 +82,9 @@ export function NotificationPanel({ reviewCount, expanded = true }: { reviewCoun
 
   return (
     <View style={styles.block}>
-      {!s.accessGranted && (
+      {(!s.accessGranted || !s.trackingEnabled) && (
         <Txt variant="caption" tone="inkSoft">
-          Android grants access to all notifications. Kharcha reads only linked financial apps and discards raw text and OTPs.
+          Android grants access to all notifications. Kharcha encrypts eligible alert text from linked financial apps on this phone. OTPs are filtered out.
         </Txt>
       )}
 
