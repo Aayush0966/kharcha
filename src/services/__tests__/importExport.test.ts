@@ -2,7 +2,7 @@ import { ingestEvent } from '../../engine/ingest';
 import { bankAndWallet } from '../../test-support/seed';
 import { DAY, parseLocalDate, startOfDayNpt } from '../../domain/time';
 import type { EngineContext } from '../../engine/context';
-import { rowsFromCsv, type ImportRow } from '../../import/statement';
+import { parseStatementCsv, rowsFromCsv, type ImportRow } from '../../import/statement';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
@@ -104,7 +104,7 @@ test('a statement matches a captured SMS by full reference, without adding an en
   const rows = [{ ...row('2026-12-12', 63000, 'debit', 'IBFT/DEMO-2026/79236/ONUS'), occurredAt: NOW + DAY }];
   const plan = await matchStatement(ctx, bank.id, rows);
   expect(plan.get(0)).toEqual({ kind: 'sms', transactionId: result.transactionId, confirmed: false });
-  expect(await commitStatement(ctx, bank.id, rows, [true], plan, 'bank.pdf')).toEqual({ count: 0, saved: 1 });
+  expect(await commitStatement(ctx, bank.id, rows, [true], plan, 'bank.pdf')).toEqual({ count: 0, saved: 1, skippedDuplicates: 0, openingsApplied: 0 });
   expect(await r.transactions.find({ accountId: bank.id })).toEqual([expect.objectContaining({ note: 'Keep my edit', statementAt: rows[0]!.occurredAt })]);
   expect(await r.observations.forTransaction(result.transactionId)).toEqual([expect.objectContaining({
     reference: alert.reference, recipientPhone: alert.recipientPhone,
@@ -168,4 +168,88 @@ test('equal shop debit and unrelated credit without transfer evidence do not lin
   const txs = await repos(ctx.db).transactions.find({});
   expect(txs.filter((t) => t.transferId)).toHaveLength(0);
   await ctx.db.close();
+});
+
+test('boss-shaped export imports in one file: accounts created, fee pair linked, balances restored, reimport duplicates skipped', async () => {
+  const header = 'Date,Account,Direction,Amount,Flow,Category,Counterparty,Note,Source,Opening Balance,Closing Balance,Opening Date';
+  const lines = [header];
+  const opening: Record<string, string> = {
+    'Global IME Bank': '1000.00', 'Laxmi Sunrise Bank': '50000.00', eSewa: '0.00', Khalti: '2000.00',
+  };
+  const push = (date: string, account: string, direction: string, amount: string, flow: string, category: string, counterparty: string, source = 'manual') =>
+    lines.push([date, account, direction, amount, flow, category, counterparty, 'note', source, opening[account], '0.00', ''].join(','));
+  // Global IME: 29 rows (28 payments + the fee-pair credit leg).
+  for (let i = 0; i < 28; i++) {
+    push(`2026-12-${String(1 + (i % 18)).padStart(2, '0')} 12:00`, 'Global IME Bank',
+      i % 7 === 0 ? 'credit' : 'debit', `${100 + i}.00`, i % 7 === 0 ? 'income' : 'expense',
+      i % 7 === 0 ? 'Other income' : 'Groceries', `PAYEE-${i}`);
+  }
+  push('2026-12-07 12:00', 'Global IME Bank', 'credit', '14649.00', 'internal_transfer', 'Transfer between my accounts', 'FPS:IBFT:2103218316:6100:G LXBLNPKA-25717');
+  // Laxmi Sunrise: 8 rows (6 payments + fee-pair debit + wallet debit).
+  for (let i = 0; i < 6; i++) {
+    push(`2026-12-0${i + 1} 12:00`, 'Laxmi Sunrise Bank', 'debit', `${200 + i}.00`, 'expense', 'Misc', `LAXMI-${i}`);
+  }
+  push('2026-12-07 14:36', 'Laxmi Sunrise Bank', 'debit', '14659.00', 'internal_transfer', 'Transfer between my accounts', 'IBFT/257174997/GLBBN');
+  push('2026-12-09 18:45', 'Laxmi Sunrise Bank', 'debit', '900.00', 'internal_transfer', 'Transfer between my accounts', 'ESEWA');
+  // eSewa: 3 internal legs. Khalti: 3 internal legs.
+  push('2026-12-09 18:45', 'eSewa', 'credit', '900.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+  push('2026-12-16 12:00', 'eSewa', 'credit', '1000.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+  push('2026-12-17 12:00', 'eSewa', 'debit', '1000.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+  push('2026-12-12 12:00', 'Khalti', 'credit', '200.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+  push('2026-12-16 12:00', 'Khalti', 'credit', '1500.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+  push('2026-12-17 12:00', 'Khalti', 'credit', '1500.00', 'internal_transfer', 'Transfer between my accounts', '', 'inferred');
+
+  const parsed = parseStatementCsv(lines.join('\n'));
+  expect(parsed.rows).toHaveLength(43);
+  expect(parsed.skipped).toBe(0);
+
+  const { ctx, accountId } = await setup();
+  const include = parsed.rows.map(() => true);
+  const first = await commitStatement(ctx, accountId, parsed.rows, include, new Map(), 'kharcha.csv', undefined, undefined, parsed.accounts);
+  expect(first).toMatchObject({ count: 43, skippedDuplicates: 0, openingsApplied: 3 });
+
+  const r = repos(ctx.db);
+  const accounts = await r.accounts.listAll();
+  const byName = new Map(accounts.map((a) => [a.name, a]));
+  for (const name of Object.keys(opening)) expect(byName.has(name)).toBe(true);
+  const txs = await r.transactions.find({});
+  expect(txs).toHaveLength(43);
+  // Categories and remarks survive.
+  expect(txs.some((t) => t.counterparty === 'PAYEE-1')).toBe(true);
+  const categories = await r.categories.list();
+  const groceries = categories.find((c) => c.name === 'Groceries');
+  expect(txs.filter((t) => t.categoryId === groceries?.id).length).toBeGreaterThan(0);
+  // Fee pair is one linked transfer with Rs 10 fee.
+  const pair = txs.filter((t) => t.amountMinor === 1465900 || t.amountMinor === 1464900);
+  expect(pair).toHaveLength(2);
+  expect(pair[0]!.transferId).toBeTruthy();
+  expect(pair[0]!.transferId).toBe(pair[1]!.transferId);
+  expect(await r.transfers.get(pair[0]!.transferId!)).toMatchObject({ amountMinor: 1464900, feeMinor: 1000 });
+  // Opening balances restored (eSewa opening was zero, so not counted).
+  expect(byName.get('Laxmi Sunrise Bank')?.openingBalanceMinor).toBe(5000000);
+  expect(byName.get('Global IME Bank')?.openingBalanceMinor).toBe(100000);
+  const balancesBefore = new Map<string, number>();
+  for (const name of Object.keys(opening)) {
+    balancesBefore.set(name, await accountBalance(ctx, byName.get(name)!.id));
+  }
+
+  // Reimport over existing data: everything is a duplicate, nothing added.
+  const matches = await matchStatement(ctx, accountId, parsed.rows);
+  const second = await commitStatement(ctx, accountId, parsed.rows, include, matches, 'kharcha.csv', undefined, undefined, parsed.accounts);
+  expect(second).toMatchObject({ count: 0, skippedDuplicates: 43, openingsApplied: 0 });
+  expect(await r.transactions.find({})).toHaveLength(43);
+
+  // Export again and restore into a fresh phone: balances match.
+  const { csv } = await exportCsv(ctx);
+  const reparsed = parseStatementCsv(csv);
+  const fresh = await setup();
+  const restored = await commitStatement(fresh.ctx, fresh.accountId, reparsed.rows,
+    reparsed.rows.map(() => true), new Map(), 'kharcha.csv', undefined, undefined, reparsed.accounts);
+  expect(restored).toMatchObject({ count: 43 });
+  const freshAccounts = new Map((await repos(fresh.ctx.db).accounts.listAll()).map((a) => [a.name, a]));
+  for (const name of Object.keys(opening)) {
+    expect(await accountBalance(fresh.ctx, freshAccounts.get(name)!.id)).toBe(balancesBefore.get(name));
+  }
+  await ctx.db.close();
+  await fresh.ctx.db.close();
 });

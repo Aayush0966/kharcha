@@ -1,5 +1,5 @@
 import { formatLocalDate } from '../../domain/time';
-import { parseAmount, parseCsv, readDate, readStatementBalances, rowsFromCsv, rowsFromStatementText } from '../statement';
+import { parseAmount, parseCsv, parseStatementCsv, readDate, readStatementBalances, rowsFromCsv, rowsFromStatementText } from '../statement';
 
 const day = (at: number) => formatLocalDate(at);
 
@@ -82,12 +82,31 @@ test('a PDF with a zero credit placeholder retains its debit and ignores an ambi
   expect(rows).toMatchObject([{ amountMinor: 50000, uncertain: true }]);
 });
 
-test('mixed accounts cannot silently merge, and transfers cannot turn into ordinary payments', () => {
-  const header = 'Date,Account,Direction,Amount,Flow\n';
-  const a = '2026-12-01,Wallet,debit,200,internal_transfer\n';
-  const b = '2026-12-02,Bank,credit,200,income\n';
-  expect(() => rowsFromCsv(header + a + b)).toThrow('one account');
-  expect(rowsFromCsv(header + a)).toEqual([]);
+test('Kharcha export round-trips: multi-account, internal transfers and balances', () => {
+  const csv = [
+    'Date,Account,Direction,Amount,Flow,Category,Counterparty,Note,Source,Opening Balance,Closing Balance,Opening Date',
+    '2026-12-07 14:36,Laxmi Sunrise Bank,debit,14659.00,internal_transfer,Transfer between my accounts,IBFT/257174997/GLBBN,Transfer to Global IME Bank,inferred,50000.00,35341.00,2026-12-01',
+    '2026-12-07 12:00,Global IME Bank,credit,14649.00,internal_transfer,Transfer between my accounts,FPS:IBFT:2103218316,Imported,manual,1000.00,15649.00,',
+    '2026-12-09 18:45,eSewa,credit,900.00,internal_transfer,Transfer between my accounts,,,inferred,0.00,900.00,',
+    '2026-12-09 18:45,Khalti,debit,900.00,internal_transfer,Transfer between my accounts,,,inferred,2000.00,1100.00,',
+    '2026-12-01 00:00,Cash,credit,0.00,opening_balance,,,Opening balance,manual,750.00,750.00,2026-11-01',
+  ].join('\n');
+  const parsed = parseStatementCsv(csv);
+  expect(parsed.skipped).toBe(0);
+  expect(parsed.rows).toHaveLength(4);
+  expect(parsed.rows.map((r) => [r.sourceAccount, r.flow, r.amountMinor])).toEqual([
+    ['Laxmi Sunrise Bank', 'internal_transfer', 1465900],
+    ['Global IME Bank', 'internal_transfer', 1464900],
+    ['eSewa', 'internal_transfer', 90000],
+    ['Khalti', 'internal_transfer', 90000],
+  ]);
+  expect(parsed.accounts).toEqual(expect.arrayContaining([
+    expect.objectContaining({ name: 'Laxmi Sunrise Bank', openingMinor: 5000000, closingMinor: 3534100 }),
+    expect.objectContaining({ name: 'Global IME Bank', openingMinor: 100000, closingMinor: 1564900, openingAt: null }),
+    expect.objectContaining({ name: 'Cash', openingMinor: 75000, closingMinor: 75000 }),
+  ]));
+  // A flow contradicting the direction is still not trusted.
+  expect(rowsFromCsv('Date,Account,Direction,Amount,Flow\n2026-12-01,Wallet,debit,200,income')).toEqual([]);
 });
 
 test('PDF withdrawal and deposit columns decide direction even when balances cannot', () => {

@@ -15,6 +15,10 @@ export interface ImportRow {
   category?: string;
   note?: string;
   sourceAccount?: string;
+  /** Flow from a Kharcha export; absent for bank statements. */
+  flow?: 'expense' | 'income' | 'internal_transfer' | 'refund' | 'reversal' | 'excluded';
+  /** Capture/source label from a Kharcha export (manual, inferred, sms…). */
+  source?: string;
   /** Nepal time, defaulting to noon for date-only records. */
   occurredAt: number;
   description: string;
@@ -135,7 +139,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'remarks' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance' | 'reference';
+type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'remarks' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance' | 'reference' | 'source' | 'openingBalance' | 'closingBalance' | 'openingDate';
 
 const HEADERS: [Column, RegExp][] = [
   ['account', /^account$/],
@@ -146,7 +150,11 @@ const HEADERS: [Column, RegExp][] = [
   ['credit', /^(?:credit|deposit|deposits|cr|paid in|money in|credit amount|deposit amount)(?:\s*\(.*\))?$/],
   ['amount', /^(?:amount|transaction amount|amt)(?:\s*\(.*\))?$/],
   ['type', /^(?:type|direction|dr\s*\/\s*cr|debit\s*\/\s*credit|transaction type)$/],
-  ['balance', /^(?:balance|running balance|closing balance)(?:\s*\(.*\))?$/],
+  ['openingBalance', /^opening balance(?:\s*\(.*\))?$/],
+  ['closingBalance', /^closing balance(?:\s*\(.*\))?$/],
+  ['openingDate', /^opening date(?:\s*\(.*\))?$/],
+  ['source', /^source$/],
+  ['balance', /^(?:balance|running balance)(?:\s*\(.*\))?$/],
   ['remarks', /^(?:remarks?|transaction remarks?|narration|purpose)$/],
   ['description', /^(?:description|particulars|details|payee|counterparty|merchant|transaction details)$/],
   ['reference', /^(?:reference(?:\s*(?:id|no\.?|number))?|(?:transaction|txn)\s+id)$/],
@@ -184,27 +192,48 @@ function checkLimit(rows: ImportRow[]) {
   if (rows.length >= MAX_ROWS) throw new Error(`Split the statement into files of up to ${MAX_ROWS} transactions.`);
 }
 
+export interface CsvAccountBalance {
+  name: string;
+  openingMinor: number | null;
+  closingMinor: number | null;
+  openingAt: number | null;
+}
+
 export function parseStatementCsv(text: string) {
   const rows: ImportRow[] = [];
   let skipped = 0;
   const records = parseCsv(text);
   const headerAt = records.slice(0, 30).findIndex((r) => mapHeader(r) !== null);
-  if (headerAt < 0) return { rows, skipped };
+  if (headerAt < 0) return { rows, skipped, accounts: [] as CsvAccountBalance[] };
   const col = mapHeader(records[headerAt]!)!;
   const get = (r: string[], c: Column) => (col[c] === undefined ? '' : (r[col[c]!] ?? '').trim());
-  const accounts = new Set<string>();
-  const hasFlow = col.flow !== undefined;
+  const accountBalances = new Map<string, CsvAccountBalance>();
+  const noteAccount = (name: string, r: string[]) => {
+    if (!name) return;
+    const opening = parseAmount(get(r, 'openingBalance'));
+    const closing = parseAmount(get(r, 'closingBalance'));
+    const openingDate = readDate(normalizeDigits(get(r, 'openingDate')));
+    if (opening === null && closing === null && !openingDate) return;
+    const prev = accountBalances.get(name.toLowerCase());
+    accountBalances.set(name.toLowerCase(), {
+      name,
+      openingMinor: prev?.openingMinor ?? opening,
+      closingMinor: prev?.closingMinor ?? closing,
+      openingAt: prev?.openingAt ?? (openingDate ? startOfDayNpt(openingDate.at) : null),
+    });
+  };
   let prevBalance: number | null = null;
   for (const r of records.slice(headerAt + 1)) {
     const stamp = normalizeDigits(get(r, 'date'));
     const date = readDate(stamp);
     const sourceAccount = get(r, 'account');
-    if (date && sourceAccount) accounts.add(sourceAccount);
+    if (date && sourceAccount) noteAccount(sourceAccount, r);
     if (!date || r.length !== records[headerAt]!.length) {
       skipped++;
       prevBalance = null;
       continue;
     }
+    if (get(r, 'flow').toLowerCase() === 'opening_balance') continue; // account meta, captured above
     const debit = parseAmount(get(r, 'debit'));
     const credit = parseAmount(get(r, 'credit'));
     const amount = parseAmount(get(r, 'amount'));
@@ -240,12 +269,18 @@ export function parseStatementCsv(text: string) {
       continue;
     }
     prevBalance = balance;
-    // A transfer or linked refund cannot be reconstructed as a standalone expense or income.
-    const flow = get(r, 'flow').toLowerCase();
-    if (hasFlow && flow !== (direction === 'debit' ? 'expense' : 'income')) {
+    // Kharcha exports carry their flow, so transfers, refunds and excluded
+    // rows round-trip instead of turning into ordinary payments. A flow that
+    // contradicts the direction is not trusted.
+    const flowRaw = get(r, 'flow').toLowerCase();
+    const flow = (['expense', 'income', 'internal_transfer', 'refund', 'reversal', 'excluded'] as const)
+      .find((f) => f === flowRaw);
+    if (flowRaw && !flow) {
       skipped++;
       continue;
     }
+    if (flow === 'expense' && direction !== 'debit') { skipped++; continue; }
+    if (flow === 'income' && direction !== 'credit') { skipped++; continue; }
     const time = /^\s+([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(stamp.slice(date.length));
     const occurredAt = time ? date.at + (Number(time[1]) - 12) * HOUR + Number(time[2]) * MINUTE : date.at;
     checkLimit(rows);
@@ -256,10 +291,12 @@ export function parseStatementCsv(text: string) {
       ...(time ? { hasTime: true } : {}), ...(balance !== null ? { balanceMinor: balance } : {}),
       ...(get(r, 'reference') ? { reference: get(r, 'reference').slice(0, 64) } : {}),
       category: get(r, 'category') || undefined, note: get(r, 'note') || undefined, sourceAccount: sourceAccount || undefined,
+      ...(flow ? { flow } : {}), ...(get(r, 'source') ? { source: get(r, 'source') } : {}),
     });
   }
-  if (accounts.size > 1) throw new Error('Choose a CSV for just one account. Export each account separately to import it.');
-  return { rows, skipped };
+  // Multi-account files (Kharcha's own export) keep every row; the importer
+  // routes each row by its Account column.
+  return { rows, skipped, accounts: [...accountBalances.values()] };
 }
 
 // -- PDF text ----------------------------------------------------------------------
