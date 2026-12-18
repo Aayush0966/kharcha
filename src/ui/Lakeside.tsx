@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Path, SvgXml } from 'react-native-svg';
 
+import { fadeTransition } from '../theme/transition';
 import { useTheme } from '../theme/ThemeProvider';
 
 const dawn = {
@@ -37,17 +38,24 @@ ${Array.from({length:16},(_,i)=>'<use href="#fir" transform="translate('+(403-i*
 const skies = { light: illustration(dawn), dark: illustration(night) };
 export const skyColor = (dark: boolean) => dark ? night.sky : dawn.sky;
 
-// Keep the landscape static. Only the little boat moves, once per mount.
+// Parse each landscape once. Switching mode only changes the night layer's
+// opacity, so the trees, sky and lake blend without rebuilding the SVG.
+const Landscape = memo(function Landscape({ dark }: { dark: boolean }) {
+  return <SvgXml xml={dark ? skies.dark : skies.light} width="100%" height="100%" />;
+});
 export const Lakeside = memo(function Lakeside() {
   const { mode, reducedMotion } = useTheme();
   const drift = useSharedValue(0);
   useEffect(() => {
-    drift.set(reducedMotion ? 0 : withTiming(26, { duration: 9000 }));
-  }, [drift, reducedMotion]);
+    drift.set(reducedMotion ? 0 : withTiming(mode === 'dark' ? -20 : 26, { duration: 9000 }));
+  }, [drift, reducedMotion, mode]);
   const boat = useAnimatedStyle(() => ({ transform: [{ translateX: drift.get() }] }));
   return (
     <View pointerEvents="none" importantForAccessibility="no-hide-descendants" style={styles.frame}>
-      <SvgXml xml={skies[mode]} width="100%" height="100%" />
+      <Landscape dark={false} />
+      <Animated.View style={[StyleSheet.absoluteFill, !reducedMotion && fadeTransition, { opacity: mode === 'dark' ? 1 : 0 }]}>
+        <Landscape dark />
+      </Animated.View>
       <Animated.View style={[styles.boat, boat]}>
         <Svg width={33} height={17} viewBox="215 284 33 17">
           <Path d="M217 294q14 4 29-1l-5 5h-19Z" fill="#744634" />
