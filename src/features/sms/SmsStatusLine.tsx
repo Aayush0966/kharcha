@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
+import { useCaptureHealth } from '../CaptureHealth';
 import { useNotificationTracking } from '../../state/NotificationProvider';
 import { useSms } from '../../state/SmsProvider';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -16,6 +17,7 @@ import { Txt } from '../../ui/Text';
 export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manualOnly: boolean }) {
   const { palette } = useTheme();
   const { available, tracking, importState, syncing, pausedByRevocation } = useSms();
+  const { health, attention } = useCaptureHealth();
   const notifications = useNotificationTracking();
   const active = notifications.state.kind === 'active';
   let text: string;
@@ -29,9 +31,12 @@ export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manu
     text = `${source} on · ${smsCount} recorded from alerts in this period`;
   } else if (notifications.status?.trackingEnabled) text = 'Notification tracking needs attention. Check access and linked apps.';
   else text = manualOnly ? 'Set up automatic tracking for bank and wallet payments.' : 'Automatic tracking is off.';
-  const alert = pausedByRevocation || !!notifications.sourceError ||
+  if (attention) text = 'Alert recovery needs attention.';
+  else if (health?.review) text = health.review + ' alerts need review.';
+  const alert = attention || pausedByRevocation || !!notifications.sourceError ||
     (!!notifications.status?.trackingEnabled && !active);
   const label = alert ? 'Check tracking'
+    : health?.review ? health.review + ' unmatched'
     : importState?.state === 'running' ? 'Scanning SMS…'
     : syncing ? 'Recording…'
     : tracking && active ? 'Tracking active'
@@ -40,8 +45,8 @@ export function SmsStatusLine({ smsCount, manualOnly }: { smsCount: number; manu
     <Tap
       accessibilityRole="button"
       accessibilityLabel={text}
-      accessibilityHint="Opens bank message settings"
-      onPress={() => router.push('/messages')}
+      accessibilityHint={!alert && health?.review ? 'Opens Review' : 'Opens bank message settings'}
+      onPress={() => router.push(!alert && health?.review ? '/review' : '/messages')}
       pressTint
       pressScale={1}
       style={styles.row}

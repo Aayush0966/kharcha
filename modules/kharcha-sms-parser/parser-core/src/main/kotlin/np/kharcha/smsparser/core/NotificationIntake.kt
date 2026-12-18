@@ -6,7 +6,7 @@ fun notificationSender(providerId: String): String = "APP." + providerId.upperca
 /**
  * The text fields copied from one posted app notification, plus the metadata
  * needed to recognise repeats. Like [RawSms] it lives only in memory for one
- * parse; it is never written, logged or sent over the bridge. Images, actions,
+ * parse; only eligible payment text is archived locally. Images, actions,
  * people, conversation messages and every other extra are never copied.
  */
 class RawNotification(
@@ -63,6 +63,10 @@ class NotificationIntake(
     /** Provider id for an approved, user-selected package; null rejects it. */
     private val providerFor: (packageName: String) -> String?,
 ) {
+    // Invoked after source and category checks, once per candidate including
+    // unrecognized inbox lines. Raw content never enters the ledger envelope.
+    var onCandidate: ((String, NotificationObservation?, IgnoreReason?) -> Unit)? = null
+
     /** Returns null if at least one observation was emitted, otherwise the reason. Never any text. */
     fun onNotification(n: RawNotification, emit: (NotificationObservation) -> Unit): IgnoreReason? {
         val providerId = providerFor(n.packageName) ?: return IgnoreReason.SOURCE_NOT_APPROVED
@@ -79,12 +83,17 @@ class NotificationIntake(
             when (val out = parser.parse(RawSms(sender, body, at))) {
                 is ParseOutcome.Accepted -> {
                     val sourceFingerprint = fingerprinter.hmacHex(
-                        "notification-source\n${n.packageName}\n${n.key}\n${n.whenMillis}\n${TextNormalizer.normalize(body)}",
+                        "notification-source\n${n.packageName}\n${n.key}\n${at}\n${TextNormalizer.normalize(body)}",
                     )
-                    emit(NotificationObservation(providerId, n.packageName, sourceFingerprint, BridgeMapper.toMap(out.event)))
+                    val observation = NotificationObservation(providerId, n.packageName, sourceFingerprint, BridgeMapper.toMap(out.event))
+                    onCandidate?.invoke(body, observation, null)
+                    emit(observation)
                     emitted = true
                 }
-                is ParseOutcome.Ignored -> if (firstReason == null) firstReason = out.reason
+                is ParseOutcome.Ignored -> {
+                    onCandidate?.invoke(body, null, out.reason)
+                    if (firstReason == null) firstReason = out.reason
+                }
             }
         }
         return if (emitted) null else firstReason ?: IgnoreReason.NOT_FINANCIAL
@@ -97,7 +106,6 @@ class NotificationIntake(
             "sys", "alarm", "reminder", "event", "location_sharing", "stopwatch", "recommendation",
         )
         private const val MAX_PIECE = 1000
-        private const val MAX_LINES = 8
         private val TRAILING = Regex("[\\s.!?:;,।]+$")
 
         /**
@@ -112,11 +120,11 @@ class NotificationIntake(
             val title = clean(n.title)
             val sub = clean(n.subText)
             val main = clean(n.bigText) ?: clean(n.text)
-            val lines = n.textLines.mapNotNull { clean(it) }.take(MAX_LINES)
+            val lines = n.textLines.mapNotNull { clean(it) }.distinct()
             return when {
                 clean(n.bigText) == null && lines.isNotEmpty() -> lines.mapNotNull { join(title, it, sub) }
                 main != null -> listOfNotNull(join(title, main, sub))
-                else -> emptyList()
+                else -> listOfNotNull(join(title, sub))
             }
         }
 

@@ -29,7 +29,7 @@ internal object SmsDiagnostics {
     val receiver = context.packageManager.getComponentEnabledSetting(ComponentName(context, SmsReceiver::class.java))
     return values + mapOf(
       "receiverEnabled" to (receiver == PackageManager.COMPONENT_ENABLED_STATE_ENABLED),
-      "pending" to runCatching { PendingEventQueue.size(context) }.getOrNull(),
+      "pending" to runCatching { PendingEventQueue.size(context) + CaptureArchive.count(context, "pending") }.getOrNull(),
     )
   }
 

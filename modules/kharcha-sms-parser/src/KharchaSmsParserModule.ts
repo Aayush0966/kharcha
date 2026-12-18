@@ -23,6 +23,15 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
   drainPendingEvents(limit: number): Promise<NativeQueuedEvent[]>;
   ackPendingEvents(ids: string[]): Promise<boolean>;
   pendingEventCount(): Promise<number>;
+  captureHealth?(): Promise<{
+    lastScan: number; scanning: boolean; failed: boolean; lastFailure: number;
+    pending: number; review: number; archived: number; damaged: number;
+    scheduled: boolean; batteryOptimized: boolean;
+  }>;
+  nextCaptureReview?(): Promise<{ id: string; at: number; source: string; body: string } | null>;
+  resolveCapture?(id: string): Promise<void>;
+  dismissCaptureWarning?(at: number): Promise<void>;
+  recoverNow?(): Promise<void>;
   getSmsDiagnostics?(): Promise<NativeSmsDiagnostics>;
   recordSmsDrain?(stored: number, duplicate: number, rejected: number, failed: boolean): Promise<void>;
   clearSmsDiagnostics?(): Promise<void>;

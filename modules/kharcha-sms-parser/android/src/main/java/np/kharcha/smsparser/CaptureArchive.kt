@@ -1,0 +1,175 @@
+package np.kharcha.smsparser
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import np.kharcha.smsparser.core.Gates
+import np.kharcha.smsparser.core.IgnoreReason
+import np.kharcha.smsparser.core.TextNormalizer
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+/**
+ * The sealed source and its ledger delivery state commit together. Acknowledging
+ * an event never removes its evidence. Only the sanitized envelope is drained.
+ * The index contains opaque ids and state, never text, amounts or sender IDs.
+ */
+internal object CaptureArchive {
+  private const val KEY = "kharcha.capture.v1"
+  private var helper: Store? = null
+  private var cachedKey: SecretKey? = null
+  private val money = Regex("""(?i)(?:\b(?:rs|npr|inr|usd)\.?\s*\d|रु\.?\s*\d|\d[\d,.]*\s*(?:NPR|रु)|\b(?:txn|transaction|debit|credit|payment|transfer)\b.*\d)""")
+
+  private class Store(context: Context) : SQLiteOpenHelper(
+    context.applicationContext, File(context.noBackupFilesDir, "capture.db").absolutePath, null, 1
+  ) {
+    override fun onCreate(db: SQLiteDatabase) {
+      db.execSQL("CREATE TABLE captures(id TEXT PRIMARY KEY, state TEXT NOT NULL, payload BLOB NOT NULL)")
+      db.execSQL("CREATE INDEX capture_state ON captures(state)")
+    }
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = error("Unsupported archive version")
+  }
+
+  private fun db(ctx: Context) = (helper ?: Store(ctx).also { helper = it }).writableDatabase
+
+  private fun key(): SecretKey {
+    cachedKey?.let { return it }
+    val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val secret = ks.getKey(KEY, null) as? SecretKey ?: run {
+      check(!ks.containsAlias(KEY))
+      val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+      gen.init(KeyGenParameterSpec.Builder(KEY, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+      gen.generateKey()
+    }
+    cachedKey = secret
+    return secret
+  }
+
+  private fun seal(id: String, data: JSONObject): ByteArray {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, key())
+    check(cipher.iv.size == 12)
+    cipher.updateAAD(id.toByteArray())
+    return cipher.iv + cipher.doFinal(data.toString().toByteArray())
+  }
+
+  private fun open(id: String, bytes: ByteArray): JSONObject {
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
+    cipher.updateAAD(id.toByteArray())
+    return JSONObject(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+  }
+
+  fun eligible(sender: String, body: String): Boolean {
+    if (Gates.isPersonalSender(TextNormalizer.normalizeSender(sender))) return false
+    val normalized = TextNormalizer.normalize(body)
+    return when (Gates.check(normalized)) {
+      null -> true
+      IgnoreReason.NOT_FINANCIAL -> money.containsMatchIn(normalized)
+      else -> false
+    }
+  }
+
+  fun id(channel: String, sender: String, at: Long, text: String) =
+    SmsPipeline.fingerprinter.hmacHex("capture-v1\n$channel\n$sender\n$at\n$text")
+
+  @Synchronized
+  fun save(ctx: Context, id: String, source: JSONObject, envelope: JSONObject?, manual: Boolean = false): Boolean {
+    val db = db(ctx)
+    val old = db.rawQuery("SELECT state FROM captures WHERE id=?", arrayOf(id)).use {
+      if (it.moveToFirst()) it.getString(0) else null
+    }
+    // Automatic checks never reopen a rejected or manually reviewed record.
+    // A deliberate inbox rescan can re-parse with a newer parser.
+    if (old != null && (!manual || envelope == null || old == "pending")) return false
+    val data = source.put("version", 1).put("envelope", envelope)
+    val values = ContentValues().apply {
+      put("state", if (envelope == null) "review" else "pending")
+      put("payload", seal(id, data))
+    }
+    if (old == null) {
+      values.put("id", id)
+      db.insertOrThrow("captures", null, values)
+    } else {
+      check(db.update("captures", values, "id=?", arrayOf(id)) == 1)
+    }
+    return true
+  }
+
+  @Synchronized
+  fun peek(ctx: Context, limit: Int): List<Pair<String,String>> {
+    if (limit <= 0) return emptyList()
+    val db = db(ctx)
+    val rows = mutableListOf<Pair<String,String>>()
+    val broken = mutableListOf<String>()
+    db.rawQuery("SELECT id,payload FROM captures WHERE state='pending' ORDER BY rowid", null).use { cursor ->
+      while (rows.size < limit && cursor.moveToNext()) {
+        val id = cursor.getString(0)
+        try {
+          val data = open(id, cursor.getBlob(1))
+          rows.add("a$id" to data.getJSONObject("envelope").toString())
+        } catch (bad: Exception) {
+          // Preserve corrupt rows without blocking subsequent deliveries.
+          // Other errors (e.g. unavailable Keystore) require a retry.
+          if (bad !is javax.crypto.AEADBadTagException && bad !is org.json.JSONException) throw bad
+          broken.add(id)
+        }
+      }
+    }
+    for (id in broken) db.execSQL("UPDATE captures SET state='damaged' WHERE id=?", arrayOf(id))
+    if (broken.isNotEmpty()) SmsPipeline.notifyListenerState()
+    return rows
+  }
+
+  @Synchronized
+  fun ack(ctx: Context, ids: List<String>) {
+    if (ids.isEmpty()) return
+    val db = db(ctx)
+    db.beginTransaction()
+    try {
+      for (id in ids) {
+        val state = if (id.startsWith("!")) "review" else "saved"
+        db.execSQL("UPDATE captures SET state=? WHERE id=? AND state='pending'", arrayOf(state, id.removePrefix("!").removePrefix("a")))
+      }
+      db.setTransactionSuccessful()
+    } finally { db.endTransaction() }
+  }
+
+  @Synchronized
+  fun count(ctx: Context, state: String): Int =
+    db(ctx).rawQuery("SELECT COUNT(*) FROM captures WHERE state=?", arrayOf(state)).use { it.moveToFirst(); it.getInt(0) }
+
+  @Synchronized
+  fun nextReview(ctx: Context): Map<String, Any>? =
+    db(ctx).rawQuery("SELECT id,payload FROM captures WHERE state='review' ORDER BY rowid LIMIT 1", null).use {
+      if (!it.moveToFirst()) return@use null
+      val id = it.getString(0)
+      val record = open(id, it.getBlob(1))
+      mapOf("id" to id, "at" to record.getLong("at"), "source" to record.getString("sender"), "body" to record.getString("body"))
+    }
+
+  @Synchronized
+  fun reviewed(ctx: Context, id: String) {
+    db(ctx).execSQL("UPDATE captures SET state='reviewed' WHERE id=? AND state='review'", arrayOf(id))
+  }
+
+  @Synchronized
+  fun erase(ctx: Context) {
+    helper?.close()
+    helper = null
+    cachedKey = null
+    val file = File(ctx.noBackupFilesDir, "capture.db")
+    if (file.exists()) check(SQLiteDatabase.deleteDatabase(file))
+    KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(KEY) }
+  }
+}
