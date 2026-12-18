@@ -9,6 +9,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { noteAppEvent } from '../diagnostics/appLog';
 import { AppShell } from '../state/AppShell';
 import { deviceBackend } from '../state/deviceBackend';
+import { Lakeside } from '../ui/Lakeside';
 import { FONT_ASSETS } from '../theme/fonts';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 
@@ -48,8 +49,8 @@ function Root() {
     if (!ready || !laidOut || !imageReady) return;
     const exit = Animated.timing(progress, {
       toValue: 1,
-      duration: reduceMotion ? 0 : 230,
-      easing: Easing.out(Easing.cubic),
+      duration: reduceMotion ? 0 : 970,
+      easing: Easing.linear,
       useNativeDriver: true,
     });
     exit.start(({ finished }) => { if (finished) setOverlay(false); });
@@ -58,22 +59,35 @@ function Root() {
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.paper }}>
-      {overlay ? <StatusBar style="dark" /> : <RouteStatusBar />}
+      <RouteStatusBar />
       {/* A font failure must not block opening the app. */}
       {ready ? <Routes /> : null}
       {overlay ? (
         <Animated.View
-          pointerEvents="none"
+          pointerEvents="auto"
           importantForAccessibility="no-hide-descendants"
           onLayout={() => setLaidOut(true)}
-          style={[styles.launch, { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
+          style={[styles.launch, { backgroundColor: palette.paper, opacity: progress.interpolate({ inputRange: [0, 0.69, 1], outputRange: [1, 1, 0] }) }]}
         >
+          <Animated.View style={{
+            position: 'absolute', bottom: 0, left: 0, right: 0,
+            opacity: progress.interpolate({ inputRange: [0, 0.48, 1], outputRange: [0, 1, 1] }),
+            transform: [{ translateY: progress.interpolate({ inputRange: [0, 0.55, 1], outputRange: [65, 0, 0] }) }],
+          }}>
+            <Lakeside />
+          </Animated.View>
           <Animated.View style={{ transform: [
             { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
-            { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 1.10] }) },
+            { scale: progress.interpolate({ inputRange: [0, 0.35, 0.58, 1], outputRange: [1, 1.08, 1, 0.87] }) },
           ] }}>
             <Image source={MARK} style={styles.mark} resizeMode="contain" onLoadEnd={() => setImageReady(true)} />
           </Animated.View>
+          <Animated.Text style={{
+            fontFamily: loaded ? 'Jakarta-Bold' : undefined,
+            fontSize: 30, letterSpacing: -1, color: palette.ink,
+            opacity: progress.interpolate({ inputRange: [0, 0.18, 0.48, 1], outputRange: [0, 0, 1, 1] }),
+            transform: [{ translateY: progress.interpolate({ inputRange: [0, 0.48, 1], outputRange: [16, 0, 0] }) }],
+          }}>Kharcha</Animated.Text>
         </Animated.View>
       ) : null}
     </View>

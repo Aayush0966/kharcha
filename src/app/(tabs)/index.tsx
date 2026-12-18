@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { formatMinor } from '../../domain/money';
+import { formatMinor, ZERO } from '../../domain/money';
 import { monthLabel } from '../../domain/time';
 import { loadCategoryPayments, loadOverview, type Lookups } from '../../features/loaders';
 import { BudgetMeter } from '../../features/Budget';
-import { accountLabel, categoryName } from '../../features/present';
+import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
 import { HomeStacks } from '../../features/stacks/HomeStacks';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
@@ -15,7 +15,7 @@ import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
-import { scenic, space } from '../../theme/tokens';
+import { space } from '../../theme/tokens';
 import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -23,11 +23,14 @@ import { CategoryMark } from '../../ui/CategoryMark';
 import { Icon } from '../../ui/Icon';
 import { MonthSwitcher } from '../../ui/MonthSwitcher';
 import { Rule, SectionHead } from '../../ui/Rule';
-import { SummaryPage } from '../../ui/SummaryPage';
 import { ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
-import { WalletPrint } from '../../ui/WalletPrint';
+import { Screen } from '../../ui/Screen';
+import { ProviderMark } from '../../ui/ProviderMark';
+import { Lakeside, skyColor } from '../../ui/Lakeside';
+import { useAppState } from '../../state/AppState';
+import { useSnack } from '../../ui/Snackbar';
 import { TransactionRow } from '../../ui/TransactionRow';
 
 const MONTH_ONLY = (label: string) => label.split(' ')[0];
@@ -110,7 +113,7 @@ function CategoryLine({
 }
 
 export default function OverviewScreen() {
-  const { palette, look, scheme } = useTheme();
+  const { palette, look, scheme, mode } = useTheme();
   const month = useMonth();
   const { width, fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -121,218 +124,198 @@ export default function OverviewScreen() {
   const nameOf = useCallback((id: string) => (lookups ? categoryName(id, lookups) : id), [lookups]);
   const monthName = MONTH_ONLY(monthLabel(month.period));
 
-  const header = (
-    <View style={styles.header}>
-      <View style={styles.flex} accessible accessibilityRole="header" accessibilityLabel={`Overview, ${monthLabel(month.period)}`}>
-        <Txt variant="title" style={styles.heading}>
-          Overview
-        </Txt>
-      </View>
-      <Tap
-        accessibilityRole="button"
-        accessibilityLabel="Add a transaction"
-        haptics="light"
-        onPress={() => router.push('/add')}
-        style={[styles.addBtn, { backgroundColor: palette.accent }]}
-        testID="add-button"
-      >
-        <Icon name="plus" color={palette.onAccent} strokeWidth={2} />
-      </Tap>
-    </View>
+  const { setAppearance } = useAppState();
+  const snack = useSnack();
+  const motion = useMotion();
+  const [hidden, setHidden] = useState(false);
+  const [breakdown, setBreakdown] = useState(false);
+  if (q.status !== 'ready') return (
+    <Screen>{q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows rows={5} />}</Screen>
   );
-
-  if (q.status === 'error') {
-    return (
-      <SummaryPage header={header} summary={null}>
-        <ErrorState message={q.error} onRetry={q.reload} />
-      </SummaryPage>
-    );
-  }
-  if (q.status === 'loading') {
-    return (
-      <SummaryPage header={header} summary={null}>
-        <LoadingRows rows={5} />
-      </SummaryPage>
-    );
-  }
 
   const d = q.data;
   const summary = d.spending;
-  const hasAccounts = d.lookups.accounts.size > 0;
   const maxCat = cats.reduce((mx, c) => Math.max(mx, c.amountMinor), 0);
   const shownCats = showAll ? cats : cats.slice(0, 5);
-  const activeAccounts = [...d.lookups.accounts.values()].filter((a) => !a.archived);
-
+  const accounts = [...d.lookups.accounts.values()].filter(a => !a.archived);
+  const compact = width / fontScale < 315;
   return (
-    <SummaryPage header={header} testID="overview-screen"
-      summary={
-        <>
-          <View style={styles.month}>
-            <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
+    <Screen padded={false} testID="overview-screen">
+      <View style={{ backgroundColor: skyColor(mode === 'dark') }}>
+        <View style={styles.hero}>
+          <View style={styles.row}>
+            <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
+            <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.brand]}>Kharcha</Txt>
+            <Tap accessibilityRole="button" accessibilityLabel="Switch theme" style={[styles.icon, { backgroundColor: palette.raised }]}
+              onPress={() => void setAppearance(mode === 'dark' ? 'light' : 'dark').catch(() => snack('Theme could not be saved'))}>
+              <Icon name={mode === 'dark' ? 'sun' : 'moon'} color={palette.ink} size={20} />
+            </Tap>
+            <Tap accessibilityRole="button" accessibilityLabel="Event log" style={[styles.icon, { backgroundColor: palette.raised }]} onPress={() => router.push('/events')}>
+              <Icon name="bell" color={palette.ink} size={20} />
+            </Tap>
           </View>
-          {hasAccounts && (
-            <View accessible style={styles.hero}
-              accessibilityLabel={`In ${monthName} you spent ${formatMinor(summary.totalMinor)}.`}>
-              <View style={styles.totalRow}>
-                <View style={styles.flex}>
-                  <Txt variant="label" color={scenic.secondary}>Total spent</Txt>
-                  <AnimatedAmount value={summary.totalMinor} color={scenic.text} testID="month-total" />
+          <Animated.View entering={motion.rise()}>
+            <Tap accessibilityRole="button" accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'} onPress={() => setHidden(!hidden)} style={styles.eye}>
+              <Txt variant="label">Total balance</Txt>
+              <Icon name={hidden ? 'lock' : 'eye'} size={17} color={palette.inkSoft} />
+            </Tap>
+            {hidden ? <Txt variant="display">••••••</Txt> : <AnimatedAmount value={d.balance} />}
+          </Animated.View>
+          <Animated.View entering={motion.rise(1)} style={[styles.row, compact && styles.vertical]}>
+            {(['down','up'] as const).map(direction => {
+              const income = direction === 'down';
+              return (
+                <View key={direction} style={[styles.row, !compact && styles.flex]}>
+                  <View style={[styles.flow, { backgroundColor: income ? palette.accentTint : palette.reviewTint }]}>
+                    <Icon name={direction} color={income ? palette.accent : palette.review} size={17} />
+                  </View>
+                  <View style={styles.flex}>
+                    <Txt variant="caption" tone="inkSoft">{income ? 'In' : 'Spent'} · {monthName}</Txt>
+                    <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit testID={income ? 'month-income' : 'month-total'}>
+                      {hidden ? '••••' : formatMinor(income ? d.income : summary.totalMinor)}
+                    </Txt>
+                  </View>
                 </View>
-                {width / fontScale >= 370 && formatMinor(summary.totalMinor).length <= 10 && <WalletPrint small />}
-              </View>
-            </View>
-          )}
-        </>
-      }
-    >
-      {!hasAccounts ? (
-        <View style={styles.start} testID="overview-empty">
-          <Txt variant="headline">Start with one account</Txt>
-          <Txt tone="inkSoft">Add the bank account, wallet or cash you spend from. Everything stays on this phone.</Txt>
-          <Button label="Add an account" icon="plus" onPress={() => router.push('/account/new')} stretch />
+              );
+            })}
+          </Animated.View>
         </View>
-      ) : (
-        <>
-          <Txt variant="caption" tone="inkSoft" style={styles.certainty} testID="certainty-line">
-            {summary.expenseCount === 0
-              ? 'No spending recorded yet this month. Transfers between your own accounts never count here.'
-              : `${summary.expenseCount} payment${summary.expenseCount === 1 ? '' : 's'} in ${monthName} · Own transfers excluded`}
-          </Txt>
-          {d.budget ? (
-            <Card style={styles.section}>
-              <BudgetMeter spent={summary.totalMinor} budget={d.budget} />
-            </Card>
-          ) : null}
-          {cats.length > 0 ? (
-            <>
-              <SectionHead title="Where it went" />
-              <View
-                style={[styles.strip, { backgroundColor: palette.chartTrack, borderRadius: look.radius.control / 2 }]}
-                accessible
-                accessibilityLabel={`Share of spending: ${cats
-                  .slice(0, 4)
-                  .map((c) => `${categoryName(c.categoryId, d.lookups)} ${Math.round((c.amountMinor / Math.max(summary.totalMinor, 1)) * 100)}%`)
-                  .join(', ')}`}
-                testID="composition-strip"
-              >
-                {cats.map((c) => (
-                  <View key={c.categoryId} style={{ flex: c.amountMinor, backgroundColor: categoryColor(c.categoryId, scheme) }} />
-                ))}
+        <Lakeside />
+      </View>
+      <Animated.View entering={motion.rise(2)} style={[styles.sheet, { backgroundColor: palette.paper }]}>
+        <View style={[styles.row, compact && styles.vertical]}>
+          <View style={!compact && styles.flex}><SmsStatusLine smsCount={d.coverage.reduce((n,c) => n+c.smsCount,0)} manualOnly={!accounts.length} /></View>
+          <Tap accessibilityRole="button" onPress={() => router.push('/review')} style={[styles.review, { backgroundColor: d.pending ? palette.reviewTint : palette.accentTint }]}>
+            <Icon name="review" size={17} color={d.pending ? palette.review : palette.accent} />
+            <Txt variant="label" tone={d.pending ? 'review' : 'accent'}>{d.pending ? d.pending + ' to review' : 'Review'}</Txt>
+          </Tap>
+        </View>
+        {!accounts.length ? (
+          <View style={styles.start} testID="overview-empty">
+            <Txt variant="headline">Start with one account</Txt>
+            <Button label="Add an account" icon="plus" onPress={() => router.push('/account/new')} stretch />
+          </View>
+        ) : (
+          <>
+            <SectionHead title="Accounts" trailing={<Button kind="quiet" label="View all" onPress={() => router.push('/accounts')} />} />
+            <View style={[styles.row, compact && styles.vertical]}>
+              {accounts.slice(0,2).map((a,i) => (
+                <Animated.View key={a.id} entering={motion.rise(i+3)} style={!compact && styles.flex}>
+                  <Tap accessibilityRole="button" onPress={() => router.push(`/account/${a.id}`)}
+                    style={[styles.account, { backgroundColor: palette.raised, borderColor: palette.rule }]}>
+                    <View style={styles.row}>
+                      <ProviderMark id={a.institutionId} />
+                      <Txt variant="label" style={styles.flex} numberOfLines={1}>{a.name}</Txt>
+                    </View>
+                    <Txt variant="bodyStrong" style={styles.value} adjustsFontSizeToFit numberOfLines={1}>
+                      {hidden ? '••••' : formatMinor(d.balances.get(a.id) ?? ZERO)}
+                    </Txt>
+                  </Tap>
+                </Animated.View>
+              ))}
+            </View>
+            <SectionHead title="Recent activity" trailing={<Button kind="quiet" label="See all" onPress={() => router.push('/activity')} />} />
+            {!hidden && d.recent.map((tx,i) => (
+              <View key={tx.id}>
+                {i > 0 && <Rule />}
+                <TransactionRow tx={tx} lookups={d.lookups} now={month.now} enterIndex={i} showReviewStatus={false} />
               </View>
-            </>
-          ) : null}
-          {summary.offsetsMinor > 0 || summary.transferFeesMinor > 0 ? (
-            <Txt variant="meta" tone="inkMuted" style={styles.sub}>
-              {[
-                summary.offsetsMinor > 0 ? `refunds −${formatMinor(summary.offsetsMinor)}` : null,
-                summary.transferFeesMinor > 0 ? `transfer fees ${formatMinor(summary.transferFeesMinor)}` : null,
-              ]
-                .filter(Boolean)
-                .join('  ·  ')}
-            </Txt>
-          ) : null}
-
-          {cats.length > 0 ? (
-            <Card>
-              {shownCats.map((c) => (
-                <CategoryLine
-                  key={c.categoryId}
-                  categoryId={c.categoryId}
-                  name={categoryName(c.categoryId, d.lookups)}
-                  amount={formatMinor(c.amountMinor)}
-                  share={maxCat > 0 ? c.amountMinor / maxCat : 0}
-                  expanded={expanded === c.categoryId}
-                  onToggle={() => setExpanded((e) => (e === c.categoryId ? null : c.categoryId))}
-                  period={month.period}
-                  now={month.now}
-                  lookups={d.lookups}
-                />
-              ))}
-              {cats.length > 5 ? (
-                <Button kind="quiet" label={showAll ? 'Show fewer' : `Show all ${cats.length}`} onPress={() => setShowAll((s) => !s)} />
-              ) : null}
-            </Card>
-          ) : null}
-
-          <Card style={styles.section}>
-            <HomeStacks inputs={cats} names={nameOf} totalMinor={summary.totalMinor} monthFrom={month.period.from} />
-          </Card>
-          <SectionHead title="Accounts" />
-          <Card padded={false}>
-          {d.coverage.map((c) => {
-            const a = d.lookups.accounts.get(c.accountId);
-            return (
-              <Tap
-                key={c.accountId}
-                accessibilityRole="button"
-                onPress={() => router.push(`/account/${c.accountId}`)}
-                pressTint
-                pressScale={1}
-                style={styles.coverRow}
-              >
-                <View style={styles.flex}>
-                  <Txt variant="body" numberOfLines={1}>
-                    {accountLabel(a, d.lookups.institutions)}
+            ))}
+            {!hidden && !d.recent.length && <Txt tone="inkMuted">Nothing recorded in {monthName}.</Txt>}
+            <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
+            {!hidden && <Button kind="secondary" label={breakdown ? 'Hide breakdown' : 'Monthly breakdown'} onPress={() => setBreakdown(!breakdown)} />}
+            {!hidden && breakdown && (
+              <Animated.View entering={motion.rise()}>
+                {d.budget ? (
+                  <Card style={styles.section}>
+                    <BudgetMeter spent={summary.totalMinor} budget={d.budget} />
+                  </Card>
+                ) : null}
+                {cats.length > 0 ? (
+                  <>
+                    <SectionHead title="Where it went" />
+                    <View
+                      style={[styles.strip, { backgroundColor: palette.chartTrack, borderRadius: look.radius.control / 2 }]}
+                      accessible
+                      accessibilityLabel={`Share of spending: ${cats
+                        .slice(0, 4)
+                        .map((c) => `${categoryName(c.categoryId, d.lookups)} ${Math.round((c.amountMinor / Math.max(summary.totalMinor, 1)) * 100)}%`)
+                        .join(', ')}`}
+                      testID="composition-strip"
+                    >
+                      {cats.map((c) => (
+                        <View key={c.categoryId} style={{ flex: c.amountMinor, backgroundColor: categoryColor(c.categoryId, scheme) }} />
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+                {summary.offsetsMinor > 0 || summary.transferFeesMinor > 0 ? (
+                  <Txt variant="meta" tone="inkMuted" style={styles.sub}>
+                    {[
+                      summary.offsetsMinor > 0 ? `refunds −${formatMinor(summary.offsetsMinor)}` : null,
+                      summary.transferFeesMinor > 0 ? `transfer fees ${formatMinor(summary.transferFeesMinor)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join('  ·  ')}
                   </Txt>
-                  <Txt variant="meta" tone="inkMuted">
-                    {c.transactionCount === 0
-                      ? 'Nothing recorded this month'
-                      : `${c.transactionCount} recorded${c.smsCount ? ` · ${c.smsCount} from messages` : ''}`}
-                  </Txt>
-                </View>
-              </Tap>
-            );
-          })}
-          </Card>
-          {activeAccounts.length > 0 ? (
-            <SmsStatusLine
-              smsCount={d.coverage.reduce((n, c) => n + c.smsCount, 0)}
-              manualOnly={d.coverage.every((c) => c.smsCount === 0)}
-            />
-          ) : null}
+                ) : null}
 
-          <SectionHead
-            title="Recent"
-            trailing={<Button kind="quiet" label="All activity" onPress={() => router.push('/activity')} haptics="none" />}
-          />
-          {d.recent.length === 0 ? (
-            <Txt variant="body" tone="inkSoft">
-              Nothing recorded in {monthName}.
-            </Txt>
-          ) : (
-            <Card padded={false} style={styles.listCard}>
-              {d.recent.map((tx, i) => (
-                <View key={tx.id}>
-                  {i > 0 ? <Rule /> : null}
-                  <TransactionRow tx={tx} lookups={d.lookups} now={month.now} enterIndex={i} showReviewStatus={false} />
-                </View>
-              ))}
-            </Card>
-          )}
-        </>
-      )}
-    </SummaryPage>
+                {cats.length > 0 ? (
+                  <Card>
+                    {shownCats.map((c) => (
+                      <CategoryLine
+                        key={c.categoryId}
+                        categoryId={c.categoryId}
+                        name={categoryName(c.categoryId, d.lookups)}
+                        amount={formatMinor(c.amountMinor)}
+                        share={maxCat > 0 ? c.amountMinor / maxCat : 0}
+                        expanded={expanded === c.categoryId}
+                        onToggle={() => setExpanded((e) => (e === c.categoryId ? null : c.categoryId))}
+                        period={month.period}
+                        now={month.now}
+                        lookups={d.lookups}
+                      />
+                    ))}
+                    {cats.length > 5 ? (
+                      <Button kind="quiet" label={showAll ? 'Show fewer' : `Show all ${cats.length}`} onPress={() => setShowAll((s) => !s)} />
+                    ) : null}
+                  </Card>
+                ) : null}
+
+                <Card style={styles.section}>
+                  <HomeStacks inputs={cats} names={nameOf} totalMinor={summary.totalMinor} monthFrom={month.period.from} />
+                </Card>
+
+              </Animated.View>
+            )}
+          </>
+        )}
+      </Animated.View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 9 },
+  vertical: { flexDirection: 'column', alignItems: 'stretch' },
+  hero: { paddingHorizontal: space.xl, paddingTop: space.md, gap: space.md },
+  logo: { width: 34, height: 34, borderRadius: 11 },
+  brand: { fontSize: 23, lineHeight: 32, letterSpacing: -0.9 },
+  icon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  eye: { flexDirection: 'row', gap: 8, minHeight: 38, alignItems: 'center', alignSelf: 'flex-start' },
+  flow: { width: 29, height: 29, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  sheet: { marginTop: -26, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: space.xl, paddingTop: space.md },
+  review: { flexDirection: 'row', gap: 5, borderRadius: 24, alignItems: 'center', paddingHorizontal: 11, minHeight: 40 },
+  account: { padding: 13, gap: 12, borderRadius: 18, borderWidth: 1 },
+  value: { fontSize: 18, lineHeight: 25, letterSpacing: -0.5 },
   start: { paddingTop: space.xl, gap: space.md },
-  month: { alignItems: 'center', alignSelf: 'center' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingLeft: space.xl, paddingRight: space.lg, minHeight: 64 },
-  heading: { fontSize: 30, lineHeight: 38 },
-  addBtn: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  hero: { marginTop: space.md, gap: space.sm, backgroundColor: scenic.shade, padding: space.lg, borderRadius: 22 },
-  totalRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   strip: { flexDirection: 'row', height: 8, marginBottom: space.md, overflow: 'hidden', gap: 2 },
   section: { marginTop: space.lg },
-  listCard: { paddingHorizontal: space.lg },
-  certainty: { marginTop: space.md },
   sub: { marginTop: space.sm },
   catRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm },
   catTop: { flexDirection: 'row', alignItems: 'baseline', gap: space.md },
   shareTrack: { height: 3, marginTop: 6 },
   shareFill: { height: 3 },
   expansion: { paddingLeft: space.xxl, paddingBottom: space.sm },
-  coverRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.sm, paddingHorizontal: space.lg },
 });
