@@ -1,9 +1,10 @@
 import { CATEGORY, selectableCategory } from '../domain/categories';
-import type { Id, SmsObservation, Transaction } from '../domain/models';
+import type { Account, AccountKind, Id, SmsObservation, Transaction } from '../domain/models';
+import { minor as toMinor } from '../domain/money';
 import { DAY, MINUTE, formatLocalDate, startOfDayNpt, NPT_OFFSET_MS, type Period } from '../domain/time';
 import type { EngineContext } from '../engine/context';
 import { categorizeByKeywords } from '../engine/categorizer';
-import type { ImportRow } from '../import/statement';
+import type { CsvAccountBalance, ImportRow } from '../import/statement';
 import { repos } from '../storage/repositories';
 import type { Ops } from '../engine/links';
 import { saveImported } from './ledger';
@@ -40,10 +41,34 @@ function referenceTokens(description: string) {
 
 const payment = (t: { direction: string; amountMinor: number }) => t.direction + ':' + t.amountMinor;
 
+const normName = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** Account a row belongs to: its Account column when it names a known account. */
+function routedAccount(accounts: readonly Account[], fallbackId: Id, row: ImportRow): Id | null {
+  if (!row.sourceAccount) return fallbackId;
+  const named = accounts.find((a) => !a.archived && normName(a.name) === normName(row.sourceAccount!));
+  return named ? named.id : null; // unknown account: created on import, nothing to match yet
+}
+
 export async function matchStatement(
   ctx: EngineContext, accountId: Id, rows: readonly ImportRow[],
 ): Promise<Map<number, StatementMatch>> {
-  return matchRows(repos(ctx.db), accountId, rows);
+  return matchAll(repos(ctx.db), accountId, rows);
+}
+
+async function matchAll(r: ReturnType<typeof repos>, accountId: Id, rows: readonly ImportRow[]) {
+  const accounts = await r.accounts.listAll();
+  const groups = new Map<Id, number[]>();
+  rows.forEach((row, i) => {
+    const target = routedAccount(accounts, accountId, row);
+    if (target) groups.set(target, [...(groups.get(target) ?? []), i]);
+  });
+  const out = new Map<number, StatementMatch>();
+  for (const [target, indices] of groups) {
+    const matches = await matchRows(r, target, indices.map((i) => rows[i]!));
+    for (const [j, match] of matches) out.set(indices[j]!, match);
+  }
+  return out;
 }
 
 async function matchRows(r: ReturnType<typeof repos>, accountId: Id, rows: readonly ImportRow[]) {
@@ -88,7 +113,13 @@ async function matchRows(r: ReturnType<typeof repos>, accountId: Id, rows: reado
     const candidates = new Set([...byAmount.get(payment(row)) ?? [], ...[...rowTokens].flatMap(t => byRef.get(t) ?? [])]);
     for (const c of candidates) {
       if (!c.signals.length) {
-        if (c.tx && startOfDayNpt(c.tx.occurredAt) === day && payment(c.tx) === payment(row)) close.push(c);
+        if (c.tx && startOfDayNpt(c.tx.occurredAt) === day && payment(c.tx) === payment(row)) {
+          const rowText = normName(row.description);
+          const txText = normName(c.tx.counterparty ?? '');
+          const textAgrees = !rowText || !txText || rowText === txText || rowText.includes(txText) || txText.includes(rowText);
+          const flowAgrees = !row.flow || row.flow === c.tx.flow;
+          if (textAgrees && flowAgrees) close.push(c);
+        }
         continue;
       }
       let closeHit = false;
@@ -151,10 +182,11 @@ async function insertRows(o: Ops, accountId: Id, rows: readonly ImportRow[], fil
     o,
     rows.map((r) => {
       const named = categories.find((c) => c.name === r.category && c.kind === (r.direction === 'debit' ? 'expense' : 'income'));
-      const guessed = !named && r.direction === 'debit' ? categorizeByKeywords(r.description) : null;
+      const guessed = !named && !r.flow && r.direction === 'debit' ? categorizeByKeywords(r.description) : null;
       return {
         accountId,
         direction: r.direction,
+        flow: r.flow,
         amountMinor: r.amountMinor,
         occurredAt: r.occurredAt,
         counterparty: r.description || null,
@@ -172,21 +204,44 @@ export async function importRows(ctx: EngineContext, accountId: Id, rows: readon
   return ctx.db.transaction(db => insertRows({ r: repos(db), newId: ctx.newId, now: ctx.now }, accountId, rows, fileName, opening, ctx.fingerprintPhone));
 }
 
+async function ensureAccount(o: Ops, name: string): Promise<Account> {
+  const accounts = await o.r.accounts.listAll();
+  const existing = accounts.find((a) => !a.archived && normName(a.name) === normName(name));
+  if (existing) return existing;
+  const institutions = await o.r.institutions.list();
+  const institution = institutions.find((i) =>
+    normName(i.name) === normName(name) || i.aliases.some((a) => normName(a) === normName(name)));
+  const kind: AccountKind = institution?.kind === 'wallet' || institution?.kind === 'payment_network' ? 'wallet'
+    : institution?.kind === 'cash' ? 'cash'
+    : institution?.kind === 'bank' || /bank/i.test(name) ? 'bank_account'
+    : /esewa|khalti|wallet/i.test(name) ? 'wallet' : 'other';
+  const at = o.now();
+  const account: Account = {
+    id: o.newId(), institutionId: institution?.id ?? null, name: name.trim().slice(0, 60), kind,
+    currency: 'NPR', numberHint: null, openingBalanceMinor: toMinor(0), openingBalanceAt: null,
+    archived: false, createdAt: at, updatedAt: at,
+  };
+  await o.r.accounts.insert(account);
+  return account;
+}
+
 const signature = (match?: StatementMatch) => match?.kind === 'sms' ? 'sms:' + match.transactionId + ':' + Number(match.confirmed) : match?.kind;
 
 export async function commitStatement(
   ctx: EngineContext, accountId: Id, rows: readonly ImportRow[], include: readonly boolean[],
   reviewed: ReadonlyMap<number, StatementMatch>, fileName: string, opening?: Opening,
   pdf?: { text: string; pages: number },
-): Promise<{ fresh: Map<number, StatementMatch> } | { count: number; saved: number }> {
+  accountBalances?: readonly CsvAccountBalance[],
+): Promise<{ fresh: Map<number, StatementMatch> } | { count: number; saved: number; skippedDuplicates: number; openingsApplied: number }> {
   return ctx.db.transaction(async db => {
     const o: Ops = { r: repos(db), newId: ctx.newId, now: ctx.now };
     const account = await o.r.accounts.get(accountId);
     if (!account || account.archived) throw new Error('Choose an active account.');
-    const fresh = await matchRows(o.r, accountId, rows);
+    const fresh = await matchAll(o.r, accountId, rows);
     if (include.some((v, i) => v && signature(fresh.get(i)) !== signature(reviewed.get(i)))) return { fresh };
     const newRows: ImportRow[] = [];
     let saved = 0;
+    let skippedDuplicates = 0;
     for (const [i, row] of rows.entries()) {
       const match = fresh.get(i);
       if (match?.kind === 'sms') {
@@ -196,10 +251,43 @@ export async function commitStatement(
         }
         continue;
       }
+      // Already recorded: reimporting an export over existing data must not duplicate.
+      if (match?.kind === 'recorded') {
+        skippedDuplicates++;
+        continue;
+      }
       if (!include[i]) continue;
       newRows.push(row);
     }
-    const count = await insertRows(o, accountId, newRows, fileName, opening, ctx.fingerprintPhone);
+    // Route each row to its Account column, creating accounts the file names
+    // but this phone does not have yet (fresh install reimport).
+    const byAccount = new Map<Id, ImportRow[]>();
+    for (const row of newRows) {
+      const target = row.sourceAccount ? (await ensureAccount(o, row.sourceAccount)).id : accountId;
+      byAccount.set(target, [...(byAccount.get(target) ?? []), row]);
+    }
+    // Restore opening balances from a Kharcha export where none is set yet;
+    // an existing opening balance is never overwritten.
+    let openingsApplied = 0;
+    for (const balance of accountBalances ?? []) {
+      if (balance.openingMinor === null || (balance.openingMinor === 0 && balance.openingAt === null)) continue;
+      const target = await ensureAccount(o, balance.name);
+      if (target.openingBalanceMinor === 0 && target.openingBalanceAt === null) {
+        await o.r.accounts.update(target.id, {
+          openingBalanceMinor: toMinor(balance.openingMinor),
+          openingBalanceAt: balance.openingAt,
+        }, o.now());
+        openingsApplied++;
+      }
+    }
+    let count = 0;
+    for (const [target, group] of byAccount) {
+      count += await insertRows(o, target, group, fileName,
+        target === accountId ? opening : undefined, ctx.fingerprintPhone);
+    }
+    if (!byAccount.size && opening) {
+      await insertRows(o, accountId, [], fileName, opening, ctx.fingerprintPhone);
+    }
     if (pdf) {
       // Keep source data and the user's row decisions in the same encrypted
       // transaction as the posted entries. Never persist a URI or password.
@@ -210,7 +298,7 @@ export async function commitStatement(
           JSON.stringify({ rows, include, matches: [...fresh], opening })],
       );
     }
-    return { count, saved };
+    return { count, saved, skippedDuplicates, openingsApplied };
   });
 }
 
@@ -221,19 +309,38 @@ function cell(v: string): string {
 }
 
 function decimal(minor: number): string {
-  return `${Math.trunc(minor / 100)}.${String(Math.abs(minor % 100)).padStart(2, '0')}`;
+  const sign = minor < 0 ? '-' : '';
+  const abs = Math.abs(minor);
+  return `${sign}${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
 /**
  * Every transaction as CSV, oldest first, in Nepal time. The columns are the
- * ones `rowsFromCsv` reads back, so an export can be imported again.
+ * ones `rowsFromCsv` reads back, so an export can be imported again: all
+ * accounts in one file, transfers included, with each account's opening and
+ * closing balance for restore and verification.
  */
 export async function exportCsv(ctx: EngineContext, filter: { accountId?: Id; period?: Period } = {}): Promise<{ csv: string; count: number }> {
   const r = repos(ctx.db);
   const [txs, accounts, categories] = await Promise.all([r.transactions.find({ accountId: filter.accountId, ...filter.period }), r.accounts.listAll(), r.categories.list()]);
   const acc = new Map(accounts.map((a) => [a.id, a.name]));
   const cat = new Map(categories.map((c) => [c.id, c.name]));
-  const lines = [['Date', 'Account', 'Direction', 'Amount', 'Flow', 'Category', 'Counterparty', 'Note', 'Source'].join(',')];
+  // Closing balance per account, for verification after a reimport.
+  const closing = new Map<Id, number>();
+  for (const a of accounts) {
+    const all = await r.transactions.find({ accountId: a.id });
+    const net = all
+      .filter((t) => a.openingBalanceAt === null || t.occurredAt >= a.openingBalanceAt)
+      .reduce((sum, t) => sum + (t.direction === 'credit' ? t.amountMinor : -t.amountMinor), 0);
+    closing.set(a.id, a.openingBalanceMinor + net);
+  }
+  const balanceCells = (a: Account | undefined) => a ? [
+    decimal(a.openingBalanceMinor),
+    decimal(closing.get(a.id) ?? a.openingBalanceMinor),
+    a.openingBalanceAt === null ? '' : formatLocalDate(a.openingBalanceAt),
+  ] : ['', '', ''];
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const lines = [['Date', 'Account', 'Direction', 'Amount', 'Flow', 'Category', 'Counterparty', 'Note', 'Source', 'Opening Balance', 'Closing Balance', 'Opening Date'].join(',')];
   for (const t of [...txs].sort((a, b) => a.occurredAt - b.occurredAt)) {
     const local = new Date(t.occurredAt + NPT_OFFSET_MS);
     const time = `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
@@ -248,10 +355,24 @@ export async function exportCsv(ctx: EngineContext, filter: { accountId?: Id; pe
         t.counterparty ?? '',
         t.note ?? '',
         t.capture ?? t.source,
+        ...balanceCells(byId.get(t.accountId)),
       ]
         .map(cell)
         .join(','),
     );
+  }
+  // Accounts with no exported rows still carry their opening balance, so a
+  // reimport restores it instead of starting from zero.
+  const exported = new Set(txs.map((t) => t.accountId));
+  for (const a of accounts) {
+    if (exported.has(a.id)) continue;
+    if (filter.accountId ? a.id !== filter.accountId : a.archived) continue;
+    if (a.openingBalanceMinor === 0 && a.openingBalanceAt === null) continue;
+    lines.push([
+      `${formatLocalDate(a.openingBalanceAt ?? ctx.now())} 00:00`, a.name, 'credit',
+      decimal(Math.abs(a.openingBalanceMinor)), 'opening_balance', '', '', 'Opening balance', 'manual',
+      ...balanceCells(a),
+    ].map(cell).join(','));
   }
   return { csv: lines.join('\n') + '\n', count: txs.length };
 }
