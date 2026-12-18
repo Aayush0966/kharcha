@@ -93,7 +93,7 @@ export default function OnboardingSms() {
           <Choice
             selected={choice === 'automatic'}
             title="Use bank and wallet alerts"
-            body="Allow SMS access for new alerts. Past messages are only scanned when you ask, from Settings."
+            body="Track new payments and recover the last 24 hours of bank SMS."
             onPress={() => setChoice('automatic')}
             testID="sms-automatic"
           />

@@ -1,5 +1,7 @@
+import { surfaceTransition } from '../theme/transition';
+import Animated from 'react-native-reanimated';
 import type { ReactNode } from 'react';
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -10,19 +12,19 @@ import { space } from '../theme/tokens';
  * corners.
  */
 export function Card({ children, padded = true, style, testID }: { children: ReactNode; padded?: boolean; style?: StyleProp<ViewStyle>; testID?: string }) {
-  const { palette, look } = useTheme();
+  const { palette, look, reducedMotion } = useTheme();
   return (
-    <View
+    <Animated.View
       testID={testID}
       style={[
-        styles.card,
+        styles.card, !reducedMotion && surfaceTransition,
         { backgroundColor: palette.raised, borderColor: palette.rule, borderRadius: look.radius.card },
         padded && styles.padded,
         style,
       ]}
     >
       {children}
-    </View>
+    </Animated.View>
   );
 }
 

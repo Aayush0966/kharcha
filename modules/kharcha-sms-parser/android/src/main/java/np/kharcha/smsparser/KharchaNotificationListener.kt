@@ -21,23 +21,34 @@ import android.service.notification.StatusBarNotification
  */
 class KharchaNotificationListener : NotificationListenerService() {
   override fun onListenerConnected() {
+    instance = java.lang.ref.WeakReference(this)
     connected = true
     val store = NotificationSettingsStore(this)
     store.markConnection(true, System.currentTimeMillis())
     SmsPipeline.notifyListenerState()
     if (!store.trackingEnabled) return
+    replay()
+  }
+
+  private fun replay(background: Boolean = false) {
     // Notifications posted while unbound (app update, process restart) that are
     // still showing. Repeats are recognised by their keyed source fingerprint.
     val active = try {
       activeNotifications
     } catch (t: Throwable) {
       SmsPipeline.logFailure("notification-active", t)
+      Recovery.failure(this)
       null
     }
-    active?.forEach { onNotificationPosted(it) }
+    active?.forEach {
+      if (NotificationPipeline.shouldInspect(this, it)) {
+        NotificationPipeline.submit(this, it, background)
+      }
+    }
   }
 
   override fun onListenerDisconnected() {
+    instance = null
     connected = false
     val store = NotificationSettingsStore(this)
     store.markConnection(false, System.currentTimeMillis())
@@ -57,7 +68,33 @@ class KharchaNotificationListener : NotificationListenerService() {
     NotificationPipeline.submit(this, sbn)
   }
 
+  // Android may still include usable text on removal. Use the original post
+  // identity so a swipe cannot create a second record for a captured alert.
+  override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+    if (sbn == null || !NotificationPipeline.shouldInspect(this, sbn)) return
+    NotificationPipeline.submit(this, sbn, removed = true)
+  }
+
+  override fun onDestroy() {
+    if (instance?.get() === this) {
+      instance = null
+      connected = false
+      SmsPipeline.notifyListenerState()
+    }
+    super.onDestroy()
+  }
+
   companion object {
+    @Volatile private var instance: java.lang.ref.WeakReference<KharchaNotificationListener>? = null
+
+    fun refresh(ctx: android.content.Context) {
+      if (!NotificationSettingsStore(ctx).trackingEnabled || !NotificationSettingsStore.isAccessGranted(ctx)) return
+      val listener = instance?.get()
+      if (listener != null && connected) listener.replay(background = true)
+      else NotificationListenerService.requestRebind(ComponentName(ctx, KharchaNotificationListener::class.java))
+    }
+
+
     /** True while Android has this listener bound in this process. */
     @Volatile
     var connected: Boolean = false

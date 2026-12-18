@@ -14,11 +14,11 @@ import java.util.concurrent.Executors
  * The one native path from an app notification to the ledger queue:
  * allowlist check -> copy of supported text fields -> NotificationIntake
  * (shared privacy gates + parser) -> sanitized map -> the same encrypted
- * queue SMS events use -> JavaScript. The text exists only inside [process].
+ * queue SMS events use -> JavaScript. Eligible payment text is archived locally.
  */
 internal object NotificationPipeline {
   /** One background thread keeps arrival order and keeps parsing off the main thread. */
-  private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "kharcha-notification") }
+  private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "kharcha-notification") }
   private val lock = Any()
 
   /**
@@ -36,10 +36,14 @@ internal object NotificationPipeline {
   }
 
   /** Copies the supported fields of an approved notification and parses them off the main thread. */
-  fun submit(context: Context, sbn: StatusBarNotification) {
+  fun submit(context: Context, sbn: StatusBarNotification, background: Boolean = false, removed: Boolean = false) {
     val raw = copy(sbn) ?: return
+    if (removed && raw.text.isNullOrBlank() && raw.bigText.isNullOrBlank() && raw.textLines.isEmpty()) return
     val app = context.applicationContext
-    worker.execute { process(app, raw) }
+    // The recovery job already runs off-main. Finish sealing its alerts
+    // before returning control to JobScheduler.
+    if (background) process(app, raw, replay = true)
+    else worker.execute { process(app, raw, replay = removed, removed = removed) }
   }
 
   /**
@@ -87,36 +91,44 @@ internal object NotificationPipeline {
     null
   }
 
-  fun process(context: Context, raw: RawNotification) {
+  fun process(context: Context, raw: RawNotification, attempt: Int = 0, replay: Boolean = false, removed: Boolean = false) {
     val now = System.currentTimeMillis()
     synchronized(lock) {
       val store = NotificationSettingsStore(context)
       try {
         // Re-checked here: tracking may have been switched off while this waited.
         if (!store.trackingEnabled) return
+        // Removal often gives a shortened version of the same alert. Match
+        // the posting first, before considering that text as a new candidate.
+        val posting = SmsPipeline.fingerprinter.hmacHex("post\n${raw.packageName}\n${raw.key}\n${raw.postedAt}")
+        if (removed && store.wasSeen(posting)) return
         var queued = 0
         var repeats = 0
+        var unmatched = 0
         val intake = NotificationIntake(SmsPipeline.parser, SmsPipeline.fingerprinter) { pkg -> store.approvedProviderFor(pkg) }
-        val reason = intake.onNotification(raw) { obs ->
-          if (store.wasSeen(obs.sourceFingerprint)) {
-            repeats++
-          } else {
-            val envelope = JSONObject()
-              .put("source", "notification")
-              .put("subscriptionId", JSONObject.NULL)
-              .put("providerId", obs.providerId)
-              .put("packageName", obs.packageName)
-              .put("sourceFingerprint", obs.sourceFingerprint)
-              .put("event", JSONObject().apply { for ((k, v) in obs.event) put(k, v ?: JSONObject.NULL) })
-            PendingEventQueue.enqueue(context, envelope.toString())
-            // Marked only after the write: a crash in between re-queues it, and the ledger skips the replay.
-            store.markSeen(obs.sourceFingerprint, now)
-            queued++
+        intake.onCandidate = candidate@{ body, obs, ignored ->
+          if (!CaptureArchive.eligible("APP", body)) return@candidate
+          val at = NotificationIntake.eventTime(raw)
+          val id = CaptureArchive.id(raw.packageName, raw.key, at, body)
+          val original = JSONObject().put("source", "notification").put("at", at)
+            .put("sender", raw.packageName).put("postedAt", raw.postedAt)
+            .put("body", body).put("reason", ignored?.wire)
+          val envelope = obs?.let {
+            JSONObject().put("source", "notification").put("subscriptionId", JSONObject.NULL)
+              .put("providerId", it.providerId).put("packageName", it.packageName)
+              .put("sourceFingerprint", it.sourceFingerprint)
+              .put("event", JSONObject().apply { for ((k, v) in it.event) put(k, v ?: JSONObject.NULL) })
           }
+          val added = CaptureArchive.save(context, id, original, envelope)
+          if (!added) repeats++ else if (obs != null) queued++ else unmatched++
         }
+        val reason = intake.onNotification(raw) {}
+        if (queued + repeats + unmatched > 0 && !store.wasSeen(posting)) store.markSeen(posting, now)
+        if (replay && queued == 0 && unmatched == 0) return
         store.recordOutcome(
           when {
             queued > 0 -> NotificationSettingsStore.OUTCOME_PROCESSED
+            unmatched > 0 -> NotificationSettingsStore.OUTCOME_UNSUPPORTED
             repeats > 0 -> NotificationSettingsStore.OUTCOME_DUPLICATE
             else -> outcomeFor(reason)
           },
@@ -126,6 +138,12 @@ internal object NotificationPipeline {
         SmsPipeline.notifyListenerState()
       } catch (t: Throwable) {
         SmsPipeline.logFailure("notification", t)
+        if (attempt < 3) {
+          worker.schedule({ process(context, raw, attempt + 1, replay, removed) }, 2L shl attempt, java.util.concurrent.TimeUnit.SECONDS)
+        } else {
+          Recovery.failure(context)
+          SmsPipeline.notifyListenerState()
+        }
       }
     }
   }

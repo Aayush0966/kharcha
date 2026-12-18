@@ -20,8 +20,8 @@ const BATCH = 50;
  * engine through `ingestValidatedEvent`.
  *
  * - Each event is ingested in its own database transaction.
- * - An event is acknowledged (deleted natively) only after it is stored, or
- *   when it can never be stored (it fails the contract).
+ * - Accepted records leave the pending queue after a ledger commit.
+ *   The ! prefix routes rejected archive entries to Review instead.
  * - A database error stops the drain without acknowledging that event or any
  *   later one, so order is kept and nothing is lost; the next drain retries.
  * - Redelivered events are exact replays and only restored fields trigger a refresh.
@@ -45,7 +45,7 @@ export async function drainSmsQueue(
       } catch {
         outcomes.push({ at: Date.now(), code: 'envelope_rejected' });
         sum.rejected++;
-        done.push(item.id);
+        done.push(item.id.startsWith('a') ? '!' + item.id : item.id);
         continue;
       }
       try {
@@ -63,7 +63,7 @@ export async function drainSmsQueue(
         if (res.status === 'replay' && !res.enriched) sum.replays++;
         else if (res.status === 'rejected') sum.rejected++;
         else sum.stored++;
-        done.push(item.id);
+        done.push(res.status === 'rejected' && item.id.startsWith('a') ? '!' + item.id : item.id);
       } catch {
         sum.interrupted = true;
         break;

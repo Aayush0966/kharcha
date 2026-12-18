@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
  * hold BROADCAST_SMS). Kept light: it checks the switches, joins multipart
  * messages, then hands parsing to a single background thread with `goAsync`,
  * so the main thread never parses or writes. The single thread keeps arrival
- * order. Raw text lives only in memory until that thread has parsed it.
+ * order. Approved payment sources are sealed on that worker.
  *
  * Kharcha is not the default SMS app and never writes, deletes or blocks
  * messages; the system delivers every message to the SMS app as usual.
@@ -29,6 +29,7 @@ class SmsReceiver : BroadcastReceiver() {
     val parts = try {
       Telephony.Sms.Intents.getMessagesFromIntent(intent)
     } catch (t: Throwable) {
+      Recovery.failure(context)
       SmsPipeline.logFailure("pdu", t)
       null
     } ?: return
@@ -65,6 +66,7 @@ class SmsReceiver : BroadcastReceiver() {
               else -> SmsDiagnostics.Live.FILTERED
             })
           } catch (t: Throwable) {
+            Recovery.failure(app)
             mark(SmsDiagnostics.Live.FAILED)
             SmsPipeline.logFailure("receiver", t)
           }

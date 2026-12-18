@@ -5,7 +5,7 @@ import { space } from '../../theme/tokens';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Txt } from '../../ui/Text';
 
-/** A sample of what is kept from one alert: fields, not text. Clearly fictional. */
+/** A sample of what is kept from one alert: fields and source. Clearly fictional. */
 export function KeptFields() {
   const { palette, look } = useTheme();
   const rows: [string, string][] = [
@@ -13,13 +13,13 @@ export function KeptFields() {
     ['Direction', 'Paid'],
     ['Sender ID', 'SAMPLE-BANK'],
     ['Reference', 'DEMO-4821'],
-    ['Message text', 'Not kept'],
+    ['Message text', 'Encrypted locally'],
   ];
   return (
     <View
       style={[styles.sample, { borderColor: palette.rule, borderRadius: look.radius.card, backgroundColor: palette.raised }]}
       accessible
-      accessibilityLabel="Example of what is kept from a message: amount, direction, sender ID and a transaction reference. The message text is not kept."
+      accessibilityLabel="Example of what is kept from a message: amount, direction, sender ID and a transaction reference. Payment text is encrypted locally."
     >
       <Txt variant="meta" tone="inkMuted">
         EXAMPLE · FICTIONAL ALERT
@@ -42,7 +42,7 @@ const POINTS: { icon: IconName; title: string; body: string }[] = [
   {
     icon: 'sms',
     title: 'Why Kharcha asks',
-    body: 'Banks and wallets send an SMS for every payment. Reading those alerts lets Kharcha record spending for you instead of you typing it.',
+    body: 'Kharcha checks new alerts and the last 24 hours of SMS from linked banks. It catches up after interruptions.',
   },
   {
     icon: 'warning',
@@ -52,12 +52,12 @@ const POINTS: { icon: IconName; title: string; body: string }[] = [
   {
     icon: 'shield',
     title: 'What is dropped',
-    body: 'Messages from personal numbers are never parsed. One-time passwords, PINs, verification codes, promotions and failed payments are discarded. No message text is ever stored, logged or sent.',
+    body: 'Messages from personal numbers are never parsed. One-time passwords, PINs, verification codes, promotions and failed payments are discarded.',
   },
   {
     icon: 'lock',
     title: 'What is kept',
-    body: 'Kharcha encrypts payment details on this phone, including the account ending, transaction reference, payee and recipient wallet number when available. Nothing is uploaded.',
+    body: 'Full payment SMS stay encrypted on this phone until you erase all data. Unmatched alerts go to Review. Nothing is uploaded.',
   },
   {
     icon: 'rotate',

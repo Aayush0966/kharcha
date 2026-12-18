@@ -1,4 +1,6 @@
-import { StyleSheet, View } from 'react-native';
+import { surfaceTransition } from '../theme/transition';
+import Animated from 'react-native-reanimated';
+import { StyleSheet } from 'react-native';
 
 import { useTheme } from '../theme/ThemeProvider';
 import { radius, space } from '../theme/tokens';
@@ -19,7 +21,7 @@ export function Chip({
   count?: number;
   testID?: string;
 }) {
-  const { palette } = useTheme();
+  const { palette, reducedMotion } = useTheme();
   const fill = {
     backgroundColor: selected ? palette.accent : palette.raised,
     borderColor: selected ? palette.accent : palette.rule,
@@ -35,12 +37,12 @@ export function Chip({
       pressScale={0.95}
       style={styles.tap}
     >
-      <View style={[styles.chip, fill]}>
+      <Animated.View style={[styles.chip, !reducedMotion && surfaceTransition, fill]}>
         <Txt variant="label" color={selected ? palette.onAccent : palette.inkSoft}>
           {label}
           {count !== undefined ? `  ${count}` : ''}
         </Txt>
-      </View>
+      </Animated.View>
     </Tap>
   );
 }

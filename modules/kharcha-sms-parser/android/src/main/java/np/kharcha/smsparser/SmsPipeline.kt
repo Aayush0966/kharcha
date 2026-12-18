@@ -18,7 +18,7 @@ import java.util.concurrent.CopyOnWriteArraySet
  * The one native path from a raw message to the ledger queue:
  * raw message -> sender allowlist (the user's accounts) -> SmsIntake (privacy gates + parser) -> sanitized map ->
  * encrypted queue -> JavaScript. Used by the live receiver and the inbox
- * importer alike. The raw text exists only inside [process].
+ * importer alike. Only the encrypted source archive retains payment text.
  */
 internal object SmsPipeline {
   const val TAG = "KharchaSms"
@@ -34,6 +34,8 @@ internal object SmsPipeline {
 
   fun reset(context: Context) = synchronized(intakeLock) {
     SmsSettingsStore(context).clearAll()
+    Recovery.reset(context)
+    CaptureArchive.erase(context)
     PendingEventQueue.clear(context)
   }
 
@@ -76,11 +78,11 @@ internal object SmsPipeline {
     subscriptionId: Int?,
     source: String,
   ): IgnoreReason? = synchronized(intakeLock) {
-    if (source == "live" && (
+    if ((source == "live" || source == "recovery") && (
       !SmsSettingsStore(context).trackingEnabled ||
         context.checkSelfPermission(Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED
       )) return@synchronized IgnoreReason.NOT_ELIGIBLE
-    if (source == "import" &&
+    if (source != "live" &&
       context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
     ) throw SecurityException("READ_SMS is not granted")
     // Only senders of the user's own accounts: anything else is dropped unparsed and leaves no trace.
@@ -96,13 +98,21 @@ internal object SmsPipeline {
     if (debugScan && stage != null) {
       Log.i("KharchaSmsScan", "parser provider=${providerId ?: "unknown"} outcome=${reason?.wire} stage=${stage?.name}")
     }
-    val event = queued ?: return@synchronized reason
+    if (!CaptureArchive.eligible(sender, body)) return@synchronized reason ?: IgnoreReason.NOT_ELIGIBLE
+    val id = CaptureArchive.id("sms", TextNormalizer.normalizeSender(sender), sentAt, body)
+    val original = JSONObject().put("source", source).put("sender", sender).put("body", body)
+      .put("at", sentAt).put("subscriptionId", subscriptionId).put("provider", providerId)
+    val event = queued
+    if (event == null) {
+      CaptureArchive.save(context, id, original.put("reason", reason?.wire), null)
+      return@synchronized reason
+    }
     val envelope = JSONObject()
-      .put("source", source)
+      .put("source", if (source == "recovery") "import" else source)
       .put("subscriptionId", subscriptionId ?: JSONObject.NULL)
       .put("providerId", providerId ?: JSONObject.NULL)
       .put("event", JSONObject().apply { for ((k, v) in event) put(k, v ?: JSONObject.NULL) })
-    PendingEventQueue.enqueue(context, envelope.toString())
+    CaptureArchive.save(context, id, original, envelope, manual = source == "import")
     null
   }
 

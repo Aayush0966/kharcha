@@ -358,6 +358,17 @@ export const MIGRATIONS: readonly Migration[] = [
       await tx.exec('ALTER TABLE transactions ADD COLUMN statement_at INTEGER');
     },
   },
+  {
+    version: 12,
+    name: 'statement_sources',
+    async up(tx) {
+      await tx.exec(`CREATE TABLE statement_sources (
+        id TEXT PRIMARY KEY, account_id TEXT NOT NULL, imported_at INTEGER NOT NULL,
+        file_name TEXT NOT NULL, extracted_text TEXT NOT NULL, page_count INTEGER NOT NULL,
+        rows_json TEXT NOT NULL
+      )`);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
