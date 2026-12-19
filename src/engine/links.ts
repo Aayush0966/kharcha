@@ -117,7 +117,7 @@ export async function tryMatchTransfer(o: Ops, tx: Transaction, targetId?: Id): 
     direction: tx.direction === 'debit' ? 'credit' : 'debit',
     from: tx.occurredAt - 2 * DAY,
     to: tx.occurredAt + 2 * DAY,
-    flows: ['expense', 'income'],
+    flows: ['expense', 'income', 'internal_transfer'],
     withoutTransfer: true,
     excludeIds: [tx.id],
   });
@@ -165,14 +165,54 @@ export async function tryMatchTransfer(o: Ops, tx: Transaction, targetId?: Id): 
  * and a Laxmi Sunrise credit of Rs 1,000 imported before matching ran on
  * statement rows). Bounded and idempotent; ambiguous pairs stay unlinked.
  */
+export async function cleanupInferredDuplicates(o: Ops): Promise<number> {
+  const pool = await o.r.transactions.find({ flows: ['internal_transfer'], limit: 500 });
+  const wording = /\b(?:ibft|interbank|connectips|fonepay|nchl|fund transfer|transfer to|transfer from)\b/i;
+  let cleaned = 0;
+  for (const debit of pool) {
+    if (debit.direction !== 'debit' || debit.source === 'inferred' || !debit.transferId) continue;
+    for (const credit of pool) {
+      if (credit.direction !== 'credit' || credit.source === 'inferred' || !credit.transferId) continue;
+      if (credit.accountId === debit.accountId || credit.transferId === debit.transferId) continue;
+      const fee = debit.amountMinor - credit.amountMinor;
+      if (fee < 0 || fee > 2500) continue;
+      if (Math.abs(credit.occurredAt - debit.occurredAt) > 2 * DAY) continue;
+      if (fee > 0 && !wording.test(`${debit.counterparty ?? ''} ${debit.note ?? ''} ${credit.counterparty ?? ''} ${credit.note ?? ''}`)) continue;
+      const dPartner = pool.find(t => t.transferId === debit.transferId && t.id !== debit.id);
+      const cPartner = pool.find(t => t.transferId === credit.transferId && t.id !== credit.id);
+      if (!dPartner || !cPartner || dPartner.source !== 'inferred' || cPartner.source !== 'inferred') continue;
+      // Inferred legs mirror each explicit leg exactly: they are duplicates.
+      if (dPartner.amountMinor !== debit.amountMinor || cPartner.amountMinor !== credit.amountMinor) continue;
+      const at = o.now();
+      for (const inf of [dPartner, cPartner]) {
+        await o.r.transactions.update(inf.id, { deleted: true, transferId: null }, at);
+      }
+      for (const leg of [debit, credit]) {
+        await o.r.transactions.update(leg.id, { transferId: null }, at);
+      }
+      await o.r.transfers.delete(debit.transferId);
+      await o.r.transfers.delete(credit.transferId);
+      const freshDebit = await o.r.transactions.get(debit.id);
+      const freshCredit = await o.r.transactions.get(credit.id);
+      if (freshDebit && freshCredit) {
+        await linkTransfer(o, freshDebit, freshCredit, 'matched', 'confirmed', 'cleanup_inferred_duplicate');
+        cleaned++;
+      }
+      break;
+    }
+  }
+  return cleaned;
+}
+
 export async function reconcileUnlinkedTransfers(o: Ops, limit = 200): Promise<number> {
+  await cleanupInferredDuplicates(o);
   const debits = await o.r.transactions.find({
-    direction: 'debit', flows: ['expense'], withoutTransfer: true, limit,
+    direction: 'debit', flows: ['expense', 'internal_transfer'], withoutTransfer: true, limit,
   });
   let linked = 0;
   for (const debit of debits) {
     const fresh = await o.r.transactions.get(debit.id);
-    if (!fresh || fresh.transferId !== null || fresh.flow !== 'expense') continue;
+    if (!fresh || fresh.transferId !== null || (fresh.flow !== 'expense' && fresh.flow !== 'internal_transfer')) continue;
     if (await tryMatchTransfer(o, fresh)) linked++;
   }
   return linked;
