@@ -15,11 +15,14 @@
     Android 13+ honours default_filter_types: conversations and ongoing
     notifications are not delivered by default.
 
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-  <queries> lists exactly the provider apps in the parser-core registry, so
+    <queries> lists exactly the provider apps in the parser-core registry, so
     Kharcha can tell whether they are installed and who signed them, without
     QUERY_ALL_PACKAGES. Keep it in sync with ProviderProfile.notificationApps.
   -->
+  <!-- Persisted recovery job must survive reboot; without this Android
+       drops it and capture silently stops until the app is reopened. -->
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
   <queries>
     <package android:name="com.swifttechnology.globalsmart" />
     <package android:name="com.laxmibank.mobilemoney" />

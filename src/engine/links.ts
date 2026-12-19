@@ -159,6 +159,25 @@ export async function tryMatchTransfer(o: Ops, tx: Transaction, targetId?: Id): 
   return true;
 }
 
+/**
+ * Retroactive sweep: links already-recorded expense/income pairs that are
+ * really one transfer (for example a Global IME statement debit of Rs 1,010
+ * and a Laxmi Sunrise credit of Rs 1,000 imported before matching ran on
+ * statement rows). Bounded and idempotent; ambiguous pairs stay unlinked.
+ */
+export async function reconcileUnlinkedTransfers(o: Ops, limit = 200): Promise<number> {
+  const debits = await o.r.transactions.find({
+    direction: 'debit', flows: ['expense'], withoutTransfer: true, limit,
+  });
+  let linked = 0;
+  for (const debit of debits) {
+    const fresh = await o.r.transactions.get(debit.id);
+    if (!fresh || fresh.transferId !== null || fresh.flow !== 'expense') continue;
+    if (await tryMatchTransfer(o, fresh)) linked++;
+  }
+  return linked;
+}
+
 /** Marks a transaction as unconfirmed and opens a review, unless the user already checked it. */
 async function holdForReview(o: Ops, tx: Transaction, kind: 'possible_wallet_topup' | 'unmatched_transfer', message: string) {
   if (tx.confidence === 'user_verified') return;

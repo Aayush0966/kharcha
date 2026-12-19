@@ -3,7 +3,7 @@ import type { Account, AccountKind, Category, CategorySource, Flow, Id, Transact
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
 import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
-import { inferCounterpart, linkTransfer, resolveMerchant, tryMatchTransfer, type Ops } from '../engine/links';
+import { inferCounterpart, linkTransfer, reconcileUnlinkedTransfers, resolveMerchant, tryMatchTransfer, type Ops } from '../engine/links';
 import { normalizeLabel } from '../engine/text';
 import { ownedStatementWallet } from '../engine/walletRecipient';
 import type { SqlExecutor } from '../storage/driver';
@@ -82,7 +82,11 @@ export async function confirmSender(ctx: EngineContext, sender: string, institut
  * short transactions so foreground reads can run between batches.
  */
 export async function resolveWaitingMessages(ctx: EngineContext, signal?: AbortSignal): Promise<number> {
-  if (!signal) return inTx(ctx, (o) => reresolveUnknownAccounts(o));
+  if (!signal) return inTx(ctx, async (o) => {
+    const resolved = await reresolveUnknownAccounts(o);
+    await reconcileUnlinkedTransfers(o, 100);
+    return resolved;
+  });
   if (signal.aborted) return 0;
   const ids = await repos(ctx.db).reviews.waitingAccountIds();
   const batchSize = 25;
@@ -96,6 +100,11 @@ export async function resolveWaitingMessages(ctx: EngineContext, signal?: AbortS
       if (resolved === 0) throw error;
       return resolved;
     }
+  }
+  // Link statement pairs imported before transfer matching ran on imports
+  // (e.g. Rs 1,010 out of one bank, Rs 1,000 into another after the fee).
+  if (!signal.aborted) {
+    await inTx(ctx, (o) => reconcileUnlinkedTransfers(o, 100)).catch(() => 0);
   }
   return resolved;
 }
@@ -121,12 +130,13 @@ async function insertManual(
   direction: Transaction['direction'],
   flow: Flow,
   kind: Transaction['kind'],
+  confidence: Transaction['confidence'] = 'user_verified',
 ): Promise<Transaction> {
   const { r } = o;
   const amount = assertPositive(e.amountMinor);
   if (!(await r.accounts.get(e.accountId))) throw new LedgerError('Unknown account.');
   if (e.categoryId && !(await r.categories.exists(e.categoryId))) throw new LedgerError('Unknown category.');
-  const counterparty = e.counterparty?.trim().slice(0, 60) || null;
+  const counterparty = e.counterparty?.trim().slice(0, 160) || null;
   const note = e.note?.trim().slice(0, 500) || null;
 
   let merchantId: Id | null = null;
@@ -159,7 +169,7 @@ async function insertManual(
     counterparty,
     note,
     source: 'manual',
-    confidence: 'user_verified',
+    confidence,
     linkedTransactionId: null,
     transferId: null,
     deleted: false,
@@ -203,21 +213,35 @@ export async function saveImported(
       openingBalanceMinor: minor(opening.amountMinor), openingBalanceAt: opening.at,
     }, o.now());
   }
+  const transferWording = /\b(?:ibft|interbank|connectips|fonepay|nchl|fund transfer|transfer to|transfer from)\b/i;
   for (const e of rows) {
+    const isTransfer = transferWording.test(e.counterparty ?? '');
     if (e.direction === 'debit') {
       const target = await ownedStatementWallet(o.r, e.accountId, e.counterparty ?? null, fingerprintPhone);
       if (!target) {
-        await insertManual(o, e, 'debit', 'expense', e.counterparty ? 'purchase' : 'other');
+        const debit = await insertManual(
+          o, e, 'debit', 'expense', isTransfer ? 'bank_transfer' : e.counterparty ? 'purchase' : 'other', 'confirmed',
+        );
+        // Bank-to-bank: the other leg may already be recorded from the
+        // receiving bank's statement, Rs 10 or so lower after the fee.
+        await tryMatchTransfer(o, debit);
         continue;
       }
       const debit = await insertManual(
-        o, { ...e, categoryId: CATEGORY.transfer, categorySource: 'kind' }, 'debit', 'internal_transfer', 'wallet_load',
+        o, { ...e, categoryId: CATEGORY.transfer, categorySource: 'kind' }, 'debit', 'internal_transfer', 'wallet_load', 'confirmed',
       );
       if (!(await tryMatchTransfer(o, debit, target.id))) {
         await inferCounterpart(o, debit, target, 'wallet_recipient');
       }
-    } else await insertManual(o, e, 'credit', 'income', 'income');
+    } else {
+      const credit = await insertManual(
+        o, e, 'credit', 'income', isTransfer ? 'bank_transfer' : 'income', 'confirmed',
+      );
+      await tryMatchTransfer(o, credit);
+    }
   }
+  // Also link pairs that were both imported earlier, before matching ran.
+  await reconcileUnlinkedTransfers(o, 100);
   return rows.length;
 }
 
