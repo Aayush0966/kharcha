@@ -61,7 +61,7 @@ export function CaptureStatus({ expanded }: { expanded: boolean }) {
   const h = health;
   return (
     <View style={{ gap: space.xs }}>
-      {h.failed && <Txt tone="review">Recovery paused. Check SMS access and background settings.</Txt>}
+      {h.failed && <Txt tone="review">Missed-alert recovery could not run. Usually SMS permission was removed or the phone stopped Kharcha in the background. Tap Check for missed alerts; if it stays, allow SMS access and set battery to Unrestricted.</Txt>}
       {h.damaged > 0 && <Txt tone="review">{h.damaged} unreadable alerts. Compare your statement.</Txt>}
       {h.lastFailure > 0 && (
         <>
@@ -69,7 +69,7 @@ export function CaptureStatus({ expanded }: { expanded: boolean }) {
           <Button kind="quiet" label="Dismiss warning" onPress={() => void Native?.dismissCaptureWarning?.(h.lastFailure).catch(() => snack('Could not dismiss warning.'))} />
         </>
       )}
-      {h.review > 0 && <Button kind="secondary" icon="review" label={`Review unmatched alerts (${h.review})`} onPress={() => router.push('/review')} />}
+      {h.review > 0 && <Button kind="secondary" icon="review" label={`Pending alerts in Activity (${h.review})`} onPress={() => router.push('/activity')} />}
       {h.scanning && <Txt variant="caption" tone="accent">Checking for missed alerts…</Txt>}
       {expanded && (
         <Animated.View entering={motion.rise()} style={{ gap: space.sm }}>
@@ -93,7 +93,7 @@ export function AlertReview({ count }: { count: number }) {
   const open = async () => {
     try {
       const item = await Native?.nextCaptureReview?.();
-      if (!item) return snack('No unmatched alert available.');
+      if (!item) return snack('No pending alert available.');
       Alert.alert(item.source, new Date(item.at).toLocaleString() + '\n\n' + item.body, [
         { text: 'Later', style: 'cancel' },
         { text: 'Add manually', onPress: () => router.push('/add') },
@@ -105,9 +105,9 @@ export function AlertReview({ count }: { count: number }) {
   };
   return (
     <Animated.View entering={motion.rise()} style={{ gap: space.sm }}>
-      <Txt variant="label" tone="review">{count} unmatched {count === 1 ? 'alert' : 'alerts'}</Txt>
-      <Txt variant="caption" tone="inkSoft">Check against Activity before adding a payment. These alerts haven’t changed your balance.</Txt>
-      <Button kind="secondary" label="Read next alert" onPress={() => void open()} />
+      <Txt variant="label" tone="review">{count} pending {count === 1 ? 'alert' : 'alerts'} to check</Txt>
+      <Txt variant="caption" tone="inkSoft">Kharcha could not match {count === 1 ? 'this alert' : 'these alerts'} to an account, so {count === 1 ? 'it is' : 'they are'} not in your balance yet. Open it here, then add it or mark it reviewed.</Txt>
+      <Button kind="secondary" label="Show pending alert" onPress={() => void open()} />
     </Animated.View>
   );
 }

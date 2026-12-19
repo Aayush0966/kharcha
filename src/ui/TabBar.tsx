@@ -1,13 +1,16 @@
 import { router } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { Fragment, useEffect } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 
 import { fadeTransition, surfaceTransition } from '../theme/transition';
 import { useMotion } from '../theme/motion';
+import { useCaptureHealth } from '../features/CaptureHealth';
+import { loadPendingCounts } from '../features/loaders';
+import { useLedgerQuery } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 import { Icon, type IconName } from './Icon';
@@ -19,11 +22,12 @@ const ICONS: Record<string, IconName> = {
 };
 
 // Keep the add action centered while the selected destination lifts.
-function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
+function IslandTab({ route, focused, label, compact, badge, onPress, onLongPress }: {
   route: string;
   focused: boolean;
   label: string;
   compact: boolean;
+  badge?: number;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -45,8 +49,15 @@ function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
         haptics={focused ? 'none' : 'selection'} pressScale={0.94}
         onPress={onPress} onLongPress={onLongPress} style={styles.item}>
         <Animated.View pointerEvents="none" style={[glass ? styles.bubble : styles.pill, { backgroundColor: glass ? 'rgba(255,255,255,0.65)' : '#EDAA79' }, active]} />
-        <Icon name={ICONS[route] ?? 'overview'} size={22}
-          color={ink} strokeWidth={focused ? 2 : 1.7} />
+        <View>
+          <Icon name={ICONS[route] ?? 'overview'} size={22}
+            color={ink} strokeWidth={focused ? 2 : 1.7} />
+          {badge ? (
+            <View style={styles.badge} testID={`tab-badge-${route}`}>
+              <Text style={styles.badgeText}>{badge > 99 ? '99+' : badge}</Text>
+            </View>
+          ) : null}
+        </View>
         {!compact ? (
           <Txt variant="label" color={ink} adjustsFontSizeToFit numberOfLines={1} style={styles.label}>{label}</Txt>
         ) : null}
@@ -57,6 +68,9 @@ function IslandTab({ route, focused, label, compact, onPress, onLongPress }: {
 
 export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, insets }: BottomTabBarProps) {
   const { mode, palette, reducedMotion } = useTheme();
+  const { health } = useCaptureHealth();
+  const pendingQ = useLedgerQuery(loadPendingCounts, [], 'pending-counts');
+  const activityBadge = (pendingQ.data?.total ?? 0) + (health?.review ?? 0);
   const glass = mode === 'dark';
   const { width, fontScale } = useWindowDimensions();
   const usable = width - insets.left - insets.right;
@@ -94,6 +108,7 @@ export function KharchaTabBar({ state, descriptors, emitter, navigateToTab, inse
                 </Tap>
               )}
               <IslandTab route={route.name} focused={focused} compact={compact}
+              badge={route.name === 'activity' ? activityBadge : undefined}
               label={typeof title === 'string' ? title : route.name}
               onPress={() => {
                 const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
@@ -121,4 +136,6 @@ const styles = StyleSheet.create({
   bubble: { position: 'absolute', top: 2, bottom: -1, left: 1, right: 1, borderRadius: 26, borderWidth: 1, borderColor: '#FFFFFF' },
   pill: { position: 'absolute', top: -6, width: 19, height: 3, borderRadius: 4 },
   label: { fontSize: 10, lineHeight: 14, flexShrink: 1 },
+  badgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', lineHeight: 14 },
+  badge: { position: 'absolute', top: -6, right: -12, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, backgroundColor: '#B3261E', alignItems: 'center', justifyContent: 'center' },
 });
