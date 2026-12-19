@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Switch, View } from 'react-native';
+import { Linking, StyleSheet, Switch, View } from 'react-native';
 
 import type { NotificationOutcome } from '../../../modules/kharcha-sms-parser';
 import { shortDate } from '../../domain/time';
@@ -122,8 +122,11 @@ export function NotificationPanel({ reviewCount, expanded = true }: { reviewCoun
       ) : null}
       {state.kind === 'disconnected' ? (
         <>
-          <Txt variant="caption" tone="review">Android has granted access but the listener is disconnected. Dismissed notifications cannot be recovered.</Txt>
-          <Button label="Reconnect listener" kind="secondary" onPress={() => void n.setTracking(true).catch(() => snack('Could not reconnect. Check notification access.'))} />
+          <Txt variant="caption" tone="review">
+            Android granted access but unbound the listener (common after reboot, app update, or Xiaomi/HyperOS battery killing). Kharcha reconnects automatically when you open it. If it keeps dropping, set Kharcha battery to Unrestricted and allow Autostart in phone settings.
+          </Txt>
+          <Button label="Reconnect now" kind="secondary" onPress={() => void n.setTracking(true).catch(() => snack('Could not reconnect. Check notification access.'))} />
+          <Button label="Battery settings" kind="quiet" onPress={() => void Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => Linking.openSettings()).catch(() => snack('Open Android battery settings and set Kharcha to Unrestricted.'))} />
         </>
       ) : null}
       {s.accessGranted && !s.trackingEnabled ? (

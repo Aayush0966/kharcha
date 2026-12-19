@@ -5,6 +5,7 @@ import { FlatList, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 import { monthLabel } from '../../domain/time';
 import type { Id, Transaction } from '../../domain/models';
 import { loadActivity, type ActivityKind } from '../../features/loaders';
+import { AlertReview, useCaptureHealth } from '../../features/CaptureHealth';
 import { accountLabel } from '../../features/present';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
@@ -52,6 +53,9 @@ export default function ActivityScreen() {
     // Searches are not cached: every keystroke would be a new entry.
     filter.search ? undefined : `activity:${kind}:${accountId}:${allTime ? 'all' : month.period.from}:${page}`,
   );
+  const { health } = useCaptureHealth();
+  const pendingAlerts = health?.review ?? 0;
+  const pending = (q.data?.pending.total ?? 0) + pendingAlerts;
   const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
   const lookups = q.data?.lookups;
   const renderItem = useCallback(
@@ -63,8 +67,18 @@ export default function ActivityScreen() {
     <View style={styles.headerWrap}>
       <PageTitle
         title="Activity"
-        trailing={<Button kind="quiet" icon="review" label="Review" onPress={() => router.push('/review')} />}
+        trailing={<Button kind="quiet" icon="review" label={pending > 0 ? `Review (${pending})` : 'Review'} onPress={() => router.push('/review')} />}
       />
+      {pendingAlerts > 0 ? <AlertReview count={pendingAlerts} /> : null}
+      {q.data && q.data.pending.total > 0 ? (
+        <Button
+          kind="secondary"
+          icon="review"
+          label={`${q.data.pending.total} ${q.data.pending.total === 1 ? 'payment needs' : 'payments need'} a category or check`}
+          onPress={() => router.push('/review')}
+          testID="activity-pending"
+        />
+      ) : null}
       <View style={styles.monthRow}>
       <View style={[styles.flex, styles.search, { borderColor: palette.rule, backgroundColor: palette.raised, borderRadius: look.radius.control }]}>
         <Icon name="search" size={20} color={palette.inkMuted} />
@@ -93,7 +107,7 @@ export default function ActivityScreen() {
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
         {KINDS.map((k) => (
-          <Chip key={k.kind} label={k.label} selected={kind === k.kind} onPress={() => setKind(k.kind)} testID={`kind-${k.kind}`} />
+          <Chip key={k.kind} label={k.kind === 'review' && pending > 0 ? `${k.label} (${pending})` : k.label} selected={kind === k.kind} onPress={() => setKind(k.kind)} testID={`kind-${k.kind}`} />
         ))}
       </ScrollView>
       {more && <>

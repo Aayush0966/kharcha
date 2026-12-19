@@ -104,9 +104,23 @@ export interface ActivityFilter {
 
 export const ACTIVITY_PAGE_SIZE = 100;
 
+export interface PendingCounts { uncategorised: number; openReviews: number; total: number }
+
+/** Payments waiting on the user: no category yet, or an open review question. */
+export async function loadPendingCounts(ctx: EngineContext): Promise<PendingCounts> {
+  const row = await ctx.db.first<{ uncategorised: number; open_reviews: number }>(
+    `SELECT
+       (SELECT COUNT(*) FROM transactions WHERE deleted = 0 AND flow = 'expense' AND category_id IS NULL) AS uncategorised,
+       (SELECT COUNT(*) FROM review_items WHERE status = 'open') AS open_reviews`,
+  );
+  const uncategorised = Number(row?.uncategorised ?? 0);
+  const openReviews = Number(row?.open_reviews ?? 0);
+  return { uncategorised, openReviews, total: uncategorised + openReviews };
+}
+
 export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page = 0) {
   const r = repos(ctx.db);
-  const [lookups, items] = await Promise.all([
+  const [lookups, items, pending] = await Promise.all([
     loadLookups(ctx),
     r.transactions.find({
       flows: ACTIVITY_FLOWS[f.kind],
@@ -120,8 +134,9 @@ export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page =
       limit: ACTIVITY_PAGE_SIZE + 1,
       offset: page * ACTIVITY_PAGE_SIZE,
     }),
+    loadPendingCounts(ctx),
   ]);
-  return { lookups, items: items.slice(0, ACTIVITY_PAGE_SIZE), hasMore: items.length > ACTIVITY_PAGE_SIZE };
+  return { lookups, items: items.slice(0, ACTIVITY_PAGE_SIZE), hasMore: items.length > ACTIVITY_PAGE_SIZE, pending };
 }
 
 // -- Transaction detail ----------------------------------------------------------
