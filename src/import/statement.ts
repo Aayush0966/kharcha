@@ -135,7 +135,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance' | 'reference';
+type Column = 'account' | 'flow' | 'category' | 'date' | 'description' | 'remarks' | 'note' | 'debit' | 'credit' | 'amount' | 'type' | 'balance' | 'reference';
 
 const HEADERS: [Column, RegExp][] = [
   ['account', /^account$/],
@@ -147,7 +147,8 @@ const HEADERS: [Column, RegExp][] = [
   ['amount', /^(?:amount|transaction amount|amt)(?:\s*\(.*\))?$/],
   ['type', /^(?:type|direction|dr\s*\/\s*cr|debit\s*\/\s*credit|transaction type)$/],
   ['balance', /^(?:balance|running balance|closing balance)(?:\s*\(.*\))?$/],
-  ['description', /^(?:description|narration|particulars|details|remarks|payee|counterparty|merchant|transaction details)$/],
+  ['remarks', /^(?:remarks?|transaction remarks?|narration|purpose)$/],
+  ['description', /^(?:description|particulars|details|payee|counterparty|merchant|transaction details)$/],
   ['reference', /^(?:reference(?:\s*(?:id|no\.?|number))?|(?:transaction|txn)\s+id)$/],
   ['note', /^(?:note|notes|memo)$/],
 ];
@@ -248,8 +249,10 @@ export function parseStatementCsv(text: string) {
     const time = /^\s+([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(stamp.slice(date.length));
     const occurredAt = time ? date.at + (Number(time[1]) - 12) * HOUR + Number(time[2]) * MINUTE : date.at;
     checkLimit(rows);
+    const description = [get(r, 'description'), get(r, 'remarks')]
+      .filter((v, i, all) => v && all.indexOf(v) === i).join(' · ');
     rows.push({
-      occurredAt, description: get(r, 'description').slice(0, 120), amountMinor: value, direction, uncertain,
+      occurredAt, description: description.slice(0, 240), amountMinor: value, direction, uncertain,
       ...(time ? { hasTime: true } : {}), ...(balance !== null ? { balanceMinor: balance } : {}),
       ...(get(r, 'reference') ? { reference: get(r, 'reference').slice(0, 64) } : {}),
       category: get(r, 'category') || undefined, note: get(r, 'note') || undefined, sourceAccount: sourceAccount || undefined,
@@ -277,7 +280,24 @@ export function rowsFromStatementText(text: string): ImportRow[] {
   let prevBalance: number | null = null;
   let bankColumns = false;
   let pending: { occurredAt: number; rest: string; hasTime: boolean } | null = null;
+  let lastRowLine = -2;
+  let lineNo = -1;
   for (const line of normalizeDigits(text).split(/\r?\n/)) {
+    lineNo++;
+    // A wrapped narration line right after a row (no date, no amount) is
+    // part of that row's remarks, not a new transaction.
+    const trimmed = line.trim();
+    if (out.length && lineNo === lastRowLine + 1 && trimmed && !readDate(line) &&
+        ![...line.matchAll(AMOUNT_TOKEN)].length &&
+        !/^(?:page\b|statement\b|account\b|date\b|balance\b|total\b|opening\b|closing\b)/i.test(trimmed) &&
+        !SKIP.test(trimmed)) {
+      const last = out[out.length - 1]!;
+      if (!last.description.includes(trimmed)) {
+        last.description = `${last.description} ${trimmed}`.replace(/\s+/g, ' ').trim().slice(0, 240);
+      }
+      lastRowLine = lineNo;
+      continue;
+    }
     if (BANK_COLUMNS.test(line)) {
       bankColumns = true;
       pending = null;
@@ -319,8 +339,9 @@ export function rowsFromStatementText(text: string): ImportRow[] {
       const [debit, credit, balance] = cells.slice(1, 4).map(s => EMPTY_PDF_CELL.test(s) ? 0 : parseAmount(s));
       if (SKIP.test(description) || debit == null || credit == null || balance == null || Boolean(debit) === Boolean(credit)) continue;
       checkLimit(out);
+      lastRowLine = lineNo;
       out.push({
-        occurredAt, description: description.slice(0, 120), amountMinor: Math.abs(debit || credit),
+        occurredAt, description: description.slice(0, 240), amountMinor: Math.abs(debit || credit),
         direction: debit ? 'debit' : 'credit', uncertain: false,
         balanceMinor: balance, ...(hasTime ? { hasTime } : {}),
       });
@@ -365,7 +386,8 @@ export function rowsFromStatementText(text: string): ImportRow[] {
     }
     if (balance !== null) prevBalance = balance;
     checkLimit(out);
-    out.push({ occurredAt, description: description.slice(0, 120), amountMinor: value, direction, uncertain,
+    lastRowLine = lineNo;
+    out.push({ occurredAt, description: description.slice(0, 240), amountMinor: value, direction, uncertain,
       ...(hasTime ? { hasTime } : {}), ...(balance !== null ? { balanceMinor: balance } : {}) });
   }
   return out;

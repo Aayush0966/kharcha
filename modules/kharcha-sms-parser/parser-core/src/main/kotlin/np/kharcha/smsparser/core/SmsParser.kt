@@ -60,7 +60,10 @@ class SmsParser(
                 Extractors.walletRecipient(text, sender) else null
             val phone = recipient?.takeIf { it.length == 10 && it.all(Char::isDigit) }
             val accountHint = Extractors.accountHint(text)
-            val counterparty = if (kind == EventKind.FEE) null else Extractors.counterparty(text, direction)
+            // Remarks carry the IBFT reference and purpose; they are more
+            // useful (and matchable) than a generic counterparty guess.
+            val counterparty = if (kind == EventKind.FEE) null else Extractors.remarks(text)
+                ?: Extractors.counterparty(text, direction)
                 ?: if (recipient != null) Extractors.walletName(text) else null
 
             var confidence = template.baseConfidence

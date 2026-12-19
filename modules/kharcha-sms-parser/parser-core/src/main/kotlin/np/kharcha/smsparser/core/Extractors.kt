@@ -51,10 +51,37 @@ object Extractors {
         """(?i)\b(?:ref(?:erence)?|txn|tx|transaction|trace|rrn|stan)(?:\s*(?:id|no\.?|number))?(?:\s*[:#-]\s*|\s+)([A-Z0-9][A-Z0-9_/-]{2,62}[A-Z0-9])(?![A-Z0-9_/-])"""
     )
 
+    private val IBFT_REFERENCE = Regex("""(?i)\b(?:IBFT|interbank transfer)\s*[:/]\s*([0-9]{6,})""")
+
     /** Preserve the bank's casing and separators for display. */
     fun reference(text: String): String? = REFERENCE.findAll(text)
         .map { it.groupValues[1] }
         .firstOrNull { it.any(Char::isDigit) }
+        ?: IBFT_REFERENCE.find(text)?.groupValues?.get(1)
+
+    // -- Remarks -------------------------------------------------------------
+    // Banks put the useful narration after "Remarks:" (IBFT reference, bank
+    // code, purpose). Keep it, masking phone/account-length digit runs but
+    // preserving IBFT references so the two legs of a transfer can match.
+
+    private val REMARKS = Regex(
+        """(?i)\b(?:remarks?|narration|purpose)\s*[:\-]\s*(.+)$"""
+    )
+    private val REMARKS_STOP = Regex(
+        """(?i)\s+(?:avail(?:able)?\.?\s*bal|balance|bal\.?)\s*[:\-]?\s*(?:NPR|Rs\.?)?\s*[0-9]|\s+-\s*[A-Za-z][A-Za-z ]{2,30}$"""
+    )
+    private val PHONE_RUN = Regex("""\b9[678]\d{8}\b""")
+    private val LONG_DIGITS = Regex("""\b\d{13,}\b""")
+
+    fun remarks(text: String): String? {
+        val raw = REMARKS.find(text)?.groupValues?.get(1) ?: return null
+        var s = REMARKS_STOP.split(raw).first()
+        s = PHONE_RUN.replace(s) { "••" + it.value.takeLast(4) }
+        s = LONG_DIGITS.replace(s) { "••" + it.value.takeLast(4) }
+        s = s.replace(Regex("""\s+"""), " ").trim().trim('.', ';', ',').trim()
+        if (s.length < 2 || s.none { it.isLetterOrDigit() }) return null
+        return s.take(120).trim()
+    }
 
     // -- Account hint ---------------------------------------------------------
 
@@ -146,7 +173,7 @@ object Extractors {
         Channel.ATM to Regex("(?i)\\batm\\b"),
         Channel.POS to Regex("(?i)\\bpos\\b"),
         Channel.QR to Regex("(?i)\\b(qr|fonepay)\\b"),
-        Channel.INTERBANK to Regex("(?i)\\b(ips|connectips|nchl|interbank)\\b"),
+        Channel.INTERBANK to Regex("(?i)\\b(ips|connectips|nchl|interbank|ibft)\\b"),
         Channel.WALLET to Regex("(?i)\\b(esewa|e-sewa|khalti|ime ?pay|wallet)\\b"),
         Channel.ONLINE to Regex("(?i)\\b(online|e-?commerce|internet banking|e-?banking|mobile banking)\\b"),
     )
