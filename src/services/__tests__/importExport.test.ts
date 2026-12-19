@@ -6,7 +6,7 @@ import { parseStatementCsv, rowsFromCsv, type ImportRow } from '../../import/sta
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
-import { accountBalance, createAccount } from '../ledger';
+import { accountBalance, createAccount, resolveWaitingMessages } from '../ledger';
 import { commitStatement, exportCsv, matchStatement, importRows } from '../importExport';
 
 const NOW = Date.UTC(2026, 11, 12, 6);
@@ -264,4 +264,42 @@ test('import with counterparty longer than 60 chars truncates and keeps full tex
   expect(txs).toHaveLength(1);
   expect(txs[0]!.counterparty!.length).toBeLessThanOrEqual(60);
   expect(txs[0]!.note).toContain(long);
+});
+
+
+test('cleanup removes inferred duplicate legs and links explicit fee pair', async () => {
+  const { ctx } = await setup();
+  const global = await createAccount(ctx, { name: 'Global IME Bank', kind: 'bank_account', institutionId: 'gibl' });
+  const laxmi = await createAccount(ctx, { name: 'Laxmi Sunrise Bank', kind: 'bank_account', institutionId: 'laxmi-sunrise' });
+  const r = repos(ctx.db);
+  const at = parseLocalDate('2026-12-07')!;
+  const base = { currency: 'NPR' as const, flow: 'internal_transfer' as const, kind: 'bank_transfer' as const,
+    categoryId: null, merchantId: null, note: null, confidence: 'confirmed' as const,
+    linkedTransactionId: null, deleted: false, createdAt: at, updatedAt: at };
+  // Explicit legs, each wrongly linked to an inferred mirror (boss export shape).
+  await r.transactions.insert({ ...base, id: 'exp-debit', accountId: laxmi.id, direction: 'debit', amountMinor: 1465900 as never,
+    occurredAt: at + 14 * 3600000, counterparty: 'IBFT/257174997/GLBBN', source: 'manual', transferId: null });
+  await r.transactions.insert({ ...base, id: 'inf-credit', accountId: global.id, direction: 'credit', amountMinor: 1465900 as never,
+    occurredAt: at + 14 * 3600000, counterparty: null, source: 'inferred', transferId: null });
+  await r.transactions.insert({ ...base, id: 'exp-credit', accountId: global.id, direction: 'credit', amountMinor: 1464900 as never,
+    occurredAt: at + 12 * 3600000, counterparty: 'FPS:IBFT:2103218316:LXBLNPKA', source: 'manual', transferId: null });
+  await r.transactions.insert({ ...base, id: 'inf-debit', accountId: laxmi.id, direction: 'debit', amountMinor: 1464900 as never,
+    occurredAt: at + 12 * 3600000, counterparty: null, source: 'inferred', transferId: null });
+  await r.transfers.insert({ id: 'tr1', fromAccountId: laxmi.id, toAccountId: global.id,
+    debitTransactionId: 'exp-debit', creditTransactionId: 'inf-credit', amountMinor: 1465900 as never, feeMinor: 0 as never,
+    status: 'inferred_counterpart', createdAt: at });
+  await r.transfers.insert({ id: 'tr2', fromAccountId: laxmi.id, toAccountId: global.id,
+    debitTransactionId: 'inf-debit', creditTransactionId: 'exp-credit', amountMinor: 1464900 as never, feeMinor: 0 as never,
+    status: 'inferred_counterpart', createdAt: at });
+  for (const [id,tr] of [['exp-debit','tr1'],['inf-credit','tr1'],['exp-credit','tr2'],['inf-debit','tr2']] as const) {
+    await r.transactions.update(id, { transferId: tr }, at);
+  }
+  await resolveWaitingMessages(ctx);
+  const txs = await r.transactions.find({});
+  expect(txs.map(t => t.id).sort()).toEqual(['exp-credit', 'exp-debit']);
+  expect(txs[0]!.transferId).toBe(txs[1]!.transferId);
+  expect(await r.transfers.get(txs[0]!.transferId!)).toMatchObject({ amountMinor: 1464900, feeMinor: 1000 });
+  expect(await accountBalance(ctx, laxmi.id)).toBe(-1465900);
+  expect(await accountBalance(ctx, global.id)).toBe(1464900);
+  await ctx.db.close();
 });
