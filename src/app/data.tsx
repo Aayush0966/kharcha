@@ -275,7 +275,7 @@ export default function DataScreen() {
       ? { at: step.balances.from, amountMinor: step.balances.openingMinor } : undefined;
     const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening, step.pdf, step.accountBalances));
     setBusy(null);
-    if (!r.ok) return snack(r.error);
+    if (!r.ok) return snack(/CHECK constraint|Error code|SQLite/i.test(r.error) ? 'Import failed: a row could not be saved. Nothing was added. Try again, or send this file for checking.' : r.error);
     if ('fresh' in r.value) {
       const matches = r.value.fresh;
       update(s => ({ ...s, matches, include: s.include.map((v, i) => v && selectable(matches.get(i))) }));
