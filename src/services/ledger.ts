@@ -196,7 +196,7 @@ export function addIncome(ctx: EngineContext, e: ManualEntry): Promise<Transacti
  */
 export async function saveImported(
   o: Ops,
-  rows: readonly (ManualEntry & { direction: 'debit' | 'credit' })[],
+  rows: readonly (ManualEntry & { direction: 'debit' | 'credit'; flow?: Flow })[],
   opening?: { accountId: Id; amountMinor: number; at: number },
   fingerprintPhone?: EngineContext['fingerprintPhone'],
 ): Promise<number> {
@@ -214,7 +214,18 @@ export async function saveImported(
     }, o.now());
   }
   const transferWording = /\b(?:ibft|interbank|connectips|fonepay|nchl|fund transfer|transfer to|transfer from)\b/i;
+  const importedInternal: Transaction[] = [];
   for (const e of rows) {
+    // A Kharcha export already classified this row; keep that flow exactly.
+    if (e.flow && e.flow !== 'expense' && e.flow !== 'income') {
+      const tx = await insertManual(
+        o,
+        e.flow === 'internal_transfer' ? { ...e, categoryId: CATEGORY.transfer, categorySource: 'kind' } : e,
+        e.direction, e.flow, e.flow === 'internal_transfer' ? 'bank_transfer' : 'other', 'confirmed',
+      );
+      if (e.flow === 'internal_transfer') importedInternal.push(tx);
+      continue;
+    }
     const isTransfer = transferWording.test(e.counterparty ?? '');
     if (e.direction === 'debit') {
       const target = await ownedStatementWallet(o.r, e.accountId, e.counterparty ?? null, fingerprintPhone);
@@ -238,6 +249,41 @@ export async function saveImported(
         o, e, 'credit', 'income', isTransfer ? 'bank_transfer' : 'income', 'confirmed',
       );
       await tryMatchTransfer(o, credit);
+    }
+  }
+  // Link explicit internal-transfer legs from the same import (a Kharcha
+  // export, or one leg now and its pair recorded earlier). Both legs being
+  // classified internal_transfer is the evidence; a fee difference needs
+  // interbank wording so unrelated equal amounts stay apart when fees differ.
+  if (importedInternal.length) {
+    const pool = new Map<string, Transaction>();
+    for (const tx of await o.r.transactions.find({ flows: ['internal_transfer'], withoutTransfer: true })) {
+      if (!tx.deleted) pool.set(tx.id, tx);
+    }
+    const pairs: { debit: Transaction; credit: Transaction; fee: number; dt: number }[] = [];
+    for (const debit of pool.values()) {
+      if (debit.direction !== 'debit') continue;
+      for (const credit of pool.values()) {
+        if (credit.direction !== 'credit' || credit.accountId === debit.accountId) continue;
+        if (!importedInternal.some((t) => t.id === debit.id || t.id === credit.id)) continue;
+        const fee = debit.amountMinor - credit.amountMinor;
+        const dt = Math.abs(credit.occurredAt - debit.occurredAt);
+        if (fee < 0 || fee > Math.max(2_500, Math.floor(credit.amountMinor / 50))) continue;
+        if (dt > 2 * 86_400_000) continue;
+        if (fee > 0 && !transferWording.test(`${debit.counterparty ?? ''} ${debit.note ?? ''} ${credit.counterparty ?? ''} ${credit.note ?? ''}`)) continue;
+        pairs.push({ debit, credit, fee, dt });
+      }
+    }
+    pairs.sort((a, b) => a.dt - b.dt || a.fee - b.fee);
+    const used = new Set<string>();
+    for (const pair of pairs) {
+      if (used.has(pair.debit.id) || used.has(pair.credit.id)) continue;
+      const debit = await o.r.transactions.get(pair.debit.id);
+      const credit = await o.r.transactions.get(pair.credit.id);
+      if (!debit || !credit || debit.transferId || credit.transferId) continue;
+      await linkTransfer(o, debit, credit, 'matched', 'confirmed', 'imported_internal_transfer');
+      used.add(pair.debit.id);
+      used.add(pair.credit.id);
     }
   }
   // Also link pairs that were both imported earlier, before matching ran.

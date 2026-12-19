@@ -10,7 +10,7 @@ import { formatLocalDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
 import { accountLabel } from '../features/present';
 import { documentPicker, fileSystem, shareSheet } from '../import/deviceFiles';
-import { parseStatementCsv, readStatementBalances, rowsFromStatementText, type ImportRow, type StatementBalances } from '../import/statement';
+import { parseStatementCsv, readStatementBalances, rowsFromStatementText, type CsvAccountBalance, type ImportRow, type StatementBalances } from '../import/statement';
 import { exportCsv, commitStatement, matchStatement, type StatementMatch } from '../services/importExport';
 import { useLedger } from '../state/LedgerProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
@@ -35,7 +35,7 @@ type Step =
   | { kind: 'idle' }
   | { kind: 'reading' }
   | { kind: 'password'; uri: string; name: string; wrong: boolean }
-  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; matches: Map<number, StatementMatch>; balances?: StatementBalances; useOpening: boolean; pdf?: { text: string; pages: number } };
+  | { kind: 'preview'; name: string; skipped: number; rows: ImportRow[]; include: boolean[]; matches: Map<number, StatementMatch>; balances?: StatementBalances; accountBalances?: CsvAccountBalance[]; useOpening: boolean; pdf?: { text: string; pages: number } };
 
 /**
  * Picker, file and share modules load on first use, so a build made before
@@ -83,6 +83,8 @@ function PreviewRow({ row, included, match, onToggle, onFlip }: { row: ImportRow
           </Txt>
           <Txt variant="meta" tone={match?.kind === 'review' ? 'review' : 'inkMuted'}>
             {formatLocalDate(row.occurredAt)}
+            {row.sourceAccount ? ` · ${row.sourceAccount}` : ''}
+            {row.flow === 'internal_transfer' ? ' · Transfer' : ''}
             {saved ? ' · Matched with SMS' :
               match?.kind === 'review' ? ' · Check match' : match?.kind === 'recorded' ? ' · Already recorded?' : ''}
           </Txt>
@@ -134,7 +136,7 @@ export default function DataScreen() {
     try {
       const { File, Paths, Directory } = await fileSystem().catch(() => { throw new Error(NEEDS_BUILD); });
       const { csv, count } = await exportCsv(ctx, { accountId: scope, period: byMonth ? month.period : undefined });
-      if (!count) return snack('No transactions match this export.');
+      if (!count && csv.trim().split('\n').length < 2) return snack('No transactions match this export.');
       const stamp = byMonth ? formatLocalDate(month.period.from).slice(0, 7) : 'all';
       const name = `kharcha-${stamp}-${Date.now()}.csv`;
       if (action === 'save') {
@@ -164,8 +166,8 @@ export default function DataScreen() {
     }
   };
 
-  const showRows = async (name: string, rows: ImportRow[], skipped = 0, balances?: StatementBalances, pdf?: { text: string; pages: number }) => {
-    if ((!rows.length && balances?.openingMinor == null && balances?.closingMinor == null) || !account) {
+  const showRows = async (name: string, rows: ImportRow[], skipped = 0, balances?: StatementBalances, pdf?: { text: string; pages: number }, accountBalances?: CsvAccountBalance[]) => {
+    if ((!rows.length && balances?.openingMinor == null && balances?.closingMinor == null && !accountBalances?.length) || !account) {
       setStep({ kind: 'idle' });
       snack(skipped ? `No importable payments. Skipped ${skipped} rows.` : 'No payments found. Choose a CSV or a text-based PDF with dated amounts.');
       return;
@@ -174,7 +176,7 @@ export default function DataScreen() {
     sumMinor(rows.map((r) => minor(r.amountMinor)));
     const matches = await matchStatement(ctx, account, rows);
     setStep({ kind: 'preview', name, rows, skipped, include: rows.map((r, i) => selectable(matches.get(i)) && !r.uncertain),
-      matches, balances, pdf, useOpening: false });
+      matches, balances, pdf, accountBalances, useOpening: false });
   };
 
   const readPdf = async (uri: string, name: string, pw: string | null) => {
@@ -238,7 +240,7 @@ export default function DataScreen() {
       const text = await file.text();
       discard(uri);
       const parsed = parseStatementCsv(text);
-      await showRows(name, parsed.rows, parsed.skipped);
+      await showRows(name, parsed.rows, parsed.skipped, undefined, undefined, parsed.accounts);
     } catch (e) {
       discard(uri);
       setStep({ kind: 'idle' });
@@ -256,7 +258,7 @@ export default function DataScreen() {
     try {
       const rows = [...step.rows];
       const row = rows[i]!;
-      rows[i] = { ...row, direction: row.direction === 'debit' ? 'credit' : 'debit', uncertain: false, category: undefined };
+      rows[i] = { ...row, direction: row.direction === 'debit' ? 'credit' : 'debit', uncertain: false, category: undefined, flow: undefined };
       const matches = await matchStatement(ctx, account, rows);
       update((s) => ({ ...s, rows, matches, include: s.include.map((v, j) => selectable(matches.get(j)) && (j === i || v)) }));
     } catch {
@@ -271,7 +273,7 @@ export default function DataScreen() {
     setBusy('import');
     const opening = step.useOpening && step.balances?.from != null && step.balances.openingMinor != null
       ? { at: step.balances.from, amountMinor: step.balances.openingMinor } : undefined;
-    const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening, step.pdf));
+    const r = await act(c => commitStatement(c, account, step.rows, step.include, step.matches, step.name, opening, step.pdf, step.accountBalances));
     setBusy(null);
     if (!r.ok) return snack(r.error);
     if ('fresh' in r.value) {
@@ -282,11 +284,14 @@ export default function DataScreen() {
     }
     setStep({ kind: 'idle' });
     noteAppEvent('statement_saved');
-    const { count, saved } = r.value;
-    const suffix = (saved ? ' · ' + saved + ' existing matches saved' : '') + (opening ? ' · opening balance saved' : '');
+    const { count, saved, skippedDuplicates, openingsApplied } = r.value;
+    const suffix = (saved ? ' · ' + saved + ' existing matches saved' : '')
+      + (skippedDuplicates ? ' · ' + skippedDuplicates + ' duplicate' + (skippedDuplicates === 1 ? '' : 's') + ' skipped' : '')
+      + (openingsApplied ? ' · opening balance restored for ' + openingsApplied + ' account' + (openingsApplied === 1 ? '' : 's') : '')
+      + (opening ? ' · opening balance saved' : '');
     snack(count ? 'Imported ' + count + ' transaction' + (count === 1 ? '' : 's') + suffix
       : saved ? saved + ' SMS match' + (saved === 1 ? ' saved' : 'es saved') + (opening ? ' · opening balance saved' : '')
-      : opening ? 'Opening balance saved' : 'No duplicate transactions added');
+      : opening || openingsApplied ? 'Opening balance saved' + suffix : 'No duplicate transactions added' + suffix);
   };
 
   if (step.kind === 'preview' && !target) {
@@ -320,7 +325,7 @@ export default function DataScreen() {
           <View style={styles.footer}>
             <Txt variant="caption" align="center">{`Out ${total('debit')}  ·  In ${total('credit')}`}</Txt>
             <Button label={chosen.length ? (saveOpening ? `Import ${chosen.length} + save balance` : `Import ${chosen.length} of ${step.rows.length}`) : saveOpening ? 'Save opening balance' : saveMatches ? 'Save SMS matches' : 'Nothing selected'}
-              disabled={(!chosen.length && !saveOpening && !saveMatches) || !!busy} busy={busy === 'import'} haptics="confirm" onPress={() => void runImport()} testID="import-confirm" />
+              disabled={(!chosen.length && !saveOpening && !saveMatches && !step.accountBalances?.length) || !!busy} busy={busy === 'import'} haptics="confirm" onPress={() => void runImport()} testID="import-confirm" />
           </View>
         }>
         <FlatList
@@ -330,7 +335,10 @@ export default function DataScreen() {
             <View style={styles.block}>
               <Txt variant="label" numberOfLines={2}>{step.name}</Txt>
               {step.pdf && <Txt variant="caption" tone="inkSoft">Import keeps the full extracted text and all rows encrypted on this phone, including unselected rows. The PDF and password are discarded.</Txt>}
-              <Txt variant="bodyStrong">{step.rows[0]?.sourceAccount ? `${step.rows[0].sourceAccount} → ` : ''}{accountLabel(target)}</Txt>
+              <Txt variant="bodyStrong">{[...new Set(step.rows.map(r => r.sourceAccount).filter(Boolean))].length > 1
+                ? [...new Set(step.rows.map(r => r.sourceAccount).filter(Boolean))].join(' · ')
+                : step.rows[0]?.sourceAccount ? `${step.rows[0].sourceAccount} → ${accountLabel(target)}` : accountLabel(target)}</Txt>
+              {step.accountBalances?.length ? <Txt variant="caption" tone="inkSoft">Opening balances in this file restore for accounts that do not have one set yet. Rows go to the account named in the file; missing accounts are created.</Txt> : null}
               {hasBalances ? (
                 <Card style={styles.balanceCard}>
                   <View style={styles.balanceRow}>
@@ -379,7 +387,7 @@ export default function DataScreen() {
               {possible ? <Txt variant="caption" tone="inkSoft">{possible} possible duplicate{possible === 1 ? '' : 's'} left unchecked</Txt> : null}
               {guessed > 0 ? <Txt variant="caption" tone="review">{guessed} guessed direction{guessed === 1 ? '' : 's'}. Tap IN or OUT to fix.</Txt> : null}
               {step.skipped ? <Txt variant="caption" tone="review">{step.skipped} CSV rows skipped</Txt> : null}
-              <Txt variant="caption" tone="inkMuted">Leave transfers and refunds unchecked.</Txt>
+              <Txt variant="caption" tone="inkMuted">Transfers from a Kharcha export keep their flow. Already-recorded rows are skipped.</Txt>
               <View style={styles.chips}>
                 <Button kind="quiet" label="Select all" disabled={!!busy} onPress={() => update((s) => ({ ...s, include: s.rows.map((_, i) => selectable(s.matches.get(i))) }))} testID="import-select-all" />
                 <Button kind="quiet" label="Clear" disabled={!!busy} onPress={() => update((s) => ({ ...s, include: s.rows.map(() => false) }))} />
@@ -445,7 +453,7 @@ export default function DataScreen() {
             </Card>
             <SectionHead title="CSV file" />
             <Card style={styles.block}>
-              <Txt variant="caption" tone="inkSoft">Includes dates, amounts, accounts, categories, payees and notes. For reimport, export one account at a time. Only expenses and income can be imported.</Txt>
+              <Txt variant="caption" tone="inkSoft">Includes dates, amounts, accounts, categories, payees, notes and opening balances. One file with all accounts reimports as-is, transfers included; duplicates are skipped.</Txt>
               <View style={styles.warn}>
                 <Icon name="warning" size={18} color={palette.review} />
                 <Txt variant="caption" tone="review" style={styles.flex}>Anyone with this unencrypted file can read it. Choose a private folder or a trusted app.</Txt>
