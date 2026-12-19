@@ -136,8 +136,11 @@ async function insertManual(
   const amount = assertPositive(e.amountMinor);
   if (!(await r.accounts.get(e.accountId))) throw new LedgerError('Unknown account.');
   if (e.categoryId && !(await r.categories.exists(e.categoryId))) throw new LedgerError('Unknown category.');
-  const counterparty = e.counterparty?.trim().slice(0, 160) || null;
-  const note = e.note?.trim().slice(0, 500) || null;
+  const fullCounterparty = e.counterparty?.trim() || null;
+  // DB check: counterparty <= 60. Keep full text in note, never crash import.
+  const counterparty = fullCounterparty?.slice(0, 60) || null;
+  const overflow = fullCounterparty && fullCounterparty.length > 60 ? fullCounterparty : null;
+  const note = [e.note?.trim(), overflow].filter(Boolean).join(' · ').slice(0, 500) || null;
 
   let merchantId: Id | null = null;
   let categoryId = e.categoryId ?? null;

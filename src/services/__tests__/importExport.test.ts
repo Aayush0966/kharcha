@@ -253,3 +253,15 @@ test('boss-shaped export imports in one file: accounts created, fee pair linked,
   await ctx.db.close();
   await fresh.ctx.db.close();
 });
+
+
+test('import with counterparty longer than 60 chars truncates and keeps full text in note', async () => {
+  const { ctx, accountId } = await setup();
+  const long = 'Scan and Pay to BHATBHATENI SUPERMARKET AND DEPARTMENTAL STORE PRIVATE LIMITED DHARAN';
+  expect(long.length).toBeGreaterThan(60);
+  await importRows(ctx, accountId, [row('2026-12-17', 93500, 'debit', long)], 'all.csv');
+  const txs = await repos(ctx.db).transactions.find({ accountId });
+  expect(txs).toHaveLength(1);
+  expect(txs[0]!.counterparty!.length).toBeLessThanOrEqual(60);
+  expect(txs[0]!.note).toContain(long);
+});
