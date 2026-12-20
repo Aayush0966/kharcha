@@ -23,7 +23,7 @@ function suppressTap() {}
  * One ledger line. Memoized: with no `onPress` it opens the transaction, so
  * long lists can render it without new closures. It only animates in when
  * given `enterIndex` (small, first-screen lists), never while scrolling.
- * Spending is set in ink, money in carries a "+" in the
+ * Activity marks spending in red with a minus. Money in carries a "+" in the
  * income colour, transfers between the user's own accounts are set in the
  * transfer colour with a "Transfer" note so they never read as spending.
  */
@@ -36,7 +36,7 @@ export const TransactionRow = memo(function TransactionRow({
   enterIndex,
   draggable,
   showReviewStatus = true,
-  timeOnly = false,
+  inActivity = false,
 }: {
   tx: Transaction;
   lookups: Lookups;
@@ -46,8 +46,8 @@ export const TransactionRow = memo(function TransactionRow({
   enterIndex?: number;
   draggable?: boolean;
   showReviewStatus?: boolean;
-  /** Under a day heading: show the time instead of the date. */
-  timeOnly?: boolean;
+  /** Activity groups rows by day and signs both sides of the cash flow. */
+  inActivity?: boolean;
 }) {
   const { palette, scheme } = useTheme();
   const m = useMotion();
@@ -56,13 +56,15 @@ export const TransactionRow = memo(function TransactionRow({
   const needsReview = showReviewStatus && status.needsReview;
   const date = shortDate(tx.occurredAt, now);
   const isTransfer = tx.flow === 'internal_transfer';
+  const outgoing = inActivity && !isTransfer && tx.flow !== 'excluded' && tx.direction === 'debit';
+  const amount = masked ? (tx.direction === 'credit' && !isTransfer ? `+${MASKED_AMOUNT}` : MASKED_AMOUNT) : displayAmount(tx);
   const amountColor = isTransfer
     ? palette.transfer
     : tx.flow === 'excluded'
       ? palette.inkMuted
       : tx.direction === 'credit'
         ? palette.income
-        : palette.ink;
+        : outgoing ? palette.danger : palette.ink;
   const tile =
     tx.flow === 'expense'
       ? `${categoryColor(tx.categoryId, scheme)}26`
@@ -110,13 +112,13 @@ export const TransactionRow = memo(function TransactionRow({
           </Txt>
         </View>
         <View style={styles.right}>
-          <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit color={amountColor}>
-            {masked ? (tx.direction === 'credit' && !isTransfer ? `+${MASKED_AMOUNT}` : MASKED_AMOUNT) : displayAmount(tx)}
+          <Txt variant={inActivity ? 'amount' : 'bodyStrong'} numberOfLines={1} adjustsFontSizeToFit color={amountColor}>
+            {outgoing ? `−${amount}` : amount}
           </Txt>
           <View style={styles.metaRow}>
             {needsReview ? <View style={[styles.dot, { backgroundColor: palette.review }]} /> : null}
             <Txt variant="meta" tone={needsReview ? 'review' : 'inkMuted'}>
-              {needsReview ? status.label : timeOnly ? clockTime(tx.occurredAt) : date}
+              {needsReview ? status.label : inActivity ? clockTime(tx.occurredAt) : date}
             </Txt>
           </View>
         </View>
