@@ -87,7 +87,7 @@ jest.mock('react-native-reanimated', () => {
   const rn = jest.requireActual('react-native');
   const animation = { duration: () => animation, easing: () => animation, withInitialValues: () => animation, delay: () => animation };
   return {
-    __esModule: true, default: { View: rn.View, createAnimatedComponent: (c: unknown) => c },
+    __esModule: true, default: { View: rn.View, Text: rn.Text, createAnimatedComponent: (c: unknown) => c },
     Easing: rn.Easing, ReduceMotion: {}, FadeIn: animation, FadeInDown: animation, FadeOut: animation,
     SlideInDown: animation, SlideOutDown: animation, FadeInLeft: animation, FadeInRight: animation, FadeOutRight: animation, LinearTransition: animation,
     useSharedValue: (initial: number) => ({ get: () => initial, set: () => {} }),
