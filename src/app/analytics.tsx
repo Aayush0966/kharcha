@@ -2,12 +2,12 @@ import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
-import { formatMinor } from '../domain/money';
 import { monthLabel } from '../domain/time';
 import { monthlyReports, type MonthReport } from '../engine/analytics';
 import { Budget } from '../features/Budget';
 import { loadLookups } from '../features/loaders';
 import { categoryName } from '../features/present';
+import { useMoney } from '../state/amountVisibility';
 import { useLedgerQuery } from '../state/useLedgerQuery';
 import { useMonth } from '../state/useMonth';
 import { categoryColor } from '../theme/categoryColors';
@@ -25,6 +25,7 @@ import { Txt } from '../ui/Text';
 
 function Trend({ reports, index, select }: { reports: MonthReport[]; index: number; select: (i: number) => void }) {
   const { look } = useTheme();
+  const money = useMoney();
   const peak = Math.max(1, ...reports.flatMap((r) => [r.income, r.spending.totalMinor]));
   const current = reports[index]!;
   return (
@@ -35,7 +36,7 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
         <>
           <Txt variant="label" color={scenic.text}>{monthLabel(current.period)}</Txt>
           <Txt variant="headline" color={current.net < 0 ? scenic.negative : scenic.text} numberOfLines={1} adjustsFontSizeToFit accessibilityLiveRegion="polite">
-            {formatMinor(current.net)}
+            {money(current.net)}
           </Txt>
           <Txt variant="caption" color={scenic.secondary}>Income minus spending</Txt>
         </>
@@ -44,7 +45,7 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
       <View style={styles.row}>
         {reports.map(({ period, income, spending }, i) => (
           <Tap key={period.from} accessibilityRole="button" accessibilityState={{ selected: i === index }}
-            accessibilityLabel={`${monthLabel(period)}, income ${formatMinor(income)}, spending ${formatMinor(spending.totalMinor)}`}
+            accessibilityLabel={`${monthLabel(period)}, income ${money(income)}, spending ${money(spending.totalMinor)}`}
             hitSlop={0} haptics="selection" onPress={() => select(i)}
             style={[styles.column, { borderRadius: look.radius.control, backgroundColor: i === index ? scenic.glass : 'transparent' }]}>
             <View style={[styles.pair, { borderBottomColor: scenic.line }]}>
@@ -63,7 +64,7 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
               <View style={[styles.dot, { backgroundColor: i ? scenic.spending : scenic.income }]} />
               <Txt variant="caption" color={scenic.secondary}>{label}</Txt>
             </View>
-            <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>{formatMinor(i ? current.spending.totalMinor : current.income)}</Txt>
+            <Txt variant="amountLarge" color={scenic.text} numberOfLines={1} adjustsFontSizeToFit>{money(i ? current.spending.totalMinor : current.income)}</Txt>
           </View>
         ))}
       </View>
@@ -73,6 +74,7 @@ function Trend({ reports, index, select }: { reports: MonthReport[]; index: numb
 
 export default function AnalyticsScreen() {
   const { scheme, palette } = useTheme();
+  const money = useMoney();
   const { month: param, accountId } = useLocalSearchParams<{ month?: string; accountId?: string }>();
   const start = Number(param);
   const month = useMonth(Number.isSafeInteger(start) && start > 0 && start < 4_200_000_000_000 ? start : undefined);
@@ -107,7 +109,7 @@ export default function AnalyticsScreen() {
                     <CategoryMark categoryId={categoryId} />
                     <Txt variant="label" style={styles.flex}>{categoryName(categoryId, q.data!.lookups)}</Txt>
                     <Txt variant="meta" tone="inkMuted">{Math.round(fraction * 100)}%</Txt>
-                    <Txt variant="amount">{formatMinor(amountMinor)}</Txt>
+                    <Txt variant="amount">{money(amountMinor)}</Txt>
                   </View>
                   <View style={[styles.track, { backgroundColor: palette.chartTrack }]}>
                     <View style={[styles.track, { width: `${fraction * 100}%`, backgroundColor: categoryColor(categoryId, scheme) }]} />
