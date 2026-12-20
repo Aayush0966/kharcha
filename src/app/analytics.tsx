@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -13,7 +13,6 @@ import { useMonth } from '../state/useMonth';
 import { categoryColor } from '../theme/categoryColors';
 import { useTheme } from '../theme/ThemeProvider';
 import { scenic, space } from '../theme/tokens';
-import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { CategoryMark } from '../ui/CategoryMark';
 import { MonthSwitcher } from '../ui/MonthSwitcher';
@@ -116,9 +115,6 @@ export default function AnalyticsScreen() {
                 </View>
               );
             }) : <Txt tone="inkMuted">No net spending recorded for this month.</Txt>}
-            {!accountId && selected.spending.byCategory.length ? (
-              <Button kind="quiet" icon="stack" label="Explore money stacks" onPress={() => router.push({ pathname: '/stacks', params: { month: selected.period.from } })} />
-            ) : null}
           </Card>
         </>
       )}

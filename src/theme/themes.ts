@@ -24,7 +24,7 @@ export interface ThemeFamily {
   look: Look;
   /**
    * Category pigments are mixed toward this colour (per mode) by `amount`, so
-   * charts and stacks sit in the family's light without losing their hue.
+   * charts sit in the family's light without losing their hue.
    */
   pigment: { light: string; dark: string; amount: number };
 }

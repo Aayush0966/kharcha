@@ -22,7 +22,7 @@ import { ownedStatementWallet } from '../engine/walletRecipient';
 import { sumMinor, type Minor } from '../domain/money';
 import type { Period } from '../domain/time';
 import { monthReport, type MonthReport } from '../engine/analytics';
-import { spendingForPeriod, UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
+import { UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
 import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
 import { SUPPORTED_SMS_PROVIDERS } from '../institutions/smsProviders';
@@ -437,19 +437,9 @@ function coverageByInstitution(
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// -- Money stacks ---------------------------------------------------------------------
+// -- Category drill-down ------------------------------------------------------------
 
-export interface StacksData {
-  lookups: Lookups;
-  summary: Awaited<ReturnType<typeof spendingForPeriod>>;
-}
-
-export async function loadStacks(ctx: EngineContext, period: Period): Promise<StacksData> {
-  const [lookups, summary] = await Promise.all([loadLookups(ctx), spendingForPeriod(ctx.db, period)]);
-  return { lookups, summary };
-}
-
-/** Spending transactions behind one stack (drill-down). */
+/** Spending transactions behind one category (drill-down). */
 export async function loadCategoryPayments(ctx: EngineContext, period: Period, categoryId: Id): Promise<Transaction[]> {
   return repos(ctx.db).transactions.find({ from: period.from, to: period.to, flows: ['expense'], categoryId: categoryId === UNCATEGORISED_EXPENSES ? null : categoryId, limit: 100 });
 }

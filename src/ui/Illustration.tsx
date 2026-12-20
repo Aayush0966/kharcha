@@ -370,7 +370,7 @@ export const Illustration = memo(function Illustration({ name, width = W, testID
     }
     ground.set(withTiming(1, m.state));
     rise.set(withDelay(60, withSpring(1, m.spring)));
-    draw.set(withDelay(260, withTiming(1, m.stack)));
+    draw.set(withDelay(260, withTiming(1, m.draw)));
   }, [name, m, ground, rise, draw]);
 
   const groundStyle = useAnimatedStyle(() => ({ opacity: ground.get() }));
