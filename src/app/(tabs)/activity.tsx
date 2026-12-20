@@ -103,7 +103,7 @@ export default function ActivityScreen() {
           ) : item.kind === 'fee' ? (
             <FeeRow tx={item.tx} transfer={item.transfer} lookups={lookups} />
           ) : (
-            <TransactionRow enterIndex={index < 5 ? index : undefined} tx={item.tx} lookups={lookups} now={month.now} timeOnly />
+            <TransactionRow enterIndex={index < 5 ? index : undefined} tx={item.tx} lookups={lookups} now={month.now} inActivity />
           )}
         </View>
       );

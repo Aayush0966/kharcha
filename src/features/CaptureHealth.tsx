@@ -52,16 +52,15 @@ export function useCaptureHealth() {
   return { health, offline, attention: offline || !!health?.failed || !!health?.damaged || !!health?.lastFailure };
 }
 
-export function CaptureStatus({ expanded }: { expanded: boolean }) {
+export function CaptureStatus() {
   const { health, offline } = useCaptureHealth();
   const snack = useSnack();
-  const motion = useMotion();
   if (offline) return <Txt tone="review">Can’t read the local alert archive. Reopen Kharcha to retry.</Txt>;
   if (!health) return null;
   const h = health;
   return (
     <View style={{ gap: space.xs }}>
-      {h.failed && <Txt tone="review">Missed-alert recovery could not run. Usually SMS permission was removed or the phone stopped Kharcha in the background. Tap Check for missed alerts; if it stays, allow SMS access and set battery to Unrestricted.</Txt>}
+      {h.failed && <Txt tone="review">Recovery failed. Check SMS access and battery settings, then try again.</Txt>}
       {h.damaged > 0 && <Txt tone="review">{h.damaged} unreadable alerts. Compare your statement.</Txt>}
       {h.lastFailure > 0 && (
         <>
@@ -71,18 +70,11 @@ export function CaptureStatus({ expanded }: { expanded: boolean }) {
       )}
       {h.review > 0 && <Button kind="secondary" icon="review" label={`Pending alerts in Activity (${h.review})`} onPress={() => router.push('/activity')} />}
       {h.scanning && <Txt variant="caption" tone="accent">Checking for missed alerts…</Txt>}
-      {expanded && (
-        <Animated.View entering={motion.rise()} style={{ gap: space.sm }}>
-          <Txt variant="caption" tone="inkSoft">{h.archived} processed · {h.pending} waiting to save · {h.review} unmatched</Txt>
-          <Txt variant="caption" tone="inkSoft">{h.scheduled ? 'Background checks scheduled' : 'Background checks off'}
-            {h.lastScan > 0 ? ' · Last SMS check ' + new Date(h.lastScan).toLocaleString() : ''}</Txt>
-          {(h.scheduled || h.failed) && <Button kind="secondary" label="Check for missed alerts" disabled={h.scanning}
-            onPress={() => void Native?.recoverNow?.().catch(() => snack('Could not start recovery.'))} />}
-          {h.batteryOptimized && h.scheduled && <Button kind="quiet" label="Battery optimization settings"
-            onPress={() => void Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS')
-              .catch(() => Linking.openSettings()).catch(() => snack('Open Android battery settings.'))} />}
-        </Animated.View>
-      )}
+      {(h.scheduled || h.failed) && <Button kind="secondary" label="Check for missed alerts" disabled={h.scanning}
+        onPress={() => void Native?.recoverNow?.().catch(() => snack('Could not start recovery.'))} />}
+      {h.batteryOptimized && h.scheduled && <Button kind="quiet" label="Battery optimization settings"
+        onPress={() => void Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS')
+          .catch(() => Linking.openSettings()).catch(() => snack('Open Android battery settings.'))} />}
     </View>
   );
 }

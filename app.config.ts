@@ -78,8 +78,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
-    // One launch: these match the app's paper in each mode (src/theme/tokens.ts, day and night),
-    // and src/app/_layout.tsx redraws the same mark in the same place before moving it into Home.
+    // The native K fades over the first screen. Match the day and night paper colours.
     ['expo-splash-screen', {
       backgroundColor: SPLASH_LIGHT,
       image: './assets/kharcha-launch-mark.png',
