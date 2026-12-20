@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -9,7 +9,6 @@ import { loadCategoryPayments, loadOverview, type Lookups } from '../../features
 import { BudgetMeter } from '../../features/Budget';
 import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
-import { HomeStacks } from '../../features/stacks/HomeStacks';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
@@ -121,8 +120,6 @@ export default function OverviewScreen() {
   const [showAll, setShowAll] = useState(false);
   const q = useLedgerQuery((ctx) => loadOverview(ctx, month.period), [month.period.from], `overview:${month.period.from}`);
   const cats = useMemo(() => q.data?.spending.byCategory.filter((c) => c.amountMinor > 0) ?? [], [q.data]);
-  const lookups = q.data?.lookups;
-  const nameOf = useCallback((id: string) => (lookups ? categoryName(id, lookups) : id), [lookups]);
   const monthName = MONTH_ONLY(monthLabel(month.period));
 
   const { setAppearance } = useAppState();
@@ -293,10 +290,6 @@ export default function OverviewScreen() {
                     ) : null}
                   </Card>
                 ) : null}
-
-                <Card style={styles.section}>
-                  <HomeStacks inputs={cats} names={nameOf} totalMinor={summary.totalMinor} monthFrom={month.period.from} />
-                </Card>
 
               </Animated.View>
             )}

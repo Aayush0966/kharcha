@@ -43,7 +43,7 @@ export function useMotion() {
       state: timing(motion.state),
       layout: timing(motion.layout),
       focal: timing(motion.focal),
-      stack: timing(motion.stack),
+      draw: timing(motion.draw),
       spring: spring(motion.spring),
       snappy: spring(motion.springSnappy),
       /** Layout transition for lists that grow, shrink or reorder. */
