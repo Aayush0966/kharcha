@@ -1,6 +1,6 @@
 /**
  * Two projects:
- * - `core`: domain, storage, engine, visual geometry and parser-contract
+ * - `core`: domain, storage, engine and parser-contract
  *   tests. Plain Node environment; storage tests run real migrations
  *   against node:sqlite.
  * - `app`: React Native screens and components through the jest-expo

@@ -22,6 +22,10 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const IS_PRODUCTION = process.env.APP_VARIANT === 'production';
 
+/** Launch screen backgrounds: the Kharcha theme's paper (tokens.ts `day` and `night`). A test keeps them equal. */
+export const SPLASH_LIGHT = '#FAF9F3';
+export const SPLASH_DARK = '#101E19';
+
 /** SMS-group permissions Kharcha does not need. READ_SMS/RECEIVE_SMS come from withSmsIntake. */
 const SMS_PERMISSIONS_NOT_NEEDED = [
   'android.permission.RECEIVE_MMS',
@@ -48,7 +52,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   version: '0.1.6',
   orientation: 'portrait',
   icon: './assets/kharcha-launcher.png',
-  userInterfaceStyle: 'light',
+  // Light and dark both exist; the native launch screen follows the system (or, from
+  // Android 12, the choice saved in the app: modules/kharcha-appearance).
+  userInterfaceStyle: 'automatic',
   platforms: ['android'],
   android: {
     package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
@@ -72,11 +78,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   plugins: [
     'expo-router',
+    // One launch: these match the app's paper in each mode (src/theme/tokens.ts, day and night),
+    // and src/app/_layout.tsx redraws the same mark in the same place before moving it into Home.
     ['expo-splash-screen', {
-      backgroundColor: '#FCF6E9',
+      backgroundColor: SPLASH_LIGHT,
       image: './assets/kharcha-launch-mark.png',
       imageWidth: 164,
       resizeMode: 'contain',
+      dark: { backgroundColor: SPLASH_DARK, image: './assets/kharcha-launch-mark.png' },
     }],
     ['expo-sqlite', { useSQLCipher: true }],
     // Backup is disabled entirely (allowBackup: false), so SecureStore's own

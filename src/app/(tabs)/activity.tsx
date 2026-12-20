@@ -2,16 +2,20 @@ import { router } from 'expo-router';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { FlatList, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
-import { monthLabel } from '../../domain/time';
-import type { Id, Transaction } from '../../domain/models';
-import { loadActivity, type ActivityKind } from '../../features/loaders';
+import { monthLabel, startOfDayNpt } from '../../domain/time';
+import type { Id } from '../../domain/models';
+import { ZERO } from '../../domain/money';
+import type { DayCashflow } from '../../engine/cashflow';
+import { loadActivity, type ActivityItem, type ActivityKind } from '../../features/loaders';
 import { AlertReview, useCaptureHealth } from '../../features/CaptureHealth';
 import { accountLabel } from '../../features/present';
+import { RevealAmounts } from '../../state/amountVisibility';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { fontFor } from '../../theme/fonts';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
+import { DayHeader, FeeRow, TransferRow } from '../../ui/ActivityRows';
 import { Button } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
 import { Icon } from '../../ui/Icon';
@@ -22,6 +26,31 @@ import { EmptyState, ErrorState, LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
 import { Txt } from '../../ui/Text';
 import { TransactionRow } from '../../ui/TransactionRow';
+
+type Line =
+  | { key: string; type: 'day'; day: number; totals: DayCashflow | null }
+  | { key: string; type: 'item'; item: ActivityItem; first: boolean; index: number };
+
+/** Rows grouped under day headings, newest first; each heading carries that day's totals when the view has them. */
+function withDays(items: readonly ActivityItem[], days: ReadonlyMap<number, DayCashflow>, totals: boolean): Line[] {
+  const out: Line[] = [];
+  let current: number | null = null;
+  items.forEach((item, index) => {
+    const day = startOfDayNpt(item.tx.occurredAt);
+    const first = day !== current;
+    if (first) {
+      current = day;
+      out.push({
+        key: `day-${day}`,
+        type: 'day',
+        day,
+        totals: totals ? days.get(day) ?? { day, inMinor: ZERO, spentMinor: ZERO, netMinor: ZERO } : null,
+      });
+    }
+    out.push({ key: `${item.kind}-${item.tx.id}`, type: 'item', item, first, index });
+  });
+  return out;
+}
 
 const KINDS: { kind: ActivityKind; label: string }[] = [
   { kind: 'all', label: 'All' },
@@ -58,8 +87,27 @@ export default function ActivityScreen() {
   const pending = (q.data?.pending.total ?? 0) + pendingAlerts;
   const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
   const lookups = q.data?.lookups;
+  // Transfers and Needs review are not money in or out, so their day headings carry no totals.
+  const showTotals = kind !== 'transfers' && kind !== 'review';
+  const lines = useMemo(() => (q.data ? withDays(q.data.items, q.data.days, showTotals) : []), [q.data, showTotals]);
   const renderItem = useCallback(
-    ({ item, index }: { item: Transaction; index: number }) => (lookups ? <TransactionRow enterIndex={index < 5 ? index : undefined} tx={item} lookups={lookups} now={month.now} /> : null),
+    ({ item: line }: { item: Line }) => {
+      if (line.type === 'day') return <DayHeader day={line.day} now={month.now} totals={line.totals} />;
+      if (!lookups) return null;
+      const { item, first, index } = line;
+      return (
+        <View>
+          {first ? null : <Rule />}
+          {item.kind === 'transfer' ? (
+            <TransferRow tx={item.tx} transfer={item.transfer} lookups={lookups} />
+          ) : item.kind === 'fee' ? (
+            <FeeRow tx={item.tx} transfer={item.transfer} lookups={lookups} />
+          ) : (
+            <TransactionRow enterIndex={index < 5 ? index : undefined} tx={item.tx} lookups={lookups} now={month.now} timeOnly />
+          )}
+        </View>
+      );
+    },
     [lookups, month.now],
   );
 
@@ -146,7 +194,9 @@ export default function ActivityScreen() {
     </View>
   );
 
+  // Activity is where amounts stay readable while they are hidden elsewhere.
   return (
+    <RevealAmounts>
     <Screen scroll={false} padded={false} testID="activity-screen">
       <View style={styles.pad}>{header}</View>
       {q.status === 'error' ? (
@@ -160,7 +210,7 @@ export default function ActivityScreen() {
       ) : (
         <FlatList
           key={page}
-          data={q.data.items}
+          data={lines}
           ListFooterComponent={page || q.data.hasMore ? (
             <View style={styles.monthRow}>
               <Button label="Newer" kind="quiet" disabled={!page} onPress={() => setCursor({ filter, page: page - 1 })} />
@@ -168,10 +218,9 @@ export default function ActivityScreen() {
               <Button label="Older" kind="quiet" disabled={!q.data.hasMore} onPress={() => setCursor({ filter, page: page + 1 })} />
             </View>
           ) : undefined}
-          keyExtractor={(t) => t.id}
+          keyExtractor={(line) => line.key}
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
-          ItemSeparatorComponent={Rule}
           renderItem={renderItem}
           initialNumToRender={12}
           maxToRenderPerBatch={12}
@@ -201,6 +250,7 @@ export default function ActivityScreen() {
         />
       )}
     </Screen>
+    </RevealAmounts>
   );
 }
 

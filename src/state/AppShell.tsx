@@ -24,7 +24,6 @@ function Navigator() {
     >
       <Stack.Protected guard={onboarded}>
         <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="stacks" options={{ animation: reducedMotion ? 'fade' : 'fade_from_bottom' }} />
         <Stack.Screen name="add" options={{ animation: reducedMotion ? 'fade' : 'slide_from_bottom' }} />
         <Stack.Screen name="transaction/[id]" />
         <Stack.Screen name="account/[id]" />
