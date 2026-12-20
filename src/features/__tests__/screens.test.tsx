@@ -240,7 +240,7 @@ test('activity pages reach beyond 300 entries with stable ordering for equal tim
   for (let page = 0; page < 4; page++) {
     const result = await loadActivity(ctx, filter, page);
     expect(result.hasMore).toBe(page < 3);
-    result.items.forEach((tx) => seen.add(tx.id));
+    result.items.forEach((item) => seen.add(item.tx.id));
   }
   expect(seen.size).toBe(301);
 });
@@ -328,8 +328,8 @@ test('wallet expense shows category, recipient and complete reference without pa
   if (result.status !== 'linked') throw Error(result.status);
   mockTxId = result.transactionId;
   const data = await loadActivity(ctx, { kind: 'all', search: 'eSewa', accountId: null, categoryId: null, period: null });
-  expect(titleFor(data.items[0]!, data.lookups)).toEqual('Uncategorised');
-  expect(data.items[0]?.recipientHint).toEqual('0123');
+  expect(titleFor(data.items[0]!.tx, data.lookups)).toEqual('Uncategorised');
+  expect(data.items[0]?.tx.recipientHint).toEqual('0123');
   await mount(<TransactionScreen />);
   expect(await screen.findByText('eSewa · 9800000123')).toBeTruthy();
   expect(screen.getByText('Demo-1234567890')).toBeTruthy();
