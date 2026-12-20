@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { getSetting, setSetting, SETTING, type Appearance, type SmsChoice } from '../services/manage';
 import { isAccentId, type AccentId } from '../theme/themes';
 import { useTheme } from '../theme/ThemeProvider';
+import { rememberLaunchAppearance } from '../../modules/kharcha-appearance';
 import { AmountVisibilityContext } from './amountVisibility';
 import { useLedger } from './LedgerProvider';
 
@@ -44,6 +45,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setFirstSetup(history !== 'manual' && onboardedAt === null);
         setAmountsHidden(hideAmounts === '1');
         if (appearance === 'light' || appearance === 'dark' || appearance === 'system') setPreference(appearance);
+        // Keeps the next launch screen in step, including for choices saved before it existed.
+        rememberLaunchAppearance(appearance === 'light' || appearance === 'dark' ? appearance : 'system');
         if (isAccentId(accent)) setAccent(accent);
         setState({ loaded: true, onboarded: onboardedAt !== null });
       })
@@ -67,6 +70,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (a: Appearance) => {
       setPreference(a);
       await setSetting(ctx, SETTING.appearance, a);
+      rememberLaunchAppearance(a);
     },
     [ctx, setPreference],
   );

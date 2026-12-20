@@ -1,22 +1,29 @@
 import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useState } from 'react';
-import { Animated, Easing, Image, StyleSheet, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Animated, Easing, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { noteAppEvent } from '../diagnostics/appLog';
 import { AppShell } from '../state/AppShell';
 import { deviceBackend } from '../state/deviceBackend';
-import { Lakeside } from '../ui/Lakeside';
+import { LaunchContext, type LaunchHandoff, type LaunchRect } from '../state/launch';
 import { FONT_ASSETS } from '../theme/fonts';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
+import { motion } from '../theme/tokens';
 
-const SPLASH_PAPER = '#FCF6E9';
 const MARK = require('../../assets/kharcha-launch-mark.png');
+const LOGO = require('../../assets/kharcha-launcher.png');
+/** Same size as the native launch screen's icon (app.config.ts, expo-splash-screen imageWidth). */
+const LAUNCH_MARK_SIZE = 164;
+/** Home's header logo corner radius at its own size. */
+const LOGO_RADIUS = 11;
+const MORPH_MS = 460;
+/** Only if the hand-off never completes (it always should): never trap the user behind the mark. */
+const FALLBACK_MS = 4000;
 
-// The native splash gives way to the same mark once React has drawn it.
+// The native launch screen stays until the overlay below, drawn identically, is on screen.
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function Routes() {
@@ -28,67 +35,144 @@ function RouteStatusBar() {
   return <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />;
 }
 
+type Phase =
+  | { kind: 'holding' }
+  | { kind: 'landing'; to: LaunchRect }
+  | { kind: 'fading' }
+  | { kind: 'done' };
+
+/**
+ * One launch: the native launch screen (themed light or dark, see
+ * app.config.ts) hands over to this overlay, which looks the same, holds
+ * while the first screen loads, then moves the mark into Home's header logo
+ * while the background fades to reveal Home. Any other first screen gets a
+ * short fade. With reduced motion nothing moves: the overlay crossfades.
+ */
 function Root() {
-  const { palette } = useTheme();
+  const { palette, reducedMotion } = useTheme();
   const [loaded, error] = useFonts(FONT_ASSETS);
-  const reduceMotion = useReducedMotion();
-  const [overlay, setOverlay] = useState(true);
-  const [laidOut, setLaidOut] = useState(false);
+  const [phase, setPhase] = useState<Phase>({ kind: 'holding' });
+  const [frame, setFrame] = useState<{ width: number; height: number } | null>(null);
   const [imageReady, setImageReady] = useState(false);
   const [progress] = useState(() => new Animated.Value(0));
+  const overlay = useRef<ComponentRef<typeof View>>(null);
+  // Read by the handoff callbacks, which must stay stable for the screens that hold them.
+  const phaseRef = useRef<Phase['kind']>('holding');
+  const go = useCallback((next: Phase) => {
+    phaseRef.current = next.kind;
+    setPhase(next);
+  }, []);
   const ready = loaded || !!error;
 
   useEffect(() => { noteAppEvent('app_started'); }, []);
   useEffect(() => { if (error) noteAppEvent('fonts_failed'); }, [error]);
 
+  // The overlay is on screen and looks exactly like the native launch screen.
+  const shown = !!frame && imageReady;
   useEffect(() => {
-    if (laidOut && imageReady) void SplashScreen.hideAsync().catch(() => undefined);
-  }, [laidOut, imageReady]);
+    if (shown) void SplashScreen.hideAsync().catch(() => undefined);
+  }, [shown]);
+
+  const land = useCallback<LaunchHandoff['land']>((rect) => {
+    if (phaseRef.current !== 'holding') return;
+    // Both are measured in the window; keep the target in the overlay's own coordinates.
+    const node = overlay.current;
+    if (!node) return go({ kind: 'fading' });
+    node.measureInWindow((ox, oy) => {
+      if (phaseRef.current === 'holding') go({ kind: 'landing', to: { ...rect, x: rect.x - ox, y: rect.y - oy } });
+    });
+  }, [go]);
+  const release = useCallback(() => {
+    if (phaseRef.current === 'holding') go({ kind: 'fading' });
+  }, [go]);
+  const settled = phase.kind === 'done';
+  const handoff = useMemo<LaunchHandoff>(() => ({ land, release, settled }), [land, release, settled]);
 
   useEffect(() => {
-    if (!ready || !laidOut || !imageReady) return;
-    const exit = Animated.timing(progress, {
+    if (phase.kind === 'done') return;
+    // Never leave the user behind the mark, even if something above never reported in.
+    const id = setTimeout(() => {
+      void SplashScreen.hideAsync().catch(() => undefined);
+      go({ kind: 'done' });
+    }, FALLBACK_MS);
+    return () => clearTimeout(id);
+  }, [phase.kind, go]);
+
+  useEffect(() => {
+    // The hand-off starts only once the native launch screen has given way to the overlay.
+    if (!shown || (phase.kind !== 'landing' && phase.kind !== 'fading')) return;
+    const run = Animated.timing(progress, {
       toValue: 1,
-      duration: reduceMotion ? 0 : 970,
-      easing: Easing.linear,
+      duration: reducedMotion ? 120 : phase.kind === 'landing' ? MORPH_MS : motion.state,
+      easing: Easing.bezier(...motion.easeOut),
       useNativeDriver: true,
     });
-    exit.start(({ finished }) => { if (finished) setOverlay(false); });
-    return () => exit.stop();
-  }, [ready, laidOut, imageReady, reduceMotion, progress]);
+    run.start(({ finished }) => { if (finished) go({ kind: 'done' }); });
+    return () => run.stop();
+  }, [shown, phase.kind, progress, reducedMotion, go]);
+
+  const onLayout = useCallback((e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    setFrame({ width, height });
+  }, []);
+
+  const to = phase.kind === 'landing' && !reducedMotion ? phase.to : null;
+  const cx = (frame?.width ?? 0) / 2;
+  const cy = (frame?.height ?? 0) / 2;
+  const scale = to ? to.width / LAUNCH_MARK_SIZE : 1;
 
   return (
     <View style={{ flex: 1, backgroundColor: palette.paper }}>
       <RouteStatusBar />
-      {/* A font failure must not block opening the app. */}
-      {ready ? <Routes /> : null}
-      {overlay ? (
-        <Animated.View
-          pointerEvents="auto"
+      <LaunchContext.Provider value={handoff}>
+        {/* A font failure must not block opening the app. */}
+        {ready ? <Routes /> : null}
+      </LaunchContext.Provider>
+      {phase.kind !== 'done' ? (
+        <View
+          ref={overlay}
+          pointerEvents={phase.kind === 'holding' ? 'auto' : 'none'}
           importantForAccessibility="no-hide-descendants"
-          onLayout={() => setLaidOut(true)}
-          style={[styles.launch, { backgroundColor: palette.paper, opacity: progress.interpolate({ inputRange: [0, 0.69, 1], outputRange: [1, 1, 0] }) }]}
+          onLayout={onLayout}
+          style={StyleSheet.absoluteFill}
+          testID="launch-overlay"
         >
-          <Animated.View style={{
-            position: 'absolute', bottom: 0, left: 0, right: 0,
-            opacity: progress.interpolate({ inputRange: [0, 0.48, 1], outputRange: [0, 1, 1] }),
-            transform: [{ translateY: progress.interpolate({ inputRange: [0, 0.55, 1], outputRange: [65, 0, 0] }) }],
-          }}>
-            <Lakeside />
+          <Animated.View
+            style={[StyleSheet.absoluteFill, { backgroundColor: palette.paper, opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) }]}
+          />
+          {frame ? (
+          <Animated.View
+            style={[
+              styles.mark,
+              { left: cx - LAUNCH_MARK_SIZE / 2, top: cy - LAUNCH_MARK_SIZE / 2 },
+              to
+                ? {
+                    transform: [
+                      { translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, to.x + to.width / 2 - cx] }) },
+                      { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, to.y + to.height / 2 - cy] }) },
+                      { scale: progress.interpolate({ inputRange: [0, 1], outputRange: [1, scale] }) },
+                    ],
+                  }
+                : { opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }) },
+            ]}
+          >
+            {to ? (
+              // Home's logo is the mark on its tile; the tile comes up as the mark arrives.
+              <Animated.Image
+                source={LOGO}
+                style={[StyleSheet.absoluteFill, { borderRadius: LOGO_RADIUS / scale, opacity: progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [0, 0, 1] }) }]}
+              />
+            ) : null}
+            <Animated.Image
+              source={MARK}
+              style={[styles.markImage, to ? { opacity: progress.interpolate({ inputRange: [0, 0.45, 1], outputRange: [1, 1, 0] }) } : null]}
+              resizeMode="contain"
+              onLoadEnd={() => setImageReady(true)}
+              testID="launch-mark"
+            />
           </Animated.View>
-          <Animated.View style={{ transform: [
-            { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) },
-            { scale: progress.interpolate({ inputRange: [0, 0.35, 0.58, 1], outputRange: [1, 1.08, 1, 0.87] }) },
-          ] }}>
-            <Image source={MARK} style={styles.mark} resizeMode="contain" onLoadEnd={() => setImageReady(true)} />
-          </Animated.View>
-          <Animated.Text style={{
-            fontFamily: loaded ? 'Jakarta-Bold' : undefined,
-            fontSize: 30, letterSpacing: -1, color: palette.ink,
-            opacity: progress.interpolate({ inputRange: [0, 0.18, 0.48, 1], outputRange: [0, 0, 1, 1] }),
-            transform: [{ translateY: progress.interpolate({ inputRange: [0, 0.48, 1], outputRange: [16, 0, 0] }) }],
-          }}>Kharcha</Animated.Text>
-        </Animated.View>
+          ) : null}
+        </View>
       ) : null}
     </View>
   );
@@ -105,6 +189,6 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  launch: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', backgroundColor: SPLASH_PAPER },
-  mark: { width: 164, height: 164 },
+  mark: { position: 'absolute', width: LAUNCH_MARK_SIZE, height: LAUNCH_MARK_SIZE },
+  markImage: { width: LAUNCH_MARK_SIZE, height: LAUNCH_MARK_SIZE },
 });

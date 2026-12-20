@@ -11,6 +11,7 @@ import { space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { LoadingRows } from '../ui/States';
 import { Txt } from '../ui/Text';
+import { ReleaseLaunch } from './launch';
 
 /**
  * How the app opens and erases its ledger. The default (`./openDevice`) uses
@@ -151,6 +152,7 @@ export function LedgerProvider({ backend, children }: { backend: LedgerBackend; 
   if (boot.state === 'error') {
     return (
       <View style={[styles.center, { backgroundColor: palette.paper }]} accessibilityRole="alert">
+        <ReleaseLaunch />
         <Txt variant="headline">Kharcha could not open your data</Txt>
         <Txt variant="body" tone="inkSoft">
           {boot.message}
