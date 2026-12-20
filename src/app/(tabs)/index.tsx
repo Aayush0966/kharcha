@@ -3,12 +3,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Image, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
-import { formatMinor, ZERO } from '../../domain/money';
+import { ZERO } from '../../domain/money';
 import { monthLabel } from '../../domain/time';
 import { loadCategoryPayments, loadOverview, type Lookups } from '../../features/loaders';
 import { BudgetMeter } from '../../features/Budget';
 import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
+import { useMoney } from '../../state/amountVisibility';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
@@ -16,6 +17,7 @@ import { surfaceTransition, THEME_MS } from '../../theme/transition';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
+import { AmountsToggle } from '../../ui/AmountsToggle';
 import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -136,7 +138,7 @@ export default function OverviewScreen() {
       { scale: 1 - Math.sin(Math.PI * turn.get()) * 0.25 }],
   }));
   const blend = !motion.reduced && surfaceTransition;
-  const [hidden, setHidden] = useState(false);
+  const money = useMoney();
   const [breakdown, setBreakdown] = useState(false);
   if (q.status !== 'ready') return (
     <Screen>{q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows rows={5} />}</Screen>
@@ -164,11 +166,8 @@ export default function OverviewScreen() {
             </Tap>
           </View>
           <Animated.View entering={motion.rise()}>
-            <Tap accessibilityRole="button" accessibilityLabel={hidden ? 'Show amounts' : 'Hide amounts'} onPress={() => setHidden(!hidden)} style={styles.eye}>
-              <Txt variant="label">Total balance</Txt>
-              <Icon name={hidden ? 'lock' : 'eye'} size={17} color={palette.inkSoft} />
-            </Tap>
-            {hidden ? <Txt variant="display">••••••</Txt> : <AnimatedAmount value={d.balance} />}
+            <AmountsToggle label="Total balance" />
+            <AnimatedAmount value={d.balance} />
           </Animated.View>
           <Animated.View entering={motion.rise(1)} style={[styles.row, compact && styles.vertical]}>
             {(['down','up'] as const).map(direction => {
@@ -181,7 +180,7 @@ export default function OverviewScreen() {
                   <View style={styles.flex}>
                     <Txt variant="caption" tone="inkSoft">{income ? 'In' : 'Spent'} · {monthName}</Txt>
                     <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit testID={income ? 'month-income' : 'month-total'}>
-                      {hidden ? '••••' : formatMinor(income ? d.income : summary.totalMinor)}
+                      {money(income ? d.income : summary.totalMinor)}
                     </Txt>
                   </View>
                 </View>
@@ -217,23 +216,23 @@ export default function OverviewScreen() {
                       <Txt variant="label" style={styles.flex} numberOfLines={1}>{a.name}</Txt>
                     </View>
                     <Txt variant="bodyStrong" style={styles.value} adjustsFontSizeToFit numberOfLines={1}>
-                      {hidden ? '••••' : formatMinor(d.balances.get(a.id) ?? ZERO)}
+                      {money(d.balances.get(a.id) ?? ZERO)}
                     </Txt>
                   </Tap>
                 </Animated.View>
               ))}
             </View>
             <SectionHead title="Recent activity" trailing={<Button kind="quiet" label="See all" onPress={() => router.push('/activity')} />} />
-            {!hidden && d.recent.map((tx,i) => (
+            {d.recent.map((tx,i) => (
               <View key={tx.id}>
                 {i > 0 && <Rule />}
                 <TransactionRow tx={tx} lookups={d.lookups} now={month.now} enterIndex={i} showReviewStatus={false} />
               </View>
             ))}
-            {!hidden && !d.recent.length && <Txt tone="inkMuted">Nothing recorded in {monthName}.</Txt>}
+            {!d.recent.length && <Txt tone="inkMuted">Nothing recorded in {monthName}.</Txt>}
             <MonthSwitcher period={month.period} onPrev={month.prev} onNext={month.next} canNext={month.canNext} />
-            {!hidden && <Button kind="secondary" label={breakdown ? 'Hide breakdown' : 'Monthly breakdown'} onPress={() => setBreakdown(!breakdown)} />}
-            {!hidden && breakdown && (
+            <Button kind="secondary" label={breakdown ? 'Hide breakdown' : 'Monthly breakdown'} onPress={() => setBreakdown(!breakdown)} />
+            {breakdown && (
               <Animated.View entering={motion.rise()}>
                 {d.budget ? (
                   <Card style={styles.section}>
@@ -261,8 +260,8 @@ export default function OverviewScreen() {
                 {summary.offsetsMinor > 0 || summary.transferFeesMinor > 0 ? (
                   <Txt variant="meta" tone="inkMuted" style={styles.sub}>
                     {[
-                      summary.offsetsMinor > 0 ? `refunds −${formatMinor(summary.offsetsMinor)}` : null,
-                      summary.transferFeesMinor > 0 ? `transfer fees ${formatMinor(summary.transferFeesMinor)}` : null,
+                      summary.offsetsMinor > 0 ? `refunds −${money(summary.offsetsMinor)}` : null,
+                      summary.transferFeesMinor > 0 ? `transfer fees ${money(summary.transferFeesMinor)}` : null,
                     ]
                       .filter(Boolean)
                       .join('  ·  ')}
@@ -276,7 +275,7 @@ export default function OverviewScreen() {
                         key={c.categoryId}
                         categoryId={c.categoryId}
                         name={categoryName(c.categoryId, d.lookups)}
-                        amount={formatMinor(c.amountMinor)}
+                        amount={money(c.amountMinor)}
                         share={maxCat > 0 ? c.amountMinor / maxCat : 0}
                         expanded={expanded === c.categoryId}
                         onToggle={() => setExpanded((e) => (e === c.categoryId ? null : c.categoryId))}
@@ -308,7 +307,6 @@ const styles = StyleSheet.create({
   logo: { width: 34, height: 34, borderRadius: 11 },
   brand: { fontSize: 23, lineHeight: 32, letterSpacing: -0.9 },
   icon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  eye: { flexDirection: 'row', gap: 8, minHeight: 38, alignItems: 'center', alignSelf: 'flex-start' },
   flow: { width: 29, height: 29, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   sheet: { marginTop: -26, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: space.xl, paddingTop: space.md },
   review: { flexDirection: 'row', gap: 5, borderRadius: 24, alignItems: 'center', paddingHorizontal: 11, minHeight: 40 },

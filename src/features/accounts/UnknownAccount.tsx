@@ -3,8 +3,8 @@ import { StyleSheet, Switch, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { Id, SmsObservation } from '../../domain/models';
-import { formatMinor } from '../../domain/money';
 import { shortDate } from '../../domain/time';
+import { useMoney } from '../../state/amountVisibility';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -28,6 +28,7 @@ export function UnknownAccount({
 }) {
   const { palette } = useTheme();
   const m = useMotion();
+  const money = useMoney();
   const [open, setOpen] = useState(false);
   const [accountId, setAccountId] = useState<Id | null>(null);
   const [remember, setRemember] = useState(true);
@@ -37,7 +38,7 @@ export function UnknownAccount({
   return (
     <View style={styles.wrap} testID={`unknown-${obs.id}`}>
       <Txt variant="bodyStrong">
-        {obs.direction === 'debit' ? 'Paid' : 'Received'} {formatMinor(obs.amountMinor)}
+        {obs.direction === 'debit' ? 'Paid' : 'Received'} {money(obs.amountMinor)}
       </Txt>
       <Txt variant="meta" tone="inkMuted">
         {[isNotification ? 'App notification' : obs.sender, inst?.name, obs.accountHint ? `account ··${obs.accountHint}` : null, shortDate(obs.receivedAt, now)].filter(Boolean).join(' · ')}

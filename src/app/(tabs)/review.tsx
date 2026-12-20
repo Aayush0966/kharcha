@@ -9,7 +9,7 @@ import { BUILTIN_CATEGORIES, selectableCategory } from '../../domain/categories'
 import type { Category, Id, ReviewKind, Transaction } from '../../domain/models';
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
-import { accountLabel, money } from '../../features/present';
+import { accountLabel } from '../../features/present';
 import {
   assignObservationAccount,
   closeReview,
@@ -20,6 +20,7 @@ import {
   unlinkTransfer,
 } from '../../services/ledger';
 import { confirmTransaction, removeManualTwin, separateDuplicate } from '../../services/manage';
+import { useMoney } from '../../state/amountVisibility';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
 import { useMotion } from '../../theme/motion';
@@ -97,6 +98,7 @@ function useReviewAction() {
 
 function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; now: number }) {
   const { run, busy } = useReviewAction();
+  const money = useMoney();
   const [picking, setPicking] = useState(false);
   const [other, setOther] = useState<Id | null>(null);
   const dismiss = () => run((ctx) => closeReview(ctx, e.item.id, 'dismissed'), 'Dismissed');

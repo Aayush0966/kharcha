@@ -290,6 +290,8 @@ export const SETTING = {
   smsDisclosureAt: 'sms_disclosure_at',
   /** When the user turned on app-notification tracking after reading how it works. */
   notificationDisclosureAt: 'notification_disclosure_at',
+  /** '1' while amounts are hidden across the app (Activity still shows them). */
+  hideAmounts: 'hide_amounts',
 } as const;
 
 export async function getSetting(ctx: EngineContext, key: string): Promise<string | null> {

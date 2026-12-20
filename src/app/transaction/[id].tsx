@@ -10,10 +10,8 @@ import { loadRefundCandidates, loadTransaction } from '../../features/loaders';
 import {
   accountLabel,
   categoryName,
-  displayAmount,
   FLOW_LABEL,
   KIND_LABEL,
-  money,
   originDetail,
   statusLabel,
   titleFor,
@@ -29,6 +27,7 @@ import {
   unlinkTransfer,
 } from '../../services/ledger';
 import { confirmTransaction, correctAmount, linkRefund } from '../../services/manage';
+import { useMoney, useSignedMoney } from '../../state/amountVisibility';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMotion } from '../../theme/motion';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -55,6 +54,8 @@ export default function TransactionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { palette } = useTheme();
   const m = useMotion();
+  const money = useMoney();
+  const signed = useSignedMoney();
   const snack = useSnack();
   const act = useLedgerAction();
   const [now] = useState(() => Date.now());
@@ -156,7 +157,7 @@ export default function TransactionScreen() {
         </Txt>
         <Highlight watch={tx.amountMinor} style={styles.amountRow}>
           <Txt variant="display" color={amountColor} testID="tx-amount" style={tx.flow === 'excluded' ? styles.struck : undefined}>
-            {displayAmount(tx)}
+            {signed(tx)}
           </Txt>
         </Highlight>
       </View>
@@ -172,7 +173,7 @@ export default function TransactionScreen() {
           />
           {editing === 'category' ? (
             <TransactionCategories
-              amount={displayAmount(tx)}
+              amount={signed(tx)}
               categories={[...l.categories.values()]}
               kind={tx.flow === 'income' ? 'income' : 'expense'}
               value={tx.categoryId}

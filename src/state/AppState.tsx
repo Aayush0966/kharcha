@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { getSetting, setSetting, SETTING, type Appearance, type SmsChoice } from '../services/manage';
 import { isAccentId, type AccentId } from '../theme/themes';
 import { useTheme } from '../theme/ThemeProvider';
+import { AmountVisibilityContext } from './amountVisibility';
 import { useLedger } from './LedgerProvider';
 
 interface AppStateValue {
@@ -27,13 +28,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const { setPreference, setAccent } = useTheme();
   const [firstSetup, setFirstSetup] = useState(false);
   const [state, setState] = useState<{ loaded: boolean; onboarded: boolean }>({ loaded: false, onboarded: false });
+  const [amountsHidden, setAmountsHidden] = useState(false);
 
   useEffect(() => {
     let live = true;
-    Promise.all([getSetting(ctx, SETTING.onboardedAt), getSetting(ctx, SETTING.appearance), getSetting(ctx, SETTING.themeAccent), getSetting(ctx, SETTING.setupHistory)])
-      .then(([onboardedAt, appearance, accent, history]) => {
+    Promise.all([
+      getSetting(ctx, SETTING.onboardedAt),
+      getSetting(ctx, SETTING.appearance),
+      getSetting(ctx, SETTING.themeAccent),
+      getSetting(ctx, SETTING.setupHistory),
+      getSetting(ctx, SETTING.hideAmounts),
+    ])
+      .then(([onboardedAt, appearance, accent, history, hideAmounts]) => {
         if (!live) return;
         setFirstSetup(history !== 'manual' && onboardedAt === null);
+        setAmountsHidden(hideAmounts === '1');
         if (appearance === 'light' || appearance === 'dark' || appearance === 'system') setPreference(appearance);
         if (isAccentId(accent)) setAccent(accent);
         setState({ loaded: true, onboarded: onboardedAt !== null });
@@ -70,6 +79,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [ctx, setAccent],
   );
 
+  const setHidden = useCallback(
+    async (hidden: boolean) => {
+      setAmountsHidden(hidden);
+      try {
+        await setSetting(ctx, SETTING.hideAmounts, hidden ? '1' : '0');
+      } catch (e) {
+        setAmountsHidden(!hidden);
+        throw e;
+      }
+    },
+    [ctx],
+  );
+  const amounts = useMemo(() => ({ hidden: amountsHidden, setHidden }), [amountsHidden, setHidden]);
+
   // Stable, so the navigator and screens do not re-render for it.
   const value = useMemo(
     () => ({ firstSetup, onboarded: state.onboarded, completeOnboarding, setAppearance, setThemeAccent }),
@@ -78,7 +101,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   if (!state.loaded) return null;
   return (
     <AppStateContext.Provider value={value}>
-      {children}
+      <AmountVisibilityContext.Provider value={amounts}>{children}</AmountVisibilityContext.Provider>
     </AppStateContext.Provider>
   );
 }
