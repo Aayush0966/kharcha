@@ -3,11 +3,13 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-import { formatMinor, sumMinor, ZERO } from '../../domain/money';
+import { sumMinor, ZERO } from '../../domain/money';
 import { useMotion } from '../../theme/motion';
+import { AmountsToggle } from '../../ui/AmountsToggle';
 import { AnimatedAmount } from '../../ui/AnimatedAmount';
 import { loadAccounts } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
+import { useMoney } from '../../state/amountVisibility';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -27,6 +29,7 @@ export default function AccountsScreen() {
   const { palette } = useTheme();
   const month = useMonth();
   const m = useMotion();
+  const money = useMoney();
   const [showArchived, setShowArchived] = useState(false);
   const q = useLedgerQuery((ctx) => loadAccounts(ctx, month.period), [month.period.from], `accounts:${month.period.from}`);
   const add = <Button kind="quiet" icon="plus" label="Add" onPress={() => router.push('/account/new')} testID="accounts-add" />;
@@ -53,7 +56,7 @@ export default function AccountsScreen() {
     <SummaryPage header={header} testID="accounts-screen"
       summary={active.length ? (
         <View style={{ gap: space.xs }}>
-          <Txt variant="label" tone="inkMuted">Combined balance</Txt>
+          <AmountsToggle label="Combined balance" />
           <AnimatedAmount value={sumMinor(active.map(a => d.balances.get(a.id) ?? ZERO))} />
         </View>
       ) : null}>
@@ -100,7 +103,7 @@ export default function AccountsScreen() {
                     ) : null}
                   </View>
                   <View style={styles.right}>
-                    <Txt variant="amount" numberOfLines={1} adjustsFontSizeToFit>{formatMinor(d.balances.get(a.id) ?? ZERO)}</Txt>
+                    <Txt variant="amount" numberOfLines={1} adjustsFontSizeToFit>{money(d.balances.get(a.id) ?? ZERO)}</Txt>
 
                   </View>
                 </Tap>

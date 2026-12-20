@@ -8,7 +8,6 @@ import type {
   Account,
   AccountPhoneLink,
   Category,
-  Flow,
   Id,
   Institution,
   Merchant,
@@ -20,16 +19,17 @@ import type {
 } from '../domain/models';
 import { ownedStatementWallet } from '../engine/walletRecipient';
 import { sumMinor, type Minor } from '../domain/money';
-import type { Period } from '../domain/time';
+import { DAY, startOfDayNpt, type Period } from '../domain/time';
 import { monthReport, type MonthReport } from '../engine/analytics';
-import { spendingForPeriod, UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
+import { dailyCashflow, type CashflowEntry, type DayCashflow } from '../engine/cashflow';
+import { UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
 import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
 import { SUPPORTED_SMS_PROVIDERS } from '../institutions/smsProviders';
 import { getNativeParserInfo } from '../parser/native';
 import { accountBalance } from '../services/ledger';
 import { SETTING, type SmsChoice } from '../services/manage';
-import { repos, type AccountActivity } from '../storage/repositories';
+import { repos, type AccountActivity, type TransactionQuery } from '../storage/repositories';
 
 export interface Lookups {
   accounts: Map<Id, Account>;
@@ -85,13 +85,19 @@ export async function loadOverview(ctx: EngineContext, period: Period): Promise<
 
 export type ActivityKind = 'all' | 'spending' | 'income' | 'transfers' | 'refunds' | 'review';
 
-export const ACTIVITY_FLOWS: Record<ActivityKind, readonly Flow[] | undefined> = {
-  all: undefined,
-  spending: ['expense'],
-  income: ['income'],
-  transfers: ['internal_transfer'],
-  refunds: ['refund', 'reversal'],
-  review: undefined,
+/**
+ * What each Activity chip lists. "All" is real money only: income from
+ * outside, spending to outside, refunds, and the fee part of a transfer
+ * between the user's own accounts. Those transfers themselves are listed only
+ * under Transfers, one row each. Needs review lists every flagged row.
+ */
+const ACTIVITY_VIEW: Record<ActivityKind, Pick<TransactionQuery, 'realFlows' | 'withTransferFees' | 'transferRows' | 'confidences'>> = {
+  all: { realFlows: ['expense', 'income', 'refund', 'reversal', 'excluded'], withTransferFees: true },
+  spending: { realFlows: ['expense'], withTransferFees: true },
+  income: { realFlows: ['income'] },
+  transfers: { transferRows: true },
+  refunds: { realFlows: ['refund', 'reversal'] },
+  review: { confidences: ['probable', 'needs_review'] },
 };
 
 export interface ActivityFilter {
@@ -103,6 +109,18 @@ export interface ActivityFilter {
 }
 
 export const ACTIVITY_PAGE_SIZE = 100;
+
+/**
+ * One Activity row:
+ * - `tx`: an ordinary row (spending, income, refund, excluded, or a flagged row under Needs review).
+ * - `fee`: the fee taken on a transfer between own accounts; `tx` is the transfer's sending leg.
+ * - `transfer`: a transfer between own accounts, shown once; `tx` is the leg that stands for it.
+ */
+export interface ActivityItem {
+  kind: 'tx' | 'fee' | 'transfer';
+  tx: Transaction;
+  transfer: Transfer | null;
+}
 
 export interface PendingCounts { uncategorised: number; openReviews: number; total: number }
 
@@ -118,25 +136,69 @@ export async function loadPendingCounts(ctx: EngineContext): Promise<PendingCoun
   return { uncategorised, openReviews, total: uncategorised + openReviews };
 }
 
+function activityQuery(f: ActivityFilter): TransactionQuery {
+  return {
+    ...ACTIVITY_VIEW[f.kind],
+    withRecipientHint: true,
+    search: f.search || undefined,
+    accountId: f.accountId ?? undefined,
+    categoryId: f.categoryId ?? undefined,
+    from: f.period?.from,
+    to: f.period?.to,
+  };
+}
+
+function cashflowEntry(tx: Transaction, transfers: Map<Id, Transfer>): CashflowEntry {
+  const transfer = tx.transferId ? transfers.get(tx.transferId) : undefined;
+  return {
+    flow: tx.flow,
+    direction: tx.direction,
+    amountMinor: tx.amountMinor,
+    occurredAt: tx.occurredAt,
+    transferFeeMinor: transfer && transfer.debitTransactionId === tx.id ? transfer.feeMinor : undefined,
+  };
+}
+
 export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page = 0) {
   const r = repos(ctx.db);
-  const [lookups, items, pending] = await Promise.all([
+  const query = activityQuery(f);
+  const [lookups, found, pending] = await Promise.all([
     loadLookups(ctx),
-    r.transactions.find({
-      flows: ACTIVITY_FLOWS[f.kind],
-      withRecipientHint: true,
-      confidences: f.kind === 'review' ? ['probable', 'needs_review'] : undefined,
-      search: f.search || undefined,
-      accountId: f.accountId ?? undefined,
-      categoryId: f.categoryId ?? undefined,
-      from: f.period?.from,
-      to: f.period?.to,
-      limit: ACTIVITY_PAGE_SIZE + 1,
-      offset: page * ACTIVITY_PAGE_SIZE,
-    }),
+    r.transactions.find({ ...query, limit: ACTIVITY_PAGE_SIZE + 1, offset: page * ACTIVITY_PAGE_SIZE }),
     loadPendingCounts(ctx),
   ]);
-  return { lookups, items: items.slice(0, ACTIVITY_PAGE_SIZE), hasMore: items.length > ACTIVITY_PAGE_SIZE, pending };
+  const rows = found.slice(0, ACTIVITY_PAGE_SIZE);
+  const transfers = new Map(
+    (await r.transfers.getMany(rows.flatMap((tx) => (tx.flow === 'internal_transfer' && tx.transferId ? [tx.transferId] : []))))
+      .map((t) => [t.id, t]),
+  );
+  const items: ActivityItem[] = rows.map((tx) => {
+    const transfer = tx.transferId ? transfers.get(tx.transferId) ?? null : null;
+    if (tx.flow !== 'internal_transfer') return { kind: 'tx', tx, transfer: null };
+    // In a money view, a transfer between own accounts appears only as its fee.
+    if (query.realFlows) return { kind: 'fee', tx, transfer };
+    return { kind: 'transfer', tx, transfer };
+  });
+
+  // Day totals cover each listed day in full, even when it runs onto the next page.
+  // Transfers between own accounts are not money in or out, and Needs review is
+  // a mixed queue, so those two views list days without totals.
+  let days = new Map<number, DayCashflow>();
+  if (rows.length && query.realFlows) {
+    const newest = startOfDayNpt(rows[0]!.occurredAt) + DAY;
+    const oldest = startOfDayNpt(rows[rows.length - 1]!.occurredAt);
+    const inDays = await r.transactions.find({
+      ...query,
+      from: Math.max(oldest, f.period?.from ?? oldest),
+      to: Math.min(newest, f.period?.to ?? newest),
+    });
+    const fees = new Map(
+      (await r.transfers.getMany(inDays.flatMap((tx) => (tx.flow === 'internal_transfer' && tx.transferId ? [tx.transferId] : []))))
+        .map((t) => [t.id, t]),
+    );
+    days = dailyCashflow(inDays.map((tx) => cashflowEntry(tx, fees)));
+  }
+  return { lookups, items, days, hasMore: found.length > ACTIVITY_PAGE_SIZE, pending };
 }
 
 // -- Transaction detail ----------------------------------------------------------
@@ -437,19 +499,9 @@ function coverageByInstitution(
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// -- Money stacks ---------------------------------------------------------------------
+// -- Category drill-down ------------------------------------------------------------
 
-export interface StacksData {
-  lookups: Lookups;
-  summary: Awaited<ReturnType<typeof spendingForPeriod>>;
-}
-
-export async function loadStacks(ctx: EngineContext, period: Period): Promise<StacksData> {
-  const [lookups, summary] = await Promise.all([loadLookups(ctx), spendingForPeriod(ctx.db, period)]);
-  return { lookups, summary };
-}
-
-/** Spending transactions behind one stack (drill-down). */
+/** Spending transactions behind one category (drill-down). */
 export async function loadCategoryPayments(ctx: EngineContext, period: Period, categoryId: Id): Promise<Transaction[]> {
   return repos(ctx.db).transactions.find({ from: period.from, to: period.to, flows: ['expense'], categoryId: categoryId === UNCATEGORISED_EXPENSES ? null : categoryId, limit: 100 });
 }

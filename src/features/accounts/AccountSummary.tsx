@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
 import { StyleSheet, View } from 'react-native';
 
-import { formatMinor } from '../../domain/money';
 import { monthLabel } from '../../domain/time';
 import type { MonthReport } from '../../engine/analytics';
+import { useMoney } from '../../state/amountVisibility';
 import { useTheme } from '../../theme/ThemeProvider';
 import { scenic, space } from '../../theme/tokens';
 import { Icon } from '../../ui/Icon';
@@ -13,13 +13,14 @@ import { Txt } from '../../ui/Text';
 
 export function AccountSummary({ report, accountId }: { report: MonthReport; accountId?: string }) {
   const { look } = useTheme();
+  const money = useMoney();
   const { period, spending, income, net } = report;
   const peak = Math.max(1, income, spending.totalMinor);
   const heading = (
     <>
       <Txt variant="label" color={scenic.text}>Net in {monthLabel(period)}</Txt>
       <Txt variant={accountId ? 'headline' : 'display'} color={net < 0 ? scenic.negative : scenic.text} numberOfLines={1} adjustsFontSizeToFit>
-        {formatMinor(net)}
+        {money(net)}
       </Txt>
       <Txt variant="caption" color={scenic.secondary}>{accountId ? 'This account' : 'All accounts'}</Txt>
     </>
@@ -32,7 +33,7 @@ export function AccountSummary({ report, accountId }: { report: MonthReport; acc
           return (
             <View key={label} style={styles.column}>
               <Txt variant="caption" color={scenic.secondary}>{label}</Txt>
-              <Txt variant="amountLarge" color={scenic.text} adjustsFontSizeToFit numberOfLines={1}>{formatMinor(amount)}</Txt>
+              <Txt variant="amountLarge" color={scenic.text} adjustsFontSizeToFit numberOfLines={1}>{money(amount)}</Txt>
               <View style={styles.bar}>
                 <View style={[styles.bar, { backgroundColor: i ? scenic.spending : scenic.income, width: `${100 * amount / peak}%` }]} />
               </View>

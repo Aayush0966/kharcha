@@ -9,7 +9,6 @@ on-device SMS parser.
 **Phase 2:** the full interface:
 - Editorial Ivory and Graphite Night themes;
 - onboarding, Overview, Activity, Accounts, Review Center and Settings/Privacy;
-- 3D money stacks with an accessible 2D view.
 
 **Phase 3:** on-device SMS intake for Global IME Bank, eSewa and Khalti
 (provisional: generic parsing plus a one-time sender confirmation), with
@@ -20,7 +19,6 @@ financial engine and parser; Android device verification is still required.
 - [Architecture](docs/ARCHITECTURE.md)
 - [Privacy decisions](docs/PRIVACY.md)
 - [Supported parser fixtures](docs/PARSER_FIXTURES.md) (all synthetic)
-- [Money stacks: geometry, rendering benchmark, specimen note](docs/MONEY_STACKS.md)
 - [Remaining risks and gaps](docs/RISKS.md)
 - [Provider architecture](docs/PROVIDER_ARCHITECTURE.md) · [Adding a bank](docs/ADDING_A_BANK.md) · [SMS privacy rules](docs/SMS_PRIVACY_RULES.md)
 - [Contributing](CONTRIBUTING.md) (license decision pending)

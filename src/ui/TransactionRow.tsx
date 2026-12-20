@@ -4,8 +4,9 @@ import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { Transaction } from '../domain/models';
-import { shortDate } from '../domain/time';
+import { clockTime, shortDate } from '../domain/time';
 import type { Lookups } from '../features/loaders';
+import { MASKED_AMOUNT, useAmountVisibility } from '../state/amountVisibility';
 import { accountLabel, displayAmount, originLabel, rowAccessibilityLabel, statusLabel, titleFor } from '../features/present';
 import { categoryColor } from '../theme/categoryColors';
 import { useMotion } from '../theme/motion';
@@ -35,6 +36,7 @@ export const TransactionRow = memo(function TransactionRow({
   enterIndex,
   draggable,
   showReviewStatus = true,
+  timeOnly = false,
 }: {
   tx: Transaction;
   lookups: Lookups;
@@ -44,9 +46,12 @@ export const TransactionRow = memo(function TransactionRow({
   enterIndex?: number;
   draggable?: boolean;
   showReviewStatus?: boolean;
+  /** Under a day heading: show the time instead of the date. */
+  timeOnly?: boolean;
 }) {
   const { palette, scheme } = useTheme();
   const m = useMotion();
+  const { masked } = useAmountVisibility();
   const status = statusLabel(tx.confidence);
   const needsReview = showReviewStatus && status.needsReview;
   const date = shortDate(tx.occurredAt, now);
@@ -79,7 +84,7 @@ export const TransactionRow = memo(function TransactionRow({
     <Animated.View entering={enterIndex === undefined ? undefined : m.rise(enterIndex)}>
       <Tap
         accessibilityRole="button"
-        accessibilityLabel={rowAccessibilityLabel(tx, lookups, date)}
+        accessibilityLabel={rowAccessibilityLabel(tx, lookups, date, masked)}
         accessibilityHint={draggable ? 'Tap for details or hold and slide to categorize' : 'Opens details'}
         delayLongPress={draggable ? 160 : undefined}
         onLongPress={draggable ? suppressTap : undefined}
@@ -106,12 +111,12 @@ export const TransactionRow = memo(function TransactionRow({
         </View>
         <View style={styles.right}>
           <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit color={amountColor}>
-            {displayAmount(tx)}
+            {masked ? (tx.direction === 'credit' && !isTransfer ? `+${MASKED_AMOUNT}` : MASKED_AMOUNT) : displayAmount(tx)}
           </Txt>
           <View style={styles.metaRow}>
             {needsReview ? <View style={[styles.dot, { backgroundColor: palette.review }]} /> : null}
             <Txt variant="meta" tone={needsReview ? 'review' : 'inkMuted'}>
-              {needsReview ? status.label : date}
+              {needsReview ? status.label : timeOnly ? clockTime(tx.occurredAt) : date}
             </Txt>
           </View>
         </View>

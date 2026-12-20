@@ -27,7 +27,6 @@ export type IconName =
   | 'check'
   | 'link'
   | 'unlink'
-  | 'stack'
   | 'phone'
   | 'lock'
   | 'shield'
@@ -131,13 +130,6 @@ export function Icon({
             return <Path d="M10 14l4-4M8.5 11.5l-2 2a3 3 0 004.2 4.2l2-2M15.5 12.5l2-2a3 3 0 00-4.2-4.2l-2 2" {...p} />;
           case 'unlink':
             return <Path d="M8.5 11.5l-2 2a3 3 0 004.2 4.2l2-2M15.5 12.5l2-2a3 3 0 00-4.2-4.2l-2 2M4.5 4.5l15 15" {...p} />;
-          case 'stack':
-            return (
-              <>
-                <Path d="M4 9.5l8-4 8 4-8 4z" {...p} />
-                <Path d="M4 13l8 4 8-4M4 16.5l8 4 8-4" {...p} />
-              </>
-            );
           case 'phone':
             return (
               <>
