@@ -5,6 +5,7 @@ import { formatMinor, minor, normalizeDigits, parseAmountToMinor, type Minor } f
 import { monthLabel, type Period } from '../domain/time';
 import { budgetKey } from '../engine/analytics';
 import { setSetting } from '../services/manage';
+import { useMoney } from '../state/amountVisibility';
 import { useLedgerAction } from '../state/useLedgerQuery';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
@@ -16,6 +17,7 @@ import { Txt } from '../ui/Text';
 
 export function BudgetMeter({ spent, budget }: { spent: Minor; budget: Minor }) {
   const { palette } = useTheme();
+  const money = useMoney();
   const over = spent > budget;
   return (
     <View style={styles.block}>
@@ -23,7 +25,7 @@ export function BudgetMeter({ spent, budget }: { spent: Minor; budget: Minor }) 
         <View style={[styles.fill, { backgroundColor: over ? palette.danger : palette.accent, width: `${Math.min(100, spent / budget * 100)}%` }]} />
       </View>
       <Txt variant="caption" tone={over ? 'danger' : 'inkSoft'}>
-        {formatMinor(minor(Math.abs(budget - spent)))} {over ? 'over' : 'left of'} {formatMinor(budget)}
+        {money(minor(Math.abs(budget - spent)))} {over ? 'over' : 'left of'} {money(budget)}
       </Txt>
     </View>
   );

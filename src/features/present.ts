@@ -114,14 +114,14 @@ export function originDetail(tx: Pick<Transaction, 'source' | 'capture'>): strin
 }
 
 /** Text a screen reader speaks for a row. */
-export function rowAccessibilityLabel(tx: Transaction, l: Lookups, date: string): string {
+export function rowAccessibilityLabel(tx: Transaction, l: Lookups, date: string, amountHidden = false): string {
   const account = accountLabel(l.accounts.get(tx.accountId), l.institutions);
   const status = statusLabel(tx.confidence);
   return [
     titleFor(tx, l),
     tx.flow === 'expense' ? tx.counterparty : null,
     tx.recipientHint ? 'recipient ending in ' + tx.recipientHint : null,
-    `${tx.direction === 'credit' ? 'received' : 'paid'} ${formatMinor(tx.amountMinor)}`,
+    `${tx.direction === 'credit' ? 'received' : 'paid'} ${amountHidden ? 'amount hidden' : formatMinor(tx.amountMinor)}`,
     FLOW_LABEL[tx.flow],
     account,
     originLabel(tx) ? `from ${originLabel(tx)!.toLowerCase()}` : null,
