@@ -53,7 +53,9 @@ notifications as a second source into the same queue and engine
 | `src/features/loaders.ts` | Screen data. Every total comes from the engine; the UI only formats. |
 | `src/theme/` | Tokens (Editorial Ivory / Graphite Night), type scale, fonts with Devanagari fallback, motion presets tied to reduced motion. |
 | `src/ui/` | Components: text, buttons, fields, chips, rules, transaction row, pickers, states, snackbar, icons, tab bar. |
-| `src/state/` | Ledger provider (injectable backend), app settings, onboarding gate, query hooks. |
+| `src/state/` | Ledger provider (injectable backend), app settings (including the app-wide hide-amounts choice, `amountVisibility.tsx`), onboarding gate, query hooks, launch hand-off (`launch.tsx`). |
+| `src/engine/cashflow.ts` | Activity's per-day money in and out: refunds count as in, transfer fees as out, transfers between own accounts and excluded rows never. |
+| `modules/kharcha-appearance` | Stores the app's own night mode (Android 12+) so the system launch screen matches the theme chosen in Kharcha. |
 
 ### Migration 3 (`phones_and_settings`)
 
@@ -62,7 +64,8 @@ notifications as a second source into the same queue and engine
 - `account_phone_links` records which phone receives an account's alerts. It
   is informational only: the ingest engine never reads it, and a link never
   makes an account "owned".
-- `app_settings` holds onboarding state, appearance and the SMS choice.
+- `app_settings` holds onboarding state, appearance, the SMS choice and
+  whether amounts are hidden.
 
 ### Migration 4 (`sms_intake`)
 
@@ -85,7 +88,9 @@ observation"; `capture` says which kind.
 
 ### Navigation
 
-- `src/app/_layout.tsx` loads fonts and sets up the theme and gesture root.
+- `src/app/_layout.tsx` loads fonts, sets up the theme and gesture root, and
+  runs the single launch: the native launch screen (light or dark) gives way to
+  an identical overlay that moves the mark into Home's header logo.
 - `src/state/AppShell.tsx` uses `Stack.Protected` to route between
   `onboarding/*` and the app.
 - The app has five tabs in `(tabs)`: Overview, Activity, Accounts, Review and
