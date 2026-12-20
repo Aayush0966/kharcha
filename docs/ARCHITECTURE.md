@@ -53,7 +53,6 @@ notifications as a second source into the same queue and engine
 | `src/features/loaders.ts` | Screen data. Every total comes from the engine; the UI only formats. |
 | `src/theme/` | Tokens (Editorial Ivory / Graphite Night), type scale, fonts with Devanagari fallback, motion presets tied to reduced motion. |
 | `src/ui/` | Components: text, buttons, fields, chips, rules, transaction row, pickers, states, snackbar, icons, tab bar. |
-| `src/visual/`, `src/features/stacks/` | Money-stack geometry, projection and renderer. See [MONEY_STACKS.md](MONEY_STACKS.md). |
 | `src/state/` | Ledger provider (injectable backend), app settings, onboarding gate, query hooks. |
 
 ### Migration 3 (`phones_and_settings`)
@@ -91,7 +90,7 @@ observation"; `capture` says which kind.
   `onboarding/*` and the app.
 - The app has five tabs in `(tabs)`: Overview, Activity, Accounts, Review and
   Settings.
-- Pushed routes: `stacks`, `add`, `transaction/[id]`, `account/[id]`,
+- Pushed routes: `add`, `transaction/[id]`, `account/[id]`,
   `account/new`, `merchant/[id]`, `phones` and `privacy`.
 
 ## Data model
