@@ -1,52 +1,62 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, render, screen } from '@testing-library/react-native';
 import * as SplashScreen from 'expo-splash-screen';
-import { Text } from 'react-native';
+import { AccessibilityInfo } from 'react-native';
 
 import RootLayout from '../../app/_layout';
-import { LaunchContext, LaunchTarget, ReleaseLaunch } from '../launch';
+import { motion } from '../../theme/tokens';
 
-const mockFirstScreen = { current: 'release' as 'release' | 'home' | 'none' };
+let mockReady = true;
 
 jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
-jest.mock('expo-splash-screen', () => ({ preventAutoHideAsync: jest.fn(async () => true), hideAsync: jest.fn(async () => true) }));
+jest.mock('expo-splash-screen', () => ({
+  preventAutoHideAsync: jest.fn(async () => true),
+  setOptions: jest.fn(),
+  hideAsync: jest.fn(async () => undefined),
+}));
 jest.mock('../../diagnostics/appLog', () => ({ noteAppEvent: jest.fn() }));
 jest.mock('../deviceBackend', () => ({ deviceBackend: {} }));
 jest.mock('../AppShell', () => {
-  const { Text: T } = jest.requireActual('react-native');
-  const { ReleaseLaunch: Release } = jest.requireActual('../launch');
-  return { AppShell: () => (mockFirstScreen.current === 'release' ? <Release /> : <T>first screen</T>) };
+  const { Text } = jest.requireActual('react-native');
+  const { ReleaseLaunch } = jest.requireActual('../launch');
+  return { AppShell: () => mockReady ? <><ReleaseLaunch /><Text>Home</Text></> : null };
 });
 
-test('the overlay hides the native launch screen only once it is drawn, then fades for a non-Home first screen', async () => {
-  mockFirstScreen.current = 'release';
-  await render(<RootLayout />);
-  const overlay = screen.getByTestId('launch-overlay', { includeHiddenElements: true });
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockReady = false;
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+});
+
+test('the native K stays until the first screen mounts and fades without a second logo', async () => {
+  const view = await render(<RootLayout />);
   expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
-  await act(async () => {
-    fireEvent(overlay, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 840 } } });
-  });
-  // Released already, but nothing moves until the overlay has replaced the native launch screen.
-  expect(screen.getByTestId('launch-overlay', { includeHiddenElements: true })).toBeTruthy();
-  await act(async () => { fireEvent(screen.getByTestId('launch-mark', { includeHiddenElements: true }), 'loadEnd'); });
-  expect(SplashScreen.hideAsync).toHaveBeenCalled();
-  await waitFor(() => expect(screen.queryByTestId('launch-overlay', { includeHiddenElements: true })).toBeNull(), { timeout: 3000 });
+  mockReady = true;
+  await view.rerender(<RootLayout />);
+  expect(screen.getByText('Home')).toBeTruthy();
+  expect(screen.queryByTestId('launch-overlay', { includeHiddenElements: true })).toBeNull();
+  expect(SplashScreen.setOptions).toHaveBeenCalledWith({ fade: true, duration: motion.state });
+  expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
 });
 
-test('Home keeps its logo hidden until the launch mark has settled on it', async () => {
-  const land = jest.fn();
-  const tree = (settled: boolean) => (
-    <LaunchContext.Provider value={{ land, release: jest.fn(), settled }}>
-      <LaunchTarget><Text>logo</Text></LaunchTarget>
-    </LaunchContext.Provider>
-  );
-  const view = await render(tree(false));
-  expect(screen.getByTestId('launch-target').props.style).toEqual({ opacity: 0 });
-  await view.rerender(tree(true));
-  expect(screen.getByTestId('launch-target').props.style).toBeNull();
+test('reduced motion skips the fade', async () => {
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  const view = await render(<RootLayout />);
+  mockReady = true;
+  await view.rerender(<RootLayout />);
+  expect(SplashScreen.setOptions).toHaveBeenCalledWith({ fade: false, duration: 0 });
+  expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
 });
 
-test('ReleaseLaunch tells the overlay not to wait for Home', async () => {
-  const release = jest.fn();
-  await render(<LaunchContext.Provider value={{ land: jest.fn(), release, settled: false }}><ReleaseLaunch /></LaunchContext.Provider>);
-  expect(release).toHaveBeenCalledTimes(1);
+test('a stalled launch releases once, even if the first screen arrives late', async () => {
+  jest.useFakeTimers();
+  const view = await render(<RootLayout />);
+  await act(async () => { jest.advanceTimersByTime(4000); });
+  expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+  mockReady = true;
+  await view.rerender(<RootLayout />);
+  expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
 });

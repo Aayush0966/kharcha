@@ -17,6 +17,7 @@ import { LedgerProvider } from '../../state/LedgerProvider';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
+import { palettes } from '../../theme/tokens';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 import { SnackbarProvider } from '../../ui/Snackbar';
 import { Txt } from '../../ui/Text';
@@ -119,12 +120,12 @@ test('Needs review still lists flagged rows, transfer legs included', async () =
   expect(items.map((i) => i.tx.id)).toEqual([transfer.credit.id]);
 });
 
-async function mount(page: ReactNode, hidden: boolean) {
+async function mount(page: ReactNode, hidden: boolean, mode: 'light' | 'dark' = 'light') {
   const metrics = { frame: { x: 0, y: 0, width: 390, height: 840 }, insets: { top: 0, left: 0, bottom: 0, right: 0 } };
   const setHidden = jest.fn(async () => undefined);
   await render(
     <SafeAreaProvider initialMetrics={metrics}>
-      <ThemeProvider initialPreference="light" forceReducedMotion>
+      <ThemeProvider initialPreference={mode} forceReducedMotion>
         <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
           <AmountVisibilityContext.Provider value={{ hidden, setHidden }}>
             <SnackbarProvider>{page}</SnackbarProvider>
@@ -142,8 +143,14 @@ test('Activity keeps amounts visible while they are hidden, with day totals and 
   expect(await screen.findByText('Today')).toBeTruthy();
   expect(screen.getByText('Yesterday')).toBeTruthy();
   expect(screen.getByTestId(`day-${today}`).props.accessibilityLabel).toBe('Today. Spent Rs 1,210. In Rs 600. Net -Rs 610.');
-  expect(screen.getByText('Rs 1,200')).toBeTruthy();
-  expect(screen.getByTestId(`fee-amount-${transfer.debit.id}`).props.children).toBe('Rs 10');
+  expect(screen.getByText('Net -Rs 610')).toBeTruthy();
+  expect(screen.getByText('Rs 600')).toHaveStyle({ color: palettes.day.income });
+  expect(screen.getByText('Rs 1,210')).toHaveStyle({ color: palettes.day.danger });
+  expect(screen.getByText('+Rs 500')).toHaveStyle({ color: palettes.day.income });
+  expect(screen.getByText('+Rs 100')).toHaveStyle({ color: palettes.day.income });
+  expect(screen.getByText('−Rs 1,200')).toHaveStyle({ color: palettes.day.danger });
+  expect(screen.getByText('Rs 300')).toHaveStyle({ color: palettes.day.inkMuted });
+  expect(screen.getByTestId(`fee-amount-${transfer.debit.id}`).props.children).toBe('−Rs 10');
   expect(screen.queryByText('+Rs 5,000')).toBeNull();
   expect(screen.queryByText('Rs ••••')).toBeNull();
 
@@ -152,6 +159,14 @@ test('Activity keeps amounts visible while they are hidden, with day totals and 
   expect(screen.getByTestId(`transfer-amount-${transfer.debit.id}`).props.children).toBe('Rs 5,000');
   expect(screen.queryByTestId(`transfer-${transfer.credit.id}`)).toBeNull();
   expect(screen.queryByTestId(`day-totals-${today}`)).toBeNull();
+});
+
+test('Activity uses the night palette for both daily totals and signed rows', async () => {
+  await mount(<ActivityScreen />, false, 'dark');
+  expect(await screen.findByText('Rs 600')).toHaveStyle({ color: palettes.night.income });
+  expect(screen.getByText('Rs 1,210')).toHaveStyle({ color: palettes.night.danger });
+  expect(screen.getByText('+Rs 500')).toHaveStyle({ color: palettes.night.income });
+  expect(screen.getByText('−Rs 10')).toHaveStyle({ color: palettes.night.danger });
 });
 
 test('Accounts masks every amount while hidden and keeps the eye to turn them back on', async () => {

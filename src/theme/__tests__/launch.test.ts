@@ -20,7 +20,7 @@ function loadConfig(variant?: string): ExpoConfig {
 
 function splash(config: ExpoConfig) {
   const entry = config.plugins!.find((p) => Array.isArray(p) && p[0] === 'expo-splash-screen') as [string, Record<string, unknown>];
-  return entry[1] as { backgroundColor: string; imageWidth: number; dark: { backgroundColor: string; image: string } };
+  return entry[1] as { image: string; backgroundColor: string; imageWidth: number; dark: { backgroundColor: string; image: string } };
 }
 
 test('the native launch screen uses the app paper in light and in dark', () => {
@@ -28,7 +28,7 @@ test('the native launch screen uses the app paper in light and in dark', () => {
   expect(s.backgroundColor).toBe(palettes[variantOf('kharcha', 'light')].paper);
   expect(s.dark.backgroundColor).toBe(palettes[variantOf('kharcha', 'dark')].paper);
   expect(s.dark.image).toBe('./assets/kharcha-launch-mark.png');
-  // src/app/_layout.tsx draws the mark at this size to take over without a jump.
+  expect(s.image).toBe('./assets/kharcha-launch-mark.png');
   expect(s.imageWidth).toBe(164);
 });
 

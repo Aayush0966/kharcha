@@ -30,13 +30,14 @@ import { ThemeProvider } from '../../theme/ThemeProvider';
 import { SnackbarProvider } from '../../ui/Snackbar';
 
 let mockTxId: string;
+const mockSmsSwitch = jest.fn(async () => undefined);
+const mockNotificationSwitch = jest.fn(async () => undefined);
 const mockStartImport = jest.fn(async () => true);
 const mockCompleteOnboarding = jest.fn(async () => undefined);
 
 jest.mock('../../state/SmsProvider', () => ({
-  useSms: () => ({ access: { kind: 'granted' }, tracking: true, startImport: mockStartImport, importState: null }),
+  useSms: () => ({ access: { kind: 'granted' }, tracking: true, setTracking: mockSmsSwitch, startImport: mockStartImport, importState: null }),
 }));
-jest.mock('../notifications/NotificationPanel', () => ({ NotificationPanel: () => null }));
 jest.mock('../../parser/native', () => ({
   ...jest.requireActual('../../parser/native'),
   fingerprintPhone: async () => 'e'.repeat(64),
@@ -47,7 +48,13 @@ jest.mock('../../parser/native', () => ({
   ] }),
 }));
 jest.mock('../../state/NotificationProvider', () => ({
-  useNotificationTracking: () => ({ state: { kind: 'off' }, sourceError: null }),
+  useNotificationTracking: () => ({
+    state: { kind: 'active' }, sourceError: null, setTracking: mockNotificationSwitch,
+    status: {
+      accessGranted: true, trackingEnabled: true,
+      apps: [{ installed: true, selected: true, displayName: 'Global Smart Plus', packageName: 'test.bank' }],
+    },
+  }),
 }));
 jest.mock('../../state/AppState', () => ({
   useAppState: () => ({ completeOnboarding: mockCompleteOnboarding }),
@@ -267,9 +274,37 @@ test('finishing setup after erasure keeps history scans manual', async () => {
 });
 
 
+test('tracking exposes both switches and linked accounts without the source report', async () => {
+  await mount(<MessagesScreen />);
+  expect(await screen.findByText('Global Smart Plus')).toBeTruthy();
+  expect(screen.queryByText('Source settings')).toBeNull();
+  expect(screen.queryByText('test.bank')).toBeNull();
+  expect(screen.queryByText('SMS diagnostics')).toBeNull();
+  await fireEvent(screen.getByTestId('sms-tracking'), 'valueChange', false);
+  expect(mockSmsSwitch).toHaveBeenCalledWith(false);
+  expect(mockNotificationSwitch).not.toHaveBeenCalled();
+  await fireEvent(screen.getByTestId('notif-tracking'), 'valueChange', false);
+  expect(mockNotificationSwitch).toHaveBeenCalledWith(false);
+  await fireEvent.press(screen.getByRole('button', { name: 'Manage linked accounts' }));
+  expect(router.push).toHaveBeenCalledWith('/accounts');
+});
+
+test('confirmed senders are shown on demand and can still be forgotten', async () => {
+  await repos(ctx.db).institutions.confirmSender('BANKTEST', 'gibl', stamp);
+  await mount(<MessagesScreen />);
+  await fireEvent.press(await screen.findByRole('button', { name: 'Confirmed senders (1)' }));
+  expect(screen.getByText('BANKTEST')).toBeTruthy();
+  await fireEvent.press(screen.getByRole('button', { name: 'Forget' }));
+  expect(await repos(ctx.db).institutions.listSenders()).toHaveLength(0);
+  expect(screen.queryByText('BANKTEST')).toBeNull();
+});
+
 test('history starts only after Scan messages is pressed', async () => {
   mockStartImport.mockClear();
   await mount(<MessagesScreen />);
+  expect(await screen.findByTestId('messages-screen')).toBeTruthy();
+  expect(screen.queryByTestId('import-start')).toBeNull();
+  await fireEvent.press(screen.getByRole('button', { name: 'Scan past SMS' }));
   const scan = await screen.findByRole('button', { name: 'Scan messages' });
   expect(mockStartImport).not.toHaveBeenCalled();
   await fireEvent.press(scan);
