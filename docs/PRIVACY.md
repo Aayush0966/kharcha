@@ -118,6 +118,15 @@ approved. The original checklist:
   offline). Confirming an import saves extracted text, all parsed rows,
   selection and matching decisions in SQLCipher. Only selected new rows
   create payments. The PDF file and password are not archived.
+- **Shared receipts.** Another app can share a receipt PDF or text to Kharcha.
+  The cached copy is deleted as soon as it is read. The extracted text, the
+  parsed fields and the payment it became are kept in SQLCipher
+  (`receipt_sources`), including receipts that could not be read. A phone
+  number on it stays inside that record and is compared with the user's saved
+  numbers; it is never copied onto a payment.
+- **Raw export** (Automatic tracking, diagnostics) writes saved alerts, receipt
+  text and the user's corrections to one JSON file, after a warning. It exists
+  to improve the parser and is not encrypted.
 - **Export** writes every transaction to a CSV file and opens the Android
   share sheet. That file is **not encrypted**; the screen says so before
   exporting. The cache copy is deleted after sharing. Cells that start with

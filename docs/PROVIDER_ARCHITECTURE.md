@@ -178,7 +178,6 @@ or executes parser rules, patterns or code at run time.
 | `src/parser/contract.ts` | Strict validators: `parseSanitizedEvent`, `parseQueuedEnvelope`. |
 | `src/sms/drain.ts` | Queue → engine, one event per DB transaction, ack after store. |
 | `src/state/SmsProvider.tsx` | Permission, tracking, import state; triggers drains. |
-| `src/institutions/smsProviders.ts` | JS fallback list of supported providers (display only). |
 | `src/engine/ingest.ts`, `links.ts` | Engine integration. |
 | `android/.../KharchaNotificationListener.kt` | `NotificationListenerService`; package check before any field is read. |
 | `android/.../NotificationPipeline.kt` | Copies supported text fields, parses off the main thread, queues. |

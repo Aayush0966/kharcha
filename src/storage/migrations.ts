@@ -8,7 +8,8 @@ import type { SqlDriver, SqlExecutor } from './driver';
  * `schema_migrations`.
  *
  * Money columns are INTEGER minor units. Booleans are 0/1. Times are epoch ms.
- * No table has a column for message text: the schema itself cannot hold a raw SMS.
+ * SMS and notification text is never stored here (it stays in the native capture
+ * archive). Statement and receipt text the user hands over is.
  */
 export interface Migration {
   version: number;
@@ -382,6 +383,27 @@ export const MIGRATIONS: readonly Migration[] = [
         transaction_id TEXT NOT NULL REFERENCES transactions(id),
         created_at INTEGER NOT NULL
       )`);
+    },
+  },
+  {
+    version: 14,
+    name: 'receipt_sources',
+    async up(tx) {
+      // The text of every shared receipt, what the parser read from it and
+      // what it became. Encrypted with the rest of the ledger; leaves the
+      // phone only through the user's own raw export.
+      await tx.exec(`
+        CREATE TABLE receipt_sources (
+          id TEXT PRIMARY KEY,
+          received_at INTEGER NOT NULL,
+          source TEXT NOT NULL CHECK (source IN ('pdf','text')),
+          body TEXT NOT NULL UNIQUE CHECK (length(body) <= 20000),
+          parsed_json TEXT NOT NULL,
+          outcome TEXT NOT NULL CHECK (outcome IN ('review','unreadable','saved','merged','duplicate')),
+          transaction_id TEXT REFERENCES transactions(id)
+        );
+        CREATE INDEX idx_shared_receipts_tx ON shared_receipts(transaction_id);
+      `);
     },
   },
 ];

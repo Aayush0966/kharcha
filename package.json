@@ -1,6 +1,6 @@
 {
   "name": "kharcha",
-  "version": "1.0.0",
+  "version": "0.1.12",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/fraunces": "^0.4.2",
@@ -52,7 +52,7 @@
     "test:kotlin": "cd modules/kharcha-sms-parser/parser-core && ./gradlew test --console=plain",
     "golden:update": "cd modules/kharcha-sms-parser/parser-core && ./gradlew test -Pkharcha.updateGolden=true --console=plain",
     "lint": "expo lint",
-    "verify": "npm run typecheck && npm test && npm run test:kotlin"
+    "verify": "npm run typecheck && npm run lint && npm test && npm run test:kotlin"
   },
   "private": true,
   "engines": {
