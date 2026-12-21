@@ -215,8 +215,8 @@ test('rechecking 300 alerts from the same unmatched sender keeps the reads bound
   await seedWaitingAlerts(300);
   const counted = countDatabaseReads();
   expect(await resolveWaitingMessages(counted.ctx, new AbortController().signal)).toBe(0);
-  // 25 waiting-alert reads + 1 bounded transfer-reconciliation sweep read.
-  expect(counted.reads).toBe(26);
+  // 25 waiting-alert reads + 2 bounded reads for the transfer sweep.
+  expect(counted.reads).toBe(27);
   expect(await repos(ctx.db).reviews.countPending()).toBe(300);
 });
 

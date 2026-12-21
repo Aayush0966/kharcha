@@ -29,7 +29,7 @@ export const PRIVACY_POINTS: { icon: IconName; title: string; body: string }[] =
   {
     icon: 'trash',
     title: 'Yours to erase',
-    body: 'Erase all data removes the ledger, saved alerts and imported PDF text and rows. Deleting a transaction alone leaves the source archive intact.',
+    body: 'Receipts and statements you share are read here, then kept as encrypted text. Erase all data removes them with the ledger and saved alerts. Deleting a transaction alone leaves the source archive intact.',
   },
 ];
 

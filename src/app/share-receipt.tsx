@@ -3,18 +3,20 @@ import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 
 import PdfText from '../../modules/kharcha-pdf-text';
-import type { Id } from '../domain/models';
-import { addMinor, formatMinor, minor } from '../domain/money';
+import type { Id, Transaction } from '../domain/models';
+import { formatMinor, minor, sumMinor } from '../domain/money';
 import { clockTime, shortDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
-import { canAutoSaveReceipt, parseReceiptText, type SharedReceipt } from '../import/receipt';
+import { discardCached } from '../import/deviceFiles';
+import { receiptCategory, receiptCounterparty, type ReceiptDirection } from '../import/receipt';
 import { takePendingSharedReceipt } from '../import/sharedReceiptStore';
-import { addSharedReceipt, sharedReceiptExists } from '../services/ledger';
+import { prepareReceipt, saveReceipt, type PreparedReceipt, type ReceiptChoice, type ReceiptResult, type ReceiptSource } from '../services/receipts';
 import { useLedger } from '../state/LedgerProvider';
 import { useLedgerAction, useLedgerQuery } from '../state/useLedgerQuery';
 import { space } from '../theme/tokens';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
+import { Chip } from '../ui/Chip';
 import { Field } from '../ui/Field';
 import { AccountPicker, CategoryPicker } from '../ui/Pickers';
 import { SectionHead } from '../ui/Rule';
@@ -23,27 +25,76 @@ import { useSnack } from '../ui/Snackbar';
 import { EmptyState, LoadingRows } from '../ui/States';
 import { Txt } from '../ui/Text';
 
-type ItemState = 'review' | 'saved' | 'duplicate';
+type ItemState = 'review' | 'saved' | 'merged' | 'duplicate';
 
-interface Item {
+interface Item extends PreparedReceipt {
   key: string;
-  receipt: SharedReceipt | null;
-  error: string | null;
-  accountId: Id | null;
-  categoryId: Id | null;
-  title: string;
   state: ItemState;
-  auto: boolean;
+  error: string | null;
+  /** A recorded payment that looks like this one; the user decides. */
+  similar: Transaction | null;
 }
 
 const PROVIDER_NAME = { esewa: 'eSewa', khalti: 'Khalti' } as const;
+const DONE_TEXT: Record<Exclude<ItemState, 'review'>, string> = {
+  saved: 'Saved.',
+  merged: 'Added to the payment Kharcha had already recorded.',
+  duplicate: 'Already in Kharcha, so it was not saved again.',
+};
+const TOAST_MS = 700;
+
+const providerName = (item: Item) => (item.receipt?.provider ? PROVIDER_NAME[item.receipt.provider] : 'Payment');
+
+const unreadable = (key: string, error: string): Item => ({
+  key, error, state: 'review', similar: null, sourceId: '', receipt: null, direction: null, accountId: null,
+  counterparty: '', categoryId: null, duplicate: false, auto: false,
+});
+
+const choiceOf = (item: Item, match?: ReceiptChoice['match']): ReceiptChoice => ({
+  sourceId: item.sourceId,
+  receipt: item.receipt!,
+  direction: item.direction!,
+  accountId: item.accountId!,
+  counterparty: item.counterparty.trim() || null,
+  categoryId: item.categoryId,
+  match,
+});
+
+const settled = (item: Item, result: ReceiptResult): Item =>
+  result.status === 'ask' ? { ...item, similar: result.similar } : { ...item, state: result.status, similar: null, error: null };
+
+/** Reads every shared file or text. The cached copy is deleted as soon as it has been read. */
+async function readShared(uris: string[], text: string | null) {
+  const texts: { source: ReceiptSource; text: string }[] = [];
+  const errors: string[] = [];
+  for (const uri of uris) {
+    try {
+      if (!PdfText) throw new Error('PDF reading is not available in this build.');
+      texts.push({ source: 'pdf', text: (await PdfText.extractText(uri, null)).text });
+    } catch (e) {
+      errors.push(e instanceof Error && /password/i.test(e.message)
+        ? 'This receipt PDF is password-protected, so Kharcha cannot read it.'
+        : 'Kharcha could not read this receipt PDF.');
+    } finally {
+      discardCached(uri);
+    }
+  }
+  if (text) texts.push({ source: 'text', text });
+  return { texts, errors };
+}
+
+/** Returns to the wallet app, leaving Home behind instead of a finished receipt. */
+function leave() {
+  if (router.canGoBack()) router.back();
+  else router.replace('/');
+  if (Platform.OS === 'android') BackHandler.exitApp();
+}
 
 /**
- * Receipts shared from eSewa/Khalti. A confident, complete receipt with
- * exactly one matching wallet account is saved automatically, a toast
- * confirms it, and the app closes straight back to the wallet app — no
- * review tap needed. Anything ambiguous, failed, pending or unreadable
- * stays on this review screen; a duplicate reference is a no-op.
+ * Receipts shared from a wallet or bank app. A clear, complete receipt is
+ * saved straight away and the app closes back to where the user came from.
+ * Anything unclear stays here: money in or out, a payment that may already
+ * be recorded, or a receipt that could not be read.
  */
 export default function ShareReceiptScreen() {
   const snack = useSnack();
@@ -61,112 +112,36 @@ export default function ShareReceiptScreen() {
     started.current = true;
     void (async () => {
       const payload = takePendingSharedReceipt();
-      if (!payload) {
-        setItems([]);
-        return;
-      }
-      const texts: string[] = [];
-      const errors: string[] = [];
-      for (const uri of payload.uris) {
-        try {
-          if (!PdfText) throw new Error('PDF reading is not available in this build.');
-          texts.push((await PdfText.extractText(uri, null)).text);
-        } catch (e) {
-          errors.push(
-            e instanceof Error && /password/i.test(e.message)
-              ? 'This receipt PDF is password-protected, so Kharcha cannot read it.'
-              : 'Kharcha could not read this receipt PDF.',
-          );
-        }
-      }
-      if (payload.text) texts.push(payload.text);
-
-      const lookups = q.data;
-      const active = [...lookups.accounts.values()].filter((a) => !a.archived);
+      if (!payload) return setItems([]);
+      const { texts, errors } = await readShared(payload.uris, payload.text ?? null);
       const next: Item[] = [];
-      for (const [index, text] of texts.entries()) {
-        const receipt = parseReceiptText(text);
-        if (!receipt) {
-          next.push({
-            key: `text-${index}`, receipt: null, accountId: null, categoryId: null, title: '', state: 'review',
-            error: 'Kharcha could not find an amount on this receipt. Add it manually instead.', auto: false,
-          });
+      for (const [index, { source, text }] of texts.entries()) {
+        const key = `receipt-${index}`;
+        const prepared = await prepareReceipt(ctx, source, text, [...q.data.accounts.values()]).catch(() => null);
+        if (!prepared?.receipt) {
+          next.push(unreadable(key, 'Kharcha could not find an amount on this receipt. Add it manually instead.'));
           continue;
         }
-        const matching = receipt.provider
-          ? active.filter((a) => a.institutionId === receipt.provider)
-          : [];
-        const wallet = matching[0] ?? active.find((a) => a.kind === 'wallet');
-        const duplicate = await sharedReceiptExists(ctx, receipt.reference).catch(() => false);
-        next.push({
-          key: receipt.reference ?? `text-${index}`,
-          receipt,
-          error: null,
-          accountId: wallet?.id ?? active[0]?.id ?? null,
-          categoryId: receipt.categoryId,
-          title: receipt.title ?? '',
-          state: duplicate ? 'duplicate' : 'review',
-          auto: !duplicate && canAutoSaveReceipt(receipt, matching.length),
-        });
-      }
-      for (const [index, error] of errors.entries()) {
-        next.push({ key: `error-${index}`, receipt: null, error, accountId: null, categoryId: null, title: '', state: 'review', auto: false });
-      }
-      // Auto-save every confident receipt; only leftovers need review.
-      let addedMinor = minor(0);
-      let addedCount = 0;
-      let duplicateCount = 0;
-      for (const item of next) {
-        if (item.state === 'duplicate') duplicateCount += 1;
-        if (!item.auto || !item.receipt || !item.accountId) continue;
-        const receipt = item.receipt;
-        const providerName = receipt.provider ? PROVIDER_NAME[receipt.provider] : 'Wallet';
-        const result = await act((ledgerCtx) =>
-          addSharedReceipt(ledgerCtx, {
-            accountId: item.accountId!,
-            amountMinor: receipt.amountMinor,
-            occurredAt: receipt.occurredAt ?? Date.now(),
-            categoryId: item.categoryId,
-            counterparty: item.title.trim() || receipt.title,
-            note: receipt.reference
-              ? `${providerName} receipt · Ref ${receipt.reference}`
-              : `${providerName} receipt`,
-            reference: receipt.reference,
-            provider: receipt.provider,
-          }),
-        ).catch(() => null);
-        if (result?.ok && result.value.status === 'duplicate') {
-          item.state = 'duplicate';
-          duplicateCount += 1;
-        } else if (result?.ok) {
-          item.state = 'saved';
-          addedCount += 1;
-          addedMinor = addMinor(addedMinor, receipt.amountMinor);
+        let item: Item = { ...prepared, key, error: null, similar: null, state: prepared.duplicate ? 'duplicate' : 'review' };
+        if (item.auto) {
+          const result = await act((c) => saveReceipt(c, choiceOf(item)));
+          item = result.ok ? settled(item, result.value) : { ...item, error: result.error };
         }
-        // On failure the item stays in review below for a manual save.
+        next.push(item);
       }
-      const needsReview = next.some(
-        (item) => item.state === 'review',
-      );
-      if (next.length > 0 && !needsReview) {
-        const message =
-          addedCount > 0
-            ? `Added ${formatMinor(addedMinor)} to Kharcha`
-            : 'Already added — this receipt is in Kharcha.';
-        if (Platform.OS === 'android') {
-          ToastAndroid.showWithGravity(message, ToastAndroid.LONG, ToastAndroid.BOTTOM);
-        } else {
-          snack(message);
-        }
-        // Give the toast a beat, then close back to the wallet app.
-        setTimeout(() => {
-          if (Platform.OS === 'android') BackHandler.exitApp();
-          else router.back();
-        }, 700);
+      next.push(...errors.map((error, index) => unreadable(`error-${index}`, error)));
+
+      const saved = next.filter((i) => i.state === 'saved');
+      const message = saved.length
+        ? `Added ${formatMinor(sumMinor(saved.map((i) => i.receipt!.amountMinor)))} to Kharcha`
+        : next.some((i) => i.state === 'merged') ? 'Matched to a payment already in Kharcha' : 'Already in Kharcha';
+      if (next.length > 0 && next.every((i) => i.state !== 'review')) {
+        if (Platform.OS === 'android') ToastAndroid.showWithGravity(message, ToastAndroid.LONG, ToastAndroid.BOTTOM);
+        else snack(message);
+        setTimeout(leave, TOAST_MS);
         return;
       }
-      if (addedCount > 0) snack(`Added ${formatMinor(addedMinor)} to Kharcha`);
-      else if (duplicateCount > 0 && next.length > 1) snack('Already added — skipped duplicate receipt.');
+      if (saved.length) snack(message);
       setItems(next);
     })();
     // Runs once, when account lookups are ready.
@@ -187,55 +162,37 @@ export default function ShareReceiptScreen() {
         <EmptyState
           title="No receipt waiting"
           art="connect"
-          body="In eSewa or Khalti, open a transaction, tap Share, and choose Kharcha. The receipt opens here for you to check before it is saved."
+          body="In your wallet app, open a transaction, tap Share, and choose Kharcha."
           action={{ label: 'Done', onPress: () => router.back() }}
         />
       </Screen>
     );
   }
 
-  const patch = (key: string, change: Partial<Item>) =>
-    setItems((current) => current?.map((item) => (item.key === key ? { ...item, ...change } : item)) ?? current);
+  const patch = (key: string, change: (item: Item) => Item) =>
+    setItems((current) => current?.map((item) => (item.key === key ? change(item) : item)) ?? current);
 
-  const save = async (item: Item) => {
-    const receipt = item.receipt;
-    if (!receipt || !item.accountId) return;
+  const choose = (item: Item, direction: ReceiptDirection) =>
+    patch(item.key, (i) => ({
+      ...i,
+      direction,
+      similar: null,
+      counterparty: receiptCounterparty(i.receipt!, direction) ?? '',
+      categoryId: receiptCategory(i.receipt!, direction),
+    }));
+
+  const save = async (item: Item, match?: ReceiptChoice['match']) => {
+    if (!item.receipt || !item.accountId || !item.direction) return;
     setBusyKey(item.key);
-    const providerName = receipt.provider ? PROVIDER_NAME[receipt.provider] : 'Wallet';
-    const note = receipt.reference ? `${providerName} receipt · Ref ${receipt.reference}` : `${providerName} receipt`;
-    const result = await act((ledgerCtx) =>
-      addSharedReceipt(ledgerCtx, {
-        accountId: item.accountId!,
-        amountMinor: receipt.amountMinor,
-        occurredAt: receipt.occurredAt ?? Date.now(),
-        categoryId: item.categoryId,
-        counterparty: item.title.trim() || receipt.title,
-        note,
-        reference: receipt.reference,
-        provider: receipt.provider,
-      }),
-    );
+    const result = await act((c) => saveReceipt(c, choiceOf(item, match)));
     setBusyKey(null);
-    if (!result.ok) {
-      patch(item.key, { error: result.error });
-      return;
-    }
-    if (result.value.status === 'duplicate') {
-      patch(item.key, { state: 'duplicate', error: null });
-      snack('Already added — this receipt is in Kharcha.');
-    } else {
-      patch(item.key, { state: 'saved', error: null });
-      snack('Saved');
-    }
+    patch(item.key, (i) => (result.ok ? settled(i, result.value) : { ...i, error: result.error }));
   };
 
   return (
     <Screen header={<TopBar title="Shared receipt" />} testID="share-receipt-screen">
-      <Txt variant="body" tone="inkSoft">
-        Confident receipts save automatically. Check anything left here, then save.
-      </Txt>
       {items.map((item) => {
-        const receipt = item.receipt;
+        const { receipt, direction, similar } = item;
         if (!receipt) {
           return (
             <Card key={item.key} style={styles.card}>
@@ -244,86 +201,106 @@ export default function ShareReceiptScreen() {
             </Card>
           );
         }
-        const providerName = receipt.provider ? PROVIDER_NAME[receipt.provider] : 'Wallet';
+        const busy = busyKey === item.key;
         const blocked = receipt.status === 'failed' || receipt.status === 'pending';
         return (
           <Card key={item.key} style={styles.card}>
             <Txt variant="caption" tone="inkMuted">
-              {providerName} receipt{receipt.reference ? ` · Ref ${receipt.reference}` : ''}
+              {providerName(item)} receipt{receipt.reference ? ` · Ref ${receipt.reference}` : ''}
             </Txt>
             <Txt variant="headline">{formatMinor(receipt.amountMinor)}</Txt>
             <Txt variant="body" tone="inkSoft">
               {receipt.occurredAt
-                ? `${shortDate(receipt.occurredAt)}${receipt.hasTime ? ` · ${clockTime(receipt.occurredAt)}` : ''} Nepal time`
-                : 'No date on the receipt — saved with today’s date'}
-              {receipt.status !== 'unknown' ? ` · ${receipt.status}` : ''}
+                ? `${shortDate(receipt.occurredAt)}${receipt.hasTime ? ` · ${clockTime(receipt.occurredAt)}` : ''}`
+                : 'No date on the receipt. Saved with today’s date.'}
+              {receipt.feeMinor > minor(0) ? ` · Charge ${formatMinor(receipt.feeMinor)}` : ''}
             </Txt>
+            {receipt.remarks ? <Txt variant="caption" tone="inkMuted">{receipt.remarks}</Txt> : null}
 
-            {item.state === 'duplicate' ? (
-              <Txt variant="bodyStrong" accessibilityRole="alert">
-                Already added — this receipt is in Kharcha, so it was not saved again.
-              </Txt>
-            ) : item.state === 'saved' ? (
-              <Txt variant="bodyStrong">Saved to your spending.</Txt>
+            {item.state !== 'review' ? (
+              <Txt variant="bodyStrong" accessibilityRole="alert">{DONE_TEXT[item.state]}</Txt>
             ) : blocked ? (
               <Txt variant="body" tone="danger" accessibilityRole="alert">
-                This payment is {receipt.status}, so it is not saved as spending.
+                This payment is {receipt.status}, so it is not saved.
               </Txt>
             ) : accounts.length === 0 ? (
               <>
-                <Txt variant="body">Add your {providerName} wallet account first, then share the receipt again.</Txt>
+                <Txt variant="body">Add your {receipt.provider ? PROVIDER_NAME[receipt.provider] : 'account'} first, then share the receipt again.</Txt>
                 <Button label="Add an account" onPress={() => router.push('/account/new')} />
               </>
+            ) : similar ? (
+              <SimilarPayment
+                similar={similar}
+                busy={busy}
+                onSame={() => void save(item, { sameAs: similar.id })}
+                onSeparate={() => void save(item, 'separate')}
+              />
             ) : (
               <>
-                <Field
-                  label="Paid to / for"
-                  value={item.title}
-                  onChangeText={(title) => patch(item.key, { title })}
-                  placeholder={`e.g. ${providerName} payment`}
-                  testID={`receipt-title-${item.key}`}
-                />
-                <SectionHead title="Account" />
-                <AccountPicker
-                  label="Account"
-                  accounts={accounts}
-                  institutions={q.data.institutions}
-                  value={item.accountId}
-                  onChange={(accountId) => patch(item.key, { accountId })}
-                />
-                <SectionHead title="Category" />
-                <CategoryPicker
-                  categories={[...q.data.categories.values()]}
-                  kind="expense"
-                  value={item.categoryId}
-                  onChange={(categoryId) => patch(item.key, { categoryId: categoryId === item.categoryId ? null : categoryId })}
-                />
-                {item.error ? (
-                  <Txt variant="body" tone="danger" accessibilityRole="alert">{item.error}</Txt>
-                ) : null}
-                <View style={styles.save}>
-                  <Button
-                    label="Save expense"
-                    onPress={() => void save(item)}
-                    busy={busyKey === item.key}
-                    disabled={!item.accountId}
-                    stretch
-                    testID={`receipt-save-${item.key}`}
-                  />
+                <View style={styles.choices} accessibilityRole="radiogroup">
+                  <Chip label="Money out" selected={direction === 'debit'} onPress={() => choose(item, 'debit')} testID={`${item.key}-out`} />
+                  <Chip label="Money in" selected={direction === 'credit'} onPress={() => choose(item, 'credit')} testID={`${item.key}-in`} />
                 </View>
+                {direction === null ? (
+                  <Txt variant="caption" tone="inkSoft">
+                    {`${receipt.payer.name ?? 'Unknown'} → ${receipt.payee.name ?? 'Unknown'}. Save your full number under Phones and SIMs and Kharcha will know next time.`}
+                  </Txt>
+                ) : (
+                  <>
+                    <Field
+                      label={direction === 'debit' ? 'Paid to' : 'Received from'}
+                      value={item.counterparty}
+                      onChangeText={(counterparty) => patch(item.key, (i) => ({ ...i, counterparty }))}
+                      testID={`${item.key}-counterparty`}
+                    />
+                    <SectionHead title="Account" />
+                    <AccountPicker
+                      label="Account"
+                      accounts={accounts}
+                      institutions={q.data.institutions}
+                      value={item.accountId}
+                      onChange={(accountId: Id | null) => patch(item.key, (i) => ({ ...i, accountId }))}
+                    />
+                    <SectionHead title="Category" />
+                    <CategoryPicker
+                      categories={[...q.data.categories.values()]}
+                      kind={direction === 'debit' ? 'expense' : 'income'}
+                      value={item.categoryId}
+                      onChange={(id: Id | null) => patch(item.key, (i) => ({ ...i, categoryId: id === i.categoryId ? null : id }))}
+                    />
+                    <Button label="Save" onPress={() => void save(item)} busy={busy} disabled={!item.accountId} stretch testID={`${item.key}-save`} />
+                  </>
+                )}
+                {item.error ? <Txt variant="body" tone="danger" accessibilityRole="alert">{item.error}</Txt> : null}
               </>
             )}
           </Card>
         );
       })}
-      <View style={styles.save}>
+      <View style={styles.done}>
         <Button kind="quiet" label="Done" onPress={() => router.back()} stretch />
       </View>
     </Screen>
   );
 }
 
+function SimilarPayment({ similar, busy, onSame, onSeparate }: {
+  similar: Transaction; busy: boolean; onSame: () => void; onSeparate: () => void;
+}) {
+  return (
+    <>
+      <Txt variant="bodyStrong" accessibilityRole="alert">Is this the same payment?</Txt>
+      <Txt variant="body" tone="inkSoft">
+        {`Kharcha already has ${formatMinor(similar.amountMinor)}${similar.counterparty ? ` · ${similar.counterparty}` : ''}, ${shortDate(similar.occurredAt)} · ${clockTime(similar.occurredAt)}.`}
+      </Txt>
+      <Button label="Same payment" onPress={onSame} busy={busy} stretch testID="receipt-same" />
+      <Button kind="secondary" label="Save as a separate payment" onPress={onSeparate} disabled={busy} testID="receipt-separate" />
+    </>
+  );
+}
+
 const styles = StyleSheet.create({
   card: { marginTop: space.md, gap: space.sm },
-  save: { marginTop: space.md },
+  choices: { flexDirection: 'row', gap: space.sm },
+  done: { marginTop: space.md },
 });
