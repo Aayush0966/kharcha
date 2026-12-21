@@ -29,7 +29,7 @@ const SAME_PAYMENT = 10 * MINUTE;
 const MAYBE_SAME_PAYMENT = 30 * MINUTE;
 const MAX_TEXT = 20_000;
 
-export type ReceiptSource = 'pdf' | 'text';
+export type ReceiptSource = 'pdf' | 'image' | 'text';
 
 export interface PreparedReceipt {
   sourceId: Id;
@@ -126,7 +126,8 @@ export async function prepareReceipt(
     counterparty: direction ? receiptCounterparty(receipt, direction) ?? '' : '',
     categoryId: direction ? receiptCategory(receipt, direction) : null,
     duplicate,
-    auto: !duplicate && canAutoSaveReceipt(receipt, direction, matching.length),
+    // A digit can be misread on a picture, so the user always checks it.
+    auto: !duplicate && source !== 'image' && canAutoSaveReceipt(receipt, direction, matching.length),
   };
 }
 
