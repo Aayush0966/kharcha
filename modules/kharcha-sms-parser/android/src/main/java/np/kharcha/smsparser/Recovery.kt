@@ -77,6 +77,7 @@ internal object Recovery {
       } finally {
         scanning = false
         SmsPipeline.notifyPending()
+        SmsPipeline.tellWidgets(ctx)
         SmsPipeline.notifyListenerState()
         done()
       }
