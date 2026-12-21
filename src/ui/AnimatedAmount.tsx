@@ -3,6 +3,7 @@ import { StyleSheet, TextInput, useWindowDimensions, View, type TextStyle } from
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { formatMinor, type Minor } from '../domain/money';
+import { MASKED_AMOUNT, useAmountVisibility } from '../state/amountVisibility';
 import { inkTransition } from '../theme/transition';
 import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
@@ -52,6 +53,7 @@ export function AnimatedAmount({
 }) {
   const { palette, look } = useTheme();
   const m = useMotion();
+  const { masked } = useAmountVisibility();
   const [width, setWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
   const shown = useSharedValue<number>(value);
@@ -70,6 +72,13 @@ export function AnimatedAmount({
   // TextInput cannot auto-fit. Reserve space for every digit and let native
   // Text size longer totals, including the fractional part, without clipping.
   const size = Math.min(base.fontSize ?? 44, Math.floor(width / (exact.length * 0.65 * fontScale)));
+  if (masked) {
+    return (
+      <Txt variant={variant} color={color} numberOfLines={1} accessibilityLabel="Amount hidden" testID={testID}>
+        {MASKED_AMOUNT}
+      </Txt>
+    );
+  }
   return (
     <View onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {size >= 24 && !m.reduced ? (

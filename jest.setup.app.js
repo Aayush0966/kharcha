@@ -4,7 +4,7 @@
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   Easing: jest.requireActual('react-native').Easing,
-  default: { createAnimatedComponent: (component) => component },
+  default: { View: jest.requireActual('react-native').View, Text: jest.requireActual('react-native').Text, createAnimatedComponent: (component) => component },
 }));
 
 // Haptics have no meaning in tests.

@@ -5,7 +5,7 @@
  * separately rather than inverted (twelve palettes in all; see themes.ts for the
  * families' names, typography and shape). Every palette defines the same
  * semantic roles: surfaces, ink, rules, interaction, money flows, navigation,
- * charts, illustration colours and the money-stack material.
+ * charts and illustration colours.
  *
  * Components never use raw hex.
  * Contrast of every text role against `paper`, `raised` and `sunk` is checked
@@ -71,11 +71,6 @@ export interface Palette {
   artAccent: string;
   artMetal: string;
   artShadow: string;
-  /** Money-stack material and its 3D lighting. */
-  noteLight: string;
-  noteShadow: string;
-  noteEdge: string;
-  floor: string;
 }
 
 export const palettes: Record<SchemeName, Palette> = {
@@ -114,10 +109,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#075C56',
     artMetal: '#B8894A',
     artShadow: '#0F172A',
-    noteLight: '#FFFFFF',
-    noteShadow: '#0F172A',
-    noteEdge: '#E2E8F0',
-    floor: '#E1E7DE',
   },
   night: {
     paper: '#101E19',
@@ -153,10 +144,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#8FE6CF',
     artMetal: '#B8894A',
     artShadow: '#000000',
-    noteLight: '#232733',
-    noteShadow: '#000000',
-    noteEdge: '#2C3240',
-    floor: '#13151A',
   },
   // -- Editorial: warm paper, forest green, serif ---------------------------------
   ivory: {
@@ -193,10 +180,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#1E5A43',
     artMetal: '#B8894A',
     artShadow: '#1F2A22',
-    noteLight: '#FFFDF7',
-    noteShadow: '#1F2A22',
-    noteEdge: '#E6E0CF',
-    floor: '#E4DED0',
   },
   graphite: {
     paper: '#121413',
@@ -232,10 +215,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#8CC7A6',
     artMetal: '#C9A266',
     artShadow: '#000000',
-    noteLight: '#2A2E2B',
-    noteShadow: '#000000',
-    noteEdge: '#38403A',
-    floor: '#1C201E',
   },
 
   // -- Atelier: porcelain, ink, one vermilion seal; sans, sharp corners -----------
@@ -273,10 +252,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#B23A2A',
     artMetal: '#9A9A94',
     artShadow: '#111111',
-    noteLight: '#FFFFFF',
-    noteShadow: '#111111',
-    noteEdge: '#E4E4E0',
-    floor: '#E8E8E5',
   },
   midnight: {
     paper: '#0F1012',
@@ -312,10 +287,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#E0705B',
     artMetal: '#8E8E88',
     artShadow: '#000000',
-    noteLight: '#232428',
-    noteShadow: '#000000',
-    noteEdge: '#34353A',
-    floor: '#1A1B1E',
   },
 
   // -- Botanical: sage, linen, moss; serif, soft corners ---------------------------
@@ -353,10 +324,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#5E8A43',
     artMetal: '#B08A4E',
     artShadow: '#1F2B1F',
-    noteLight: '#FBFCF7',
-    noteShadow: '#1F2B1F',
-    noteEdge: '#DDE3D2',
-    floor: '#E0E5D6',
   },
   forest: {
     paper: '#0F1611',
@@ -392,10 +359,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#A6CB86',
     artMetal: '#C6A466',
     artShadow: '#000000',
-    noteLight: '#1F2B22',
-    noteShadow: '#000000',
-    noteEdge: '#2F3E32',
-    floor: '#18221B',
   },
 
   // -- Terracotta: sandstone, fired clay; serif, tactile corners -------------------
@@ -433,10 +396,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#963A1D',
     artMetal: '#B5803E',
     artShadow: '#2A1C15',
-    noteLight: '#FFF9F1',
-    noteShadow: '#2A1C15',
-    noteEdge: '#E9DAC6',
-    floor: '#E6D8C5',
   },
   ember: {
     paper: '#18110E',
@@ -472,10 +431,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#EE8F5F',
     artMetal: '#D09A55',
     artShadow: '#000000',
-    noteLight: '#2C211C',
-    noteShadow: '#000000',
-    noteEdge: '#3D2E26',
-    floor: '#221914',
   },
 
   // -- Modernist: arctic white, cobalt, navy; sans, crisp ---------------------------
@@ -513,10 +468,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#1D4ED8',
     artMetal: '#A3AEBD',
     artShadow: '#0A1020',
-    noteLight: '#FFFFFF',
-    noteShadow: '#0A1020',
-    noteEdge: '#E3E8EF',
-    floor: '#E9EEF3',
   },
   navy: {
     paper: '#0A1324',
@@ -552,10 +503,6 @@ export const palettes: Record<SchemeName, Palette> = {
     artAccent: '#7AA2FF',
     artMetal: '#9FB0CA',
     artShadow: '#000000',
-    noteLight: '#16233D',
-    noteShadow: '#000000',
-    noteEdge: '#233352',
-    floor: '#0F1A2E',
   },
 };
 
@@ -579,7 +526,7 @@ export const radius = {
   none: 0,
   sm: 4,
   md: 8,
-  /** Only for chips and the stack-view toggle. */
+  /** Only for chips. */
   pill: 999,
 } as const;
 
@@ -601,8 +548,8 @@ export const motion = {
   /** Theme change wash. */
   screen: 180,
   layout: 360,
-  /** Money stacks rising or resizing. */
-  stack: 600,
+  /** Illustrations drawing themselves in. */
+  draw: 600,
   focal: 680,
   /** cubic-bezier(0.16, 1, 0.3, 1): confident deceleration, no bounce. */
   easeOut: [0.16, 1, 0.3, 1] as const,

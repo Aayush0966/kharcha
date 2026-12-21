@@ -10,6 +10,7 @@ import { useMonth } from '../../state/useMonth';
 import { loadAccount } from '../../features/loaders';
 import { phoneLabel } from '../../features/phones/PhoneEditor';
 import { linkPhone, setAccountArchived, updateAccount } from '../../services/manage';
+import { useMoney } from '../../state/amountVisibility';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
 import { useTheme } from '../../theme/ThemeProvider';
 import { space } from '../../theme/tokens';
@@ -36,6 +37,7 @@ export default function AccountScreen() {
   const { palette } = useTheme();
   const act = useLedgerAction();
   const snack = useSnack();
+  const money = useMoney();
   const { now, period } = useMonth();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
@@ -103,7 +105,7 @@ export default function AccountScreen() {
       </Txt>
       <Highlight watch={d.balance} style={styles.balance}>
         <Txt variant="display" testID="account-balance">
-          {formatMinor(d.balance)}
+          {money(d.balance)}
         </Txt>
         <Txt variant="caption" tone="inkMuted">
           Opening balance plus everything recorded here
@@ -126,7 +128,7 @@ export default function AccountScreen() {
           <SectionHead title="Details" />
           <Fact term="Type" value={KIND_NAME[a.kind]} />
           <Fact term="Institution" value={inst?.name ?? 'Not set'} />
-          <Fact term={a.openingBalanceAt === null ? "Opening" : `Opening · ${formatLocalDate(a.openingBalanceAt)}`} value={formatMinor(a.openingBalanceMinor)} mono />
+          <Fact term={a.openingBalanceAt === null ? "Opening" : `Opening · ${formatLocalDate(a.openingBalanceAt)}`} value={money(a.openingBalanceMinor)} mono />
         </>
       )}
 

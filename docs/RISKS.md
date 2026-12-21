@@ -7,9 +7,8 @@
 | Kotlin parser core | **Tested**: 24 JVM tests, including all 34 synthetic fixtures and the golden contract file. |
 | TypeScript | Strict typecheck and lint pass. |
 | TypeScript engine | The Bank → eSewa → merchant reconciliation has a test (`src/engine/__tests__/bank-to-wallet.test.ts`). Other engine paths have no tests. |
-| Phase 2 services, geometry, theme | Some unit tests were written early in Phase 2: `src/services/__tests__`, `src/visual/__tests__`, `src/theme/__tests__` and `src/ui/__tests__`. Test writing then stopped at the user's request, and the final versions of these were not run. |
+| Phase 2 services, geometry, theme | Some unit tests were written early in Phase 2: `src/services/__tests__`, `src/theme/__tests__` and `src/ui/__tests__`. Test writing then stopped at the user's request, and the final versions of these were not run. |
 | Phase 2 screens and interactions | **No tests by decision.** No screen, navigation or gesture test exists. |
-| Money stacks on device | Projection benchmarked in Node only. Hermes speed, SVG drawing cost and gesture feel are unmeasured. |
 | Fonts and Devanagari | Font files are bundled through deep imports. Real rendering, including Devanagari shaping in Noto Sans Devanagari, has not been seen on a screen. |
 | Android module (`KharchaSmsParserModule.kt`, `KeystoreFingerprinter.kt`) | **Not compiled.** No `expo prebuild` or Gradle Android build has run. |
 | SQLCipher open path, SecureStore key, migrations on device | **Not run on a device.** Includes the raw-key `PRAGMA key = "x'…'"` form. |
@@ -17,7 +16,7 @@
 | Production `INTERNET` block | Not checked against a release build. |
 
 Before Phase 3, at minimum: one development build on a device, a pass over both themes
-with TalkBack on, and a check of money-stack performance on a low-end Android phone.
+with TalkBack on.
 
 ## Parser
 

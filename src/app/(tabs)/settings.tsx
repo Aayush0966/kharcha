@@ -1,12 +1,13 @@
 import Constants from 'expo-constants';
 import { AppLogButton } from '../../diagnostics/AppLogButton';
 import { router } from 'expo-router';
-import { Alert, Linking, StyleSheet, View } from 'react-native';
+import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 
 import { loadSettings } from '../../features/loaders';
 import { NOTIFICATION_STATE_LABEL } from '../../permissions/notificationAccess';
 import type { SmsAccessState } from '../../permissions/smsAccess';
 import type { Appearance } from '../../services/manage';
+import { useAmountVisibility } from '../../state/amountVisibility';
 import { useLedger } from '../../state/LedgerProvider';
 import { useNotificationTracking } from '../../state/NotificationProvider';
 import { useSms } from '../../state/SmsProvider';
@@ -20,6 +21,7 @@ import { Fact } from '../../ui/Facts';
 import { Icon } from '../../ui/Icon';
 import { Rule, SectionHead } from '../../ui/Rule';
 import { Spot } from '../../ui/Postcard';
+import { useSnack } from '../../ui/Snackbar';
 import { PageTitle, Screen } from '../../ui/Screen';
 import { LoadingRows } from '../../ui/States';
 import { Tap } from '../../ui/Tap';
@@ -74,6 +76,30 @@ function ThemeRow() {
       </View>
       <Icon name="chevron" size={20} color={palette.inkMuted} />
     </Tap>
+  );
+}
+
+/** The same app-wide switch as the eye on Overview and Accounts. */
+function HideAmountsRow() {
+  const { palette } = useTheme();
+  const { hidden, setHidden } = useAmountVisibility();
+  const snack = useSnack();
+  return (
+    <View style={styles.option}>
+      <Icon name={hidden ? 'lock' : 'eye'} color={palette.accent} />
+      <View style={styles.flex}>
+        <Txt variant="body">Hide amounts</Txt>
+        <Txt variant="caption" tone="inkMuted">Everywhere except Activity</Txt>
+      </View>
+      <Switch
+        value={hidden}
+        accessibilityLabel="Hide amounts everywhere except Activity"
+        onValueChange={(v) => void setHidden(v).catch(() => snack('Could not save that choice'))}
+        trackColor={{ true: palette.accent, false: palette.ruleStrong }}
+        thumbColor={palette.raised}
+        testID="hide-amounts-switch"
+      />
+    </View>
   );
 }
 
@@ -154,6 +180,8 @@ export default function SettingsScreen() {
           <SectionHead title="Personalize" />
           <Card>
           <ThemeRow />
+          <Rule />
+          <HideAmountsRow />
           <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/accounts')} pressTint pressScale={1} style={styles.option}>
             <Spot subject="bank" />
