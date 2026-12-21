@@ -13,6 +13,9 @@ import { minor, type Minor } from '../domain/money';
  */
 export const SANITIZED_EVENT_SCHEMA_VERSION = 2;
 
+/** Must equal MAX_LABEL in Extractors.kt. A shorter limit here silently drops alerts with long remarks. */
+export const MAX_COUNTERPARTY = 120;
+
 export interface SanitizedSmsEvent {
   schemaVersion: 1 | 2;
   parserVersion: string;
@@ -36,7 +39,7 @@ export interface SanitizedSmsEvent {
   reference?: string | null;
   recipientPhone?: string | null;
   recipientFingerprint?: string | null;
-  /** Merchant or counterparty label; digit runs masked; max 40 chars. */
+  /** Merchant or counterparty label; phone and account numbers masked. */
   counterparty: string | null;
   /** Last 4 digits of the counterparty phone/wallet number, if the message had one. */
   counterpartyHint?: string | null;
@@ -155,7 +158,7 @@ export function parseSanitizedEvent(input: unknown): SanitizedSmsEvent {
     reference: optStr(o, 'reference', 64, /^(?=.*\d)[A-Za-z0-9][A-Za-z0-9_/-]{2,62}[A-Za-z0-9]$/),
     recipientPhone: optStr(o, 'recipientPhone', 10, /^9[678]\d{8}$/),
     recipientFingerprint: optStr(o, 'recipientFingerprint', 64, HEX64),
-    counterparty: optStr(o, 'counterparty', 40),
+    counterparty: optStr(o, 'counterparty', MAX_COUNTERPARTY),
     counterpartyHint: optStr(o, 'counterpartyHint', 4, /^\d{4}$/),
     channel,
     confidence: int(o, 'confidence', 0, 100),
