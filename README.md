@@ -10,7 +10,8 @@ build does not even ask for internet access.
 - **Records payments for you** from bank SMS and from bank and wallet
   notifications. The same payment seen twice is counted once.
 - **Takes shared receipts.** Share a PDF from eSewa or Khalti and it is saved,
-  or matched to the alert already recorded.
+  or matched to the alert already recorded. A screenshot is read on the phone
+  and shown to you to check first.
 - **Knows transfers from spending.** Loading your wallet from your bank is not
   an expense.
 - **Imports statements** from PDF or CSV and exports to CSV.

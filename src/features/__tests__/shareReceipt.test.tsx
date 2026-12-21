@@ -17,7 +17,11 @@ import { SnackbarProvider } from '../../ui/Snackbar';
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
 jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
 const mockExtractPdf = jest.fn();
-jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: { extractText: (...args: unknown[]) => mockExtractPdf(...args) } }));
+const mockExtractImage = jest.fn();
+jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: {
+  extractText: (...args: unknown[]) => mockExtractPdf(...args),
+  extractImageText: (...args: unknown[]) => mockExtractImage(...args),
+} }));
 jest.mock('../../import/deviceFiles', () => ({ discardCached: jest.fn() }));
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('react-native-reanimated', () => {
@@ -48,10 +52,7 @@ beforeEach(async () => {
   await bankAndWallet(ctx);
 });
 
-test('a wallet transfer asks which way the money went, then saves it as received', async () => {
-  mockExtractPdf.mockResolvedValueOnce({ text: TRANSFER, pages: 1 });
-  setPendingSharedReceipt({ uris: ['file:///cache/shared-receipts/a.pdf'], text: null, mimeType: 'application/pdf' });
-  await render(
+const show = () => render(
     <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
       <ThemeProvider>
         <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
@@ -60,6 +61,11 @@ test('a wallet transfer asks which way the money went, then saves it as received
       </ThemeProvider>
     </SafeAreaProvider>,
   );
+
+test('a wallet transfer asks which way the money went, then saves it as received', async () => {
+  mockExtractPdf.mockResolvedValueOnce({ text: TRANSFER, pages: 1 });
+  setPendingSharedReceipt({ uris: ['file:///cache/shared-receipts/a.pdf'], images: [], text: null });
+  await show();
   expect(await screen.findByText(/Example Sender → Example Receiver/)).toBeTruthy();
   expect(screen.queryByTestId('receipt-0-save')).toBeNull();
   expect(discardCached).toHaveBeenCalledWith('file:///cache/shared-receipts/a.pdf');
@@ -73,4 +79,23 @@ test('a wallet transfer asks which way the money went, then saves it as received
     expect.objectContaining({ direction: 'credit', flow: 'income', amountMinor: 10_000, counterparty: 'Example Sender' }),
   ]);
   expect(router.push).not.toHaveBeenCalled();
+});
+
+test('a complete screenshot is filled in but never saved without a check', async () => {
+  const at = (row: number, left: number, text: string) => ({ text, left, right: left + 300, top: row * 60, bottom: row * 60 + 30 });
+  mockExtractImage.mockResolvedValueOnce([
+    at(0, 40, 'Khalti'), at(1, 40, 'Transaction Successful'),
+    at(2, 500, 'Rs. 250.00'), at(2, 40, 'Amount'),
+    at(3, 40, 'Transaction ID'), at(3, 500, 'Demo123456789'),
+    at(4, 40, 'Date'), at(4, 500, '2026-12-20 09:55 AM'),
+    at(5, 40, 'Transaction Type'), at(5, 500, 'Scan and Pay'),
+    at(6, 40, 'Merchant Name'), at(7, 40, 'Demo Fuel Center'),
+  ]);
+  setPendingSharedReceipt({ uris: [], images: ['file:///cache/shared-receipts/b'], text: null });
+  await show();
+  expect(await screen.findByText('Rs 250')).toBeTruthy();
+  expect(screen.getByTestId('receipt-0-counterparty').props.value).toBe('Demo Fuel Center');
+  expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
+  expect(discardCached).toHaveBeenCalledWith('file:///cache/shared-receipts/b');
+  expect(await ctx.db.first('SELECT source FROM receipt_sources')).toEqual({ source: 'image' });
 });
