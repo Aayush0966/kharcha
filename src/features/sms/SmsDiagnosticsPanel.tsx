@@ -3,7 +3,8 @@ import { Alert } from 'react-native';
 import type { NativeSmsDiagnostics } from '../../../modules/kharcha-sms-parser';
 import { fileSystem, shareSheet } from '../../import/deviceFiles';
 import { clearNativeSmsDiagnostics, exportNativeRawCaptures, getNativePermissionSnapshot, getNativeSmsDiagnostics } from '../../parser/native';
-import { rawCaptureExportFile } from '../../services/rawCaptureExport';
+import { loadLearningData, rawCaptureExportFile } from '../../services/rawCaptureExport';
+import { useLedger } from '../../state/LedgerProvider';
 import { useSnack } from '../../ui/Snackbar';
 import { useSms } from '../../state/SmsProvider';
 import { Button } from '../../ui/Button';
@@ -26,6 +27,7 @@ function time(value?: number) {
 
 export function SmsDiagnosticsPanel() {
   const { tracking } = useSms();
+  const { ctx } = useLedger();
   const snack = useSnack();
   const snapshot = getNativePermissionSnapshot();
   const [open, setOpen] = useState(false);
@@ -52,7 +54,7 @@ export function SmsDiagnosticsPanel() {
     try {
       const json = await exportNativeRawCaptures();
       if (json == null) return snack('Raw capture export needs a newer build of the app.');
-      const file = rawCaptureExportFile(json, Date.now());
+      const file = rawCaptureExportFile(json, await loadLearningData(ctx.db), Date.now());
       if (!file.count) return snack('No raw captures saved yet.');
       const { File, Paths } = await fileSystem();
       const sharing = await shareSheet();
@@ -75,7 +77,7 @@ export function SmsDiagnosticsPanel() {
 
   const confirmExportRaw = () => Alert.alert(
     'Export raw captures?',
-    'This file contains the full text of every saved bank SMS and app notification, with senders, times and parsed results. Anyone with the file can read your financial alerts. Share it only with someone you trust.',
+    'This file contains the full text of every saved bank SMS, app notification and shared receipt, with your corrections. Anyone with the file can read your financial alerts. Share it only with someone you trust.',
     [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Export', style: 'destructive', onPress: () => void exportRaw() },
@@ -108,7 +110,7 @@ export function SmsDiagnosticsPanel() {
           ) : null}
           <Button kind="secondary" label="Refresh diagnostics" disabled={busy} onPress={() => void refresh()} />
           <Button kind="secondary" label="Export raw captures" disabled={busy} onPress={confirmExportRaw} testID="export-raw-captures" />
-          <Txt variant="caption" tone="inkMuted">Full saved SMS and notification text as JSON, for improving the parser. Sensitive: share carefully.</Txt>
+          <Txt variant="caption" tone="inkMuted">Saved SMS, notification and receipt text with your corrections, as JSON, for improving the parser. Sensitive: share carefully.</Txt>
           {data ? <Button kind="quiet" label="Clear diagnostics only" disabled={busy} onPress={() => void refresh(true)} /> : null}
         </>
       ) : null}

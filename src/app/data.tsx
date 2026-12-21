@@ -9,7 +9,7 @@ import { formatMinor, minor, sumMinor } from '../domain/money';
 import { formatLocalDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
 import { accountLabel } from '../features/present';
-import { documentPicker, fileSystem, shareSheet } from '../import/deviceFiles';
+import { discardCached, documentPicker, fileSystem, shareSheet } from '../import/deviceFiles';
 import { parseStatementCsv, readStatementBalances, rowsFromStatementText, type CsvAccountBalance, type ImportRow, type StatementBalances } from '../import/statement';
 import { exportCsv, commitStatement, matchStatement, type StatementMatch } from '../services/importExport';
 import { useLedger } from '../state/LedgerProvider';
@@ -46,15 +46,6 @@ const NEEDS_BUILD = 'Import and export need a newer build of the app.';
 
 function errorCode(e: unknown): string | undefined {
   return typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : undefined;
-}
-
-/** The picked copy lives in the app cache; it is deleted as soon as it has been read. */
-function discard(uri: string) {
-  fileSystem()
-    .then(({ File, Paths }) => {
-      if (uri.startsWith(Paths.cache.uri.replace(/\/$/, '') + '/')) new File(uri).delete();
-    })
-    .catch(() => undefined); // Already gone.
 }
 
 const selectable = (match?: StatementMatch) => !match;
@@ -125,7 +116,7 @@ export default function DataScreen() {
   const [mode, setMode] = useState<'import' | 'export'>('import');
   const pendingFile = useRef<string | null>(null);
   useEffect(() => () => {
-    if (pendingFile.current) discard(pendingFile.current);
+    if (pendingFile.current) discardCached(pendingFile.current);
   }, []);
   const [step, setStep] = useState<Step>({ kind: 'idle' });
   const [password, setPassword] = useState('');
@@ -153,7 +144,7 @@ export default function DataScreen() {
           await file.write(csv);
           await sharing.shareAsync(file.uri, { mimeType: 'text/csv', dialogTitle: 'Export transactions' });
         } finally {
-          discard(file.uri);
+          discardCached(file.uri);
         }
       }
     } catch (e) {
@@ -181,7 +172,7 @@ export default function DataScreen() {
 
   const readPdf = async (uri: string, name: string, pw: string | null) => {
     if (!PdfText) {
-      discard(uri);
+      discardCached(uri);
       setStep({ kind: 'idle' });
       snack('PDF import needs a newer build of the app.');
       return;
@@ -191,7 +182,7 @@ export default function DataScreen() {
     try {
       const { text, pages } = await PdfText.extractText(uri, pw);
       if (pages > 200) throw new Error('Split the PDF into files of 200 pages or fewer.');
-      discard(uri);
+      discardCached(uri);
       setPassword('');
       await showRows(name, rowsFromStatementText(text), 0, readStatementBalances(text), { text, pages });
     } catch (e) {
@@ -199,7 +190,7 @@ export default function DataScreen() {
         setStep({ kind: 'password', uri, name, wrong: pw !== null });
         return;
       }
-      discard(uri);
+      discardCached(uri);
       setStep({ kind: 'idle' });
       noteAppEvent('pdf_read_failed');
       snack(e instanceof Error ? e.message : 'Could not read that PDF.');
@@ -238,11 +229,11 @@ export default function DataScreen() {
       const file = new File(uri);
       if (file.size > 5 * 1024 * 1024) throw new Error('Split the CSV into files under 5 MB.');
       const text = await file.text();
-      discard(uri);
+      discardCached(uri);
       const parsed = parseStatementCsv(text);
       await showRows(name, parsed.rows, parsed.skipped, undefined, undefined, parsed.accounts);
     } catch (e) {
-      discard(uri);
+      discardCached(uri);
       setStep({ kind: 'idle' });
       noteAppEvent('csv_read_failed');
       snack(e instanceof Error ? e.message : 'Could not read that file.');
@@ -488,7 +479,7 @@ export default function DataScreen() {
             <Field label="PDF password" value={password} onChangeText={setPassword} secureTextEntry autoCapitalize="none"
               error={step.wrong ? 'That password did not open the PDF.' : null} hint="Used on this phone only. The password is never saved." />
             <Button label="Open" disabled={!password} onPress={() => void readPdf(step.uri, step.name, password)} />
-            <Button kind="quiet" label="Cancel" onPress={() => { discard(step.uri); setPassword(''); setStep({ kind: 'idle' }); }} />
+            <Button kind="quiet" label="Cancel" onPress={() => { discardCached(step.uri); setPassword(''); setStep({ kind: 'idle' }); }} />
           </Card>
         ) : <LoadingRows rows={3} />}
     </Screen>
