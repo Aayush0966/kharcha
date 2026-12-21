@@ -369,6 +369,21 @@ export const MIGRATIONS: readonly Migration[] = [
       )`);
     },
   },
+  {
+    version: 13,
+    name: 'shared_receipts',
+    async up(tx) {
+      // One row per receipt shared into Kharcha, keyed by its reference
+      // code: sharing the same receipt twice must not add it twice. Only
+      // the code and the transaction it became are kept, never receipt text.
+      await tx.exec(`CREATE TABLE shared_receipts (
+        reference TEXT PRIMARY KEY,
+        provider TEXT,
+        transaction_id TEXT NOT NULL REFERENCES transactions(id),
+        created_at INTEGER NOT NULL
+      )`);
+    },
+  },
 ];
 
 export class MigrationError extends Error {
