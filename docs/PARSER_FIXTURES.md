@@ -1,34 +1,20 @@
-# Supported parser fixtures
+# Test messages for the general rules
 
 **Every message in `fixtures/sms/synthetic-v1.json` is synthetic.** The Kharcha
-project wrote them to exercise the generic keyword parser. None is copied from,
-or claimed to match, the SMS format of any real bank, wallet or payment
-network. Senders use the fictional `SYN-` prefix; names, account numbers and
-references are invented.
+project wrote them to test the generic keyword rules, which read a message
+when no bank layout matches. Senders use the fictional `SYN-` prefix; names,
+account numbers and references are invented.
 
-## What "supported" means in Phase 1
+Real bank layouts and their samples live in `banks/` instead
+([ADDING_A_BANK.md](ADDING_A_BANK.md)).
 
-- The parser ships **only generic templates** (`generic.*@1`), keyword rules
-  written for this project. They match on wording such as *debited*,
-  *credited*, *payment … successful*, *loaded*, *refund*, *reversed*, and
-  Nepali words such as *डेबिट*, *जम्मा*, *भुक्तानी*, *फिर्ता*.
-- **No institution template ships.** `TemplateRegistry` refuses an institution
-  template unless it is marked `verified` and lists at least one sender ID.
-  Institution profiles in `src/institutions/profiles.ts` all have empty
-  `senderIds` and `senderIdStatus: 'unverified'`.
+## The general rules
+
+- They match on wording such as *debited*, *credited*, *payment … successful*,
+  *loaded*, *refund*, *reversed*, and Nepali words such as *डेबिट*, *जम्मा*,
+  *भुक्तानी*, *फिर्ता*.
 - An amount is money only with a currency marker (`NPR`, `Rs`, `Rs.`, `NRs`,
   `रु`, `रू`, or a trailing `NPR`). Bare numbers are ignored.
-
-## How to add an institution template (later phases)
-
-1. Get the format from a primary source: the institution's own documentation,
-   or a message the user owns and explicitly confirms in the app. Do not use
-   screenshots from forums or guesses.
-2. Record the evidence (source, date) in the template's PR.
-3. Add the template with `institutionId`, `senders`, `verified = true`, and a
-   new `version`; never edit a shipped version.
-4. Add fixtures for it. Fixtures based on a real message must be rewritten with
-   invented names, numbers and references before they enter the repo.
 
 ## Contract between Kotlin and TypeScript
 

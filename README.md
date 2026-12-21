@@ -26,8 +26,8 @@ build does not even ask for internet access.
 | eSewa | | Yes | Yes |
 | Khalti | | Yes | Yes |
 
-Alert formats are read by general rules and are still marked provisional.
-To add a bank, see [Adding a bank](docs/ADDING_A_BANK.md).
+**Is your bank missing?** Adding one takes a single JSON file and no app code:
+see [Adding a bank](docs/ADDING_A_BANK.md).
 
 ## Develop
 
@@ -38,6 +38,7 @@ Kharcha: it has no SQLCipher and no native parser.
 pnpm install --frozen-lockfile
 pnpm run android     # development build on a device or emulator
 pnpm start           # Metro for that build
+pnpm run banks       # check banks/*.json and update the generated files
 pnpm run verify      # types, lint, app tests and Kotlin parser tests
 ```
 
@@ -50,3 +51,7 @@ Built with Expo SDK 58, React Native, TypeScript, SQLCipher and Kotlin.
 - [Known limits](docs/RISKS.md)
 - [Android releases](docs/ANDROID_RELEASES.md)
 - [Contributing](CONTRIBUTING.md)
+
+## License
+
+[MIT](LICENSE)

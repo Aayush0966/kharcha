@@ -1,0 +1,13 @@
+{
+  "$schema": "./schema.json",
+  "id": "khalti",
+  "name": "Khalti",
+  "type": "wallet",
+  "aliases": ["khalti"],
+  "apps": [
+    {
+      "package": "com.khalti",
+      "source": "Google Play listing, via store trackers, checked 2026-12-12"
+    }
+  ]
+}

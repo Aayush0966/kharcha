@@ -157,38 +157,41 @@ class ParserUnitTest {
         assertEquals(BridgeMapper.KEYS, BridgeMapper.toMap(e).keys.toList())
     }
 
-    // -- Templates ---------------------------------------------------------------
+    // -- Bank layouts --------------------------------------------------------------
 
-    private fun institutionTemplate(version: Int, verified: Boolean = true, senders: Set<String> = setOf("SYN-VERIFIED")) =
-        SmsTemplate(
-            id = "syn-institution.debit", version = version, institutionId = "syn", senders = senders,
-            priority = 1000, any = listOf(Regex("(?i)\\bwithdrawal\\b")), fixedDirection = Direction.DEBIT,
-            debitKind = EventKind.DEBIT, baseConfidence = 70, verified = verified,
-        )
+    private val layout = MessageFormat(
+        id = "syn.payment", kind = EventKind.PAYMENT, direction = Direction.DEBIT, channel = Channel.QR,
+        fields = listOf(Field.AMOUNT, Field.PAYEE), pattern = "^Payment of ([0-9][0-9,.]*) to (.{2,60}?) successful$",
+    )
+    private val withLayout = SmsParser(SoftwareHmacFingerprinter(key)) { if (it == "SYN-BANK") listOf(layout) else emptyList() }
+    private fun parseWithLayout(body: String, sender: String = "SYN-BANK") = withLayout.parse(RawSms(sender, body, 0))
 
     @Test
-    fun registryRejectsUnverifiedInstitutionTemplates() {
-        assertFailsWith<TemplateRegistryException> { TemplateRegistry(listOf(institutionTemplate(1, verified = false))) }
-        assertFailsWith<TemplateRegistryException> { TemplateRegistry(listOf(institutionTemplate(1, senders = emptySet()))) }
-        assertFailsWith<TemplateRegistryException> { TemplateRegistry(listOf(institutionTemplate(1), institutionTemplate(1))) }
+    fun aLayoutReadsOnlyItsOwnSender() {
+        val body = "Payment of 1,250.50 to Demo Shop successful"
+        val e = assertIs<ParseOutcome.Accepted>(parseWithLayout(body)).event
+        assertEquals("syn.payment", e.templateId)
+        assertEquals(125_050L, e.amountMinor)
+        assertEquals("Demo Shop", e.counterparty)
+        assertEquals(Channel.QR, e.channel)
+        // The same words from elsewhere have no currency, so they are not money.
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL), parseWithLayout(body, "SYN-OTHER"))
     }
 
     @Test
-    fun registryKeepsNewestVersionAndPrefersInstitutionTemplatesForTheirSender() {
-        val registry = TemplateRegistry(GenericTemplates.V1 + institutionTemplate(1) + institutionTemplate(2))
-        val forSender = registry.candidatesFor("SYN-VERIFIED")
-        assertEquals("syn-institution.debit@2", forSender.first().key)
-        assertEquals(1, forSender.count { it.id == "syn-institution.debit" })
-        assertTrue(registry.candidatesFor("SYN-OTHER").none { it.institutionId != null })
-
-        val p = SmsParser(registry, SoftwareHmacFingerprinter(key))
-        val e = (p.parse(RawSms("SYN-VERIFIED", "Withdrawal of NPR 50 completed successfully", 0)) as ParseOutcome.Accepted).event
-        assertEquals("syn-institution.debit", e.templateId)
-        assertEquals(2, e.templateVersion)
+    fun privacyGatesRunBeforeLayouts() {
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.OTP_OR_CREDENTIAL), parseWithLayout("Payment of 500 to OTP 123456 successful"))
     }
 
     @Test
-    fun noInstitutionTemplatesShipInPhaseOne() {
-        assertTrue(GenericTemplates.V1.all { it.institutionId == null && it.senders.isEmpty() && !it.verified })
+    fun anInvalidAmountOrUnknownLayoutFallsBackToTheGenericRules() {
+        assertEquals(ParseOutcome.Ignored(IgnoreReason.NOT_FINANCIAL), parseWithLayout("Payment of 1.005 to Demo Shop successful"))
+        val e = assertIs<ParseOutcome.Accepted>(parseWithLayout("NPR 10 debited from your A/C XX12")).event
+        assertEquals("generic.debit", e.templateId)
+    }
+
+    @Test
+    fun longMessagesNeverReachALayout() {
+        assertNull(layout.read("Payment of 5 to " + "a".repeat(600) + " successful"))
     }
 }
