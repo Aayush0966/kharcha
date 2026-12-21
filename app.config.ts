@@ -49,7 +49,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_PRODUCTION ? 'Kharcha' : 'Kharcha (dev)',
   slug: 'kharcha',
   scheme: 'kharcha',
-  version: '0.1.10',
+  version: '0.1.11',
   orientation: 'portrait',
   icon: './assets/kharcha-launcher.png',
   // Light and dark both exist; the native launch screen follows the system (or, from
@@ -58,7 +58,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   platforms: ['android'],
   android: {
     package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
-    versionCode: 11,
+    versionCode: 12,
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#FEF7E8',
@@ -91,6 +91,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // backup-exclusion rules are not needed.
     ['expo-secure-store', { configureAndroidBackup: false }],
     './plugins/withSmsIntake',
+    // Share a transaction receipt PDF/text from eSewa or Khalti into Kharcha.
+    './plugins/withShareReceipt',
   ],
   experiments: {
     typedRoutes: true,
