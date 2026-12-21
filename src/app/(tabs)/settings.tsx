@@ -183,6 +183,8 @@ export default function SettingsScreen() {
           <Rule />
           <HideAmountsRow />
           <Rule />
+          <Button kind="quiet" icon="home" label="Home screen widgets" onPress={() => router.push('/widgets')} testID="open-widgets" />
+          <Rule />
           <Tap accessibilityRole="button" onPress={() => router.push('/accounts')} pressTint pressScale={1} style={styles.option}>
             <Spot subject="bank" />
             <Txt variant="body" style={styles.flex}>

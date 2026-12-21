@@ -2,6 +2,7 @@ package np.kharcha.smsparser
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
@@ -59,6 +60,16 @@ internal object SmsPipeline {
   fun removeListenerStateListener(l: () -> Unit) = listenerStateListeners.remove(l)
 
   fun notifyPending() = pendingListeners.forEach { runCatching(it) }
+
+  /** Tells the home screen widgets how many alerts wait for the app. A count, sent inside this app only. */
+  fun tellWidgets(context: Context) {
+    runCatching {
+      context.sendBroadcast(
+        Intent("np.kharcha.widgets.PENDING").setPackage(context.packageName).putExtra("count", CaptureArchive.count(context, "pending")),
+      )
+    }
+  }
+
   fun notifyListenerState() = listenerStateListeners.forEach { runCatching(it) }
   fun notifyProgress(p: Map<String, Any?>) = progressListeners.forEach { l -> runCatching { l(p) } }
 

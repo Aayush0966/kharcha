@@ -14,6 +14,8 @@ jest.mock('../../storage/keyStore', () => ({
   deleteDatabaseKey: jest.fn(),
 }));
 jest.mock('../../storage/migrations', () => ({ migrate: jest.fn() }));
+const mockClearWidgets = jest.fn(async () => undefined);
+jest.mock('../../../modules/kharcha-widgets', () => ({ __esModule: true, default: { clear: () => mockClearWidgets() } }));
 jest.mock('../../parser/native', () => ({ resetNativeSmsState: jest.fn() }));
 
 test('a failed migration closes its handle and concurrent opens share one live handle', async () => {
@@ -36,5 +38,6 @@ test('a failed migration closes its handle and concurrent opens share one live h
   await expect(deviceBackend.erase()).rejects.toThrow('database is currently open');
   expect(live.close.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(deleteEncryptedDatabase).mock.invocationCallOrder[0]!);
   expect(resetNativeSmsState).not.toHaveBeenCalled();
+  expect(mockClearWidgets).not.toHaveBeenCalled();
   expect(deleteDatabaseKey).not.toHaveBeenCalled();
 });
