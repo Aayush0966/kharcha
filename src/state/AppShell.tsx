@@ -5,6 +5,7 @@ import { SnackbarProvider } from '../ui/Snackbar';
 import { AppStateProvider, useAppState } from './AppState';
 import { LedgerProvider, type LedgerBackend } from './LedgerProvider';
 import { NotificationProvider } from './NotificationProvider';
+import { ShareReceiptWatcher } from './ShareReceiptWatcher';
 import { SmsProvider } from './SmsProvider';
 
 function Navigator() {
@@ -36,6 +37,7 @@ function Navigator() {
         <Stack.Screen name="themes" />
         <Stack.Screen name="analytics" />
         <Stack.Screen name="data" />
+        <Stack.Screen name="share-receipt" options={{ animation: reducedMotion ? 'fade' : 'slide_from_bottom' }} />
       </Stack.Protected>
       <Stack.Protected guard={!onboarded}>
         <Stack.Screen name="onboarding" />
@@ -52,6 +54,7 @@ export function AppShell({ backend }: { backend: LedgerBackend }) {
         <SmsProvider>
           <NotificationProvider>
             <SnackbarProvider>
+              <ShareReceiptWatcher />
               <Navigator />
             </SnackbarProvider>
           </NotificationProvider>
