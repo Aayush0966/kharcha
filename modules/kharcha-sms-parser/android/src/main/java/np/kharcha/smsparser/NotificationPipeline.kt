@@ -134,7 +134,10 @@ internal object NotificationPipeline {
           },
           now,
         )
-        if (queued > 0) SmsPipeline.notifyPending()
+        if (queued > 0) {
+          SmsPipeline.notifyPending()
+          SmsPipeline.tellWidgets(context)
+        }
         SmsPipeline.notifyListenerState()
       } catch (t: Throwable) {
         SmsPipeline.logFailure("notification", t)

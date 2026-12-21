@@ -81,6 +81,19 @@ export function monthLabel(period: Period): string {
   return `${MONTHS[local.getUTCMonth()]} ${local.getUTCFullYear()}`;
 }
 
+/** "30 April", or "30 April 2027" outside the current year. */
+export function longDate(at: number, now: number = Date.now()): string {
+  const d = new Date(at + NPT_OFFSET_MS);
+  const base = `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+  return d.getUTCFullYear() === new Date(now + NPT_OFFSET_MS).getUTCFullYear() ? base : `${base} ${d.getUTCFullYear()}`;
+}
+
+/** Whole calendar months from `now`'s month to `at`'s month, in Nepal time. Negative in the past. */
+export function monthsUntilNpt(at: number, now: number): number {
+  const index = (t: number) => { const d = new Date(t + NPT_OFFSET_MS); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+  return index(at) - index(now);
+}
+
 /** "15 Nov" (or "15 Nov 2025" outside the current year). */
 export function shortDate(at: number, now: number = Date.now()): string {
   const d = new Date(at + NPT_OFFSET_MS);

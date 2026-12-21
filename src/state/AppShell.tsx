@@ -7,6 +7,7 @@ import { LedgerProvider, type LedgerBackend } from './LedgerProvider';
 import { NotificationProvider } from './NotificationProvider';
 import { ShareReceiptWatcher } from './ShareReceiptWatcher';
 import { SmsProvider } from './SmsProvider';
+import { WidgetSync } from './WidgetSync';
 
 function Navigator() {
   const { palette, reducedMotion } = useTheme();
@@ -37,6 +38,10 @@ function Navigator() {
         <Stack.Screen name="themes" />
         <Stack.Screen name="analytics" />
         <Stack.Screen name="data" />
+        <Stack.Screen name="goals/index" />
+        <Stack.Screen name="goals/[id]" />
+        <Stack.Screen name="goals/edit" options={{ animation: reducedMotion ? 'fade' : 'slide_from_bottom' }} />
+        <Stack.Screen name="widgets" />
         <Stack.Screen name="share-receipt" options={{ animation: reducedMotion ? 'fade' : 'slide_from_bottom' }} />
       </Stack.Protected>
       <Stack.Protected guard={!onboarded}>
@@ -55,6 +60,7 @@ export function AppShell({ backend }: { backend: LedgerBackend }) {
           <NotificationProvider>
             <SnackbarProvider>
               <ShareReceiptWatcher />
+              <WidgetSync />
               <Navigator />
             </SnackbarProvider>
           </NotificationProvider>
