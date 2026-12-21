@@ -35,7 +35,7 @@ removes the archive and its key. See [SMS privacy rules](SMS_PRIVACY_RULES.md).
 | Wallet recipient | explicit Nepal mobile number or last four digits if masked |
 | Saved SIM | last digits and, when available, a keyed HMAC of the full number |
 | Whole message | keyed HMAC for duplicates, encrypted text in the native archive |
-| Merchant / counterparty | label, max 40 characters, digit runs of 3+ masked |
+| Merchant / counterparty | label, max 40 characters; the remarks of a transfer, max 120. Phone and account numbers masked |
 | Sender ID | as sent (an institution's alphanumeric ID) |
 
 Fingerprints use HMAC-SHA256 with a **non-exportable key generated in the
@@ -69,7 +69,11 @@ parsing, so messages from people are never read for amounts.
   transfer. The queue also uses no-backup storage.
 - Production builds (`APP_VARIANT=production`) block `android.permission.INTERNET`.
   Development builds keep it for Metro.
-- No analytics, crash reporting, or remote config dependencies.
+- No analytics, crash reporting, or remote config.
+- Receipt screenshots are read on the phone by Google's ML Kit, with its model
+  inside the APK. The library contains a usage reporter. Kharcha has no
+  internet permission, so nothing can be sent, and its upload service is
+  removed from the app as well (`plugins/withShareReceipt.js`).
 
 ## 6. Permissions
 

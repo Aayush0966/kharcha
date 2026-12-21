@@ -2,13 +2,14 @@ import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 
-import PdfText from '../../modules/kharcha-pdf-text';
+import PdfText, { type SharedReceiptPayload } from '../../modules/kharcha-pdf-text';
 import type { Id, Transaction } from '../domain/models';
 import { formatMinor, minor, sumMinor } from '../domain/money';
 import { clockTime, shortDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
 import { discardCached } from '../import/deviceFiles';
 import { receiptCategory, receiptCounterparty, type ReceiptDirection } from '../import/receipt';
+import { screenshotText } from '../import/screenshot';
 import { takePendingSharedReceipt } from '../import/sharedReceiptStore';
 import { prepareReceipt, saveReceipt, type PreparedReceipt, type ReceiptChoice, type ReceiptResult, type ReceiptSource } from '../services/receipts';
 import { useLedger } from '../state/LedgerProvider';
@@ -64,7 +65,7 @@ const settled = (item: Item, result: ReceiptResult): Item =>
   result.status === 'ask' ? { ...item, similar: result.similar } : { ...item, state: result.status, similar: null, error: null };
 
 /** Reads every shared file or text. The cached copy is deleted as soon as it has been read. */
-async function readShared(uris: string[], text: string | null) {
+async function readShared({ uris, images, text }: SharedReceiptPayload) {
   const texts: { source: ReceiptSource; text: string }[] = [];
   const errors: string[] = [];
   for (const uri of uris) {
@@ -75,6 +76,16 @@ async function readShared(uris: string[], text: string | null) {
       errors.push(e instanceof Error && /password/i.test(e.message)
         ? 'This receipt PDF is password-protected, so Kharcha cannot read it.'
         : 'Kharcha could not read this receipt PDF.');
+    } finally {
+      discardCached(uri);
+    }
+  }
+  for (const uri of images) {
+    try {
+      if (!PdfText?.extractImageText) throw new Error('Reading pictures is not available in this build.');
+      texts.push({ source: 'image', text: screenshotText(await PdfText.extractImageText(uri)) });
+    } catch {
+      errors.push('Kharcha could not read the text on this picture.');
     } finally {
       discardCached(uri);
     }
@@ -113,7 +124,7 @@ export default function ShareReceiptScreen() {
     void (async () => {
       const payload = takePendingSharedReceipt();
       if (!payload) return setItems([]);
-      const { texts, errors } = await readShared(payload.uris, payload.text ?? null);
+      const { texts, errors } = await readShared(payload);
       const next: Item[] = [];
       for (const [index, { source, text }] of texts.entries()) {
         const key = `receipt-${index}`;
@@ -162,7 +173,7 @@ export default function ShareReceiptScreen() {
         <EmptyState
           title="No receipt waiting"
           art="connect"
-          body="In your wallet app, open a transaction, tap Share, and choose Kharcha."
+          body="In your wallet app, open a transaction, tap Share, and choose Kharcha. A screenshot works too."
           action={{ label: 'Done', onPress: () => router.back() }}
         />
       </Screen>

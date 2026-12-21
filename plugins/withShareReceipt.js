@@ -1,21 +1,23 @@
 /**
  * Share-receipt import: lets eSewa/Khalti (or any app) share a transaction
- * receipt PDF or plain text straight into Kharcha.
+ * receipt PDF, screenshot or plain text straight into Kharcha.
  *
  * Adds ACTION_SEND / ACTION_SEND_MULTIPLE intent filters for
- * application/pdf and text/plain to the main activity. No permission is
+ * application/pdf, image/* and text/plain to the main activity. No permission is
  * involved: Android grants read access to the shared URI with the intent.
  * The native side (modules/kharcha-pdf-text) copies the shared file into
  * the app cache and hands it to JavaScript for the review screen.
+ *
+ * Screenshots are read by ML Kit with its model inside the APK. That library
+ * also ships a usage reporter. Kharcha has no internet permission, so it could
+ * never send anything, but its upload service is removed as well.
  */
 const { withAndroidManifest } = require('expo/config-plugins');
 
-const SHARE_FILTERS = [
-  ['android.intent.action.SEND', 'application/pdf'],
-  ['android.intent.action.SEND', 'text/plain'],
-  ['android.intent.action.SEND_MULTIPLE', 'application/pdf'],
-  ['android.intent.action.SEND_MULTIPLE', 'text/plain'],
-];
+const SHARE_FILTERS = ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE'].flatMap((action) =>
+  ['application/pdf', 'image/*', 'text/plain'].map((mimeType) => [action, mimeType]));
+
+const USAGE_REPORTER = 'com.google.android.datatransport.runtime.backends.TransportBackendDiscovery';
 
 function filterFor(action, mimeType) {
   return {
@@ -55,13 +57,25 @@ function addShareIntentFilters(manifest) {
   return manifest;
 }
 
+/** Pure manifest transform, exported for tests. Idempotent. */
+function removeUsageReporter(manifest) {
+  const application = manifest.manifest.application?.[0];
+  if (!application) return manifest;
+  manifest.manifest.$ = { ...manifest.manifest.$, 'xmlns:tools': 'http://schemas.android.com/tools' };
+  application.service = [
+    ...(application.service ?? []).filter((s) => s.$['android:name'] !== USAGE_REPORTER),
+    { $: { 'android:name': USAGE_REPORTER, 'tools:node': 'remove' } },
+  ];
+  return manifest;
+}
+
 function withShareReceipt(config) {
   return withAndroidManifest(config, (cfg) => {
-    cfg.modResults = addShareIntentFilters(cfg.modResults);
+    cfg.modResults = removeUsageReporter(addShareIntentFilters(cfg.modResults));
     return cfg;
   });
 }
 
 module.exports = withShareReceipt;
 module.exports.addShareIntentFilters = addShareIntentFilters;
-module.exports.SHARE_FILTERS = SHARE_FILTERS;
+module.exports.removeUsageReporter = removeUsageReporter;

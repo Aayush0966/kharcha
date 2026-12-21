@@ -406,6 +406,27 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 15,
+    name: 'receipt_screenshots',
+    async up(tx) {
+      // SQLite cannot change a CHECK in place.
+      await tx.exec(`
+        ALTER TABLE receipt_sources RENAME TO receipt_sources_v14;
+        CREATE TABLE receipt_sources (
+          id TEXT PRIMARY KEY,
+          received_at INTEGER NOT NULL,
+          source TEXT NOT NULL CHECK (source IN ('pdf','image','text')),
+          body TEXT NOT NULL UNIQUE CHECK (length(body) <= 20000),
+          parsed_json TEXT NOT NULL,
+          outcome TEXT NOT NULL CHECK (outcome IN ('review','unreadable','saved','merged','duplicate')),
+          transaction_id TEXT REFERENCES transactions(id)
+        );
+        INSERT INTO receipt_sources SELECT * FROM receipt_sources_v14;
+        DROP TABLE receipt_sources_v14;
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

@@ -14,7 +14,8 @@
 - Tested against the layouts of eSewa "Send Money" and Khalti "Scan and Pay".
   Other layouts are read by their labels and go to the review screen when a
   field is missing.
-- Receipts shared as an image are not supported.
+- Screenshots always go to the review screen, because a digit can be misread.
+  They have been tested with made-up text positions only, not a real picture.
 - A wallet transfer looks the same to sender and receiver. Kharcha needs the
   user's number (Phones and SIMs) to know which side they are on.
 
