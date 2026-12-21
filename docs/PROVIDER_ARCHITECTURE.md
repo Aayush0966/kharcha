@@ -5,14 +5,8 @@ contributor plugs in a new bank. The parser runs on Kotlin, on the device.
 The financial engine is TypeScript. The two meet only through a strict,
 sanitized contract.
 
-> Status (Phase 3): Global IME Bank, eSewa and Khalti are registered as
-> **provisional** providers. No message format from any institution has been
-> verified with consented real messages yet. See "Verification status" below.
->
-> Phase 3.5 adds app notifications as a second source for the same three
-> providers (section 10). Their package names are `store_listed`: taken from
-> public Play Store listings via store trackers, with no signing certificate
-> pinned in source. No notification format is verified.
+To add a bank, read [ADDING_A_BANK.md](ADDING_A_BANK.md) instead. This page
+explains what happens behind it.
 
 ## 1. Pipeline
 
@@ -27,7 +21,7 @@ SMS_RECEIVED broadcast          Inbox import / recovery
                   TextNormalizer
                   Gates: personal sender, OTP/PIN, failed, pending, promo
                   AmountExtractor
-                  TemplateRegistry  (generic templates + VERIFIED provider templates)
+                  Layouts from banks/*.json, then the generic templates
                   Extractors (direction, reference, account hint, counterparty, channel)
                   SanitizedEvent  → BridgeMapper
                        │  envelope {source, subscriptionId, providerId, event}
@@ -48,55 +42,37 @@ JS: src/sms/drain.ts → parseQueuedEnvelope (strict) → engine/ingest.ts
   timestamp: the engine returns `replay` for an exact repeat and writes
   nothing.
 
-## 2. Provider contract (Kotlin)
+## 2. Where a bank is defined
 
-`parser-core/src/main/kotlin/np/kharcha/smsparser/providers/ProviderContract.kt`
+`banks/<id>.json` is the only source. `scripts/banks.mjs` (`npm run banks`)
+checks it and generates:
 
-| Field | Meaning |
+| File | Used by |
 | --- | --- |
-| `id` | Stable slug, `^[a-z0-9][a-z0-9-]{1,31}$`. Equals the institution id in `src/institutions/profiles.ts`. |
-| `displayName` | Human name. |
-| `type` | `BANK` or `WALLET`. |
-| `parserVersion` | Integer ≥ 1. Bump it when this provider's templates change. |
-| `verification` | `VERIFIED`, `PROVISIONAL` or `UNSUPPORTED`. |
-| `senderAliases` | SMS sender IDs the provider is known to use, from real messages only. Required when `VERIFIED`; a `PROVISIONAL` bank may list them too. Always empty for a `WALLET`. Read only while the user has an account with this provider. |
-| `templates` | `ProviderTemplate(template, evidence)`. Empty unless `VERIFIED`. |
-| `accountIdentifier` | `ACCOUNT_NUMBER`, `WALLET_ID` or `CARD_NUMBER`: what the account hint means. |
-| `rails` | Payment rails this provider uses: `FONEPAY`, `CONNECT_IPS`, `NCHL_IPS`, `WALLET`. |
-| `supportNote` | One sentence for the Sources screen. |
+| `parser-core/.../providers/GeneratedProviders.kt` | The parser: senders, apps and compiled layouts. |
+| `src/institutions/supported.generated.ts` | The engine and the account picker: name, aliases, senders. |
+| `<queries>` in the module's `AndroidManifest.xml` | Android, to let Kharcha see whether the bank's app is installed. |
 
-Each `SmsTemplate` already declares direction and status (`kind`, `direction`),
-amount, reference, account-hint and counterparty patterns, the channel, and
-`institutionId`.
+CI fails if a generated file does not match (`npm run banks:check`).
 
-`ProviderRegistry` validates every provider when it is built and refuses to
-start on any violation:
+`ProviderRegistry` repeats the rules that protect the user when the app
+starts: a sender or app belongs to one provider, a wallet claims no SMS
+sender, and no SMS sender can use the reserved `APP.` prefix.
 
-- ids unique and well-formed; `parserVersion ≥ 1`;
-- a non-`VERIFIED` provider lists no templates (a `PROVISIONAL` bank may list
-  sender aliases; they are read by the generic templates only);
-- a `WALLET` lists no sender aliases (wallets are notification-only);
-- a `VERIFIED` provider lists at least one sender and one template;
-- a sender belongs to one provider only;
-- every template has `institutionId == id`, `verified = true`, senders that
-  are a subset of the provider's aliases, and evidence with fixture ids and a
-  reviewer.
+## 3. Layouts first, then general rules
 
-`Providers.ALL` is the single list of registered providers.
-`Providers.REGISTRY.templateRegistry` is the only `TemplateRegistry` used on
-the device. There is no second parser implementation.
+After the privacy gates, `SmsParser` tries the sender's own layouts
+(`MessageFormat`) in order. A match reads only the parts the layout names. If
+none matches, the generic keyword templates (`GenericTemplates`) read the
+message.
 
-## 3. Verification status
-
-| Status | Sender matching | Templates | What the user sees |
+| Read by | `templateId` | From an SMS | From an app notification |
 | --- | --- | --- | --- |
-| `VERIFIED` | Automatic, by verified alias. | Provider-specific, from consented, sanitized examples. | Messages land on the account directly, when it is unambiguous. |
-| `PROVISIONAL` | By listed alias, if any, or a sender the user mapped. | Generic only. | "Provisional" on the Sources screen. |
-| `UNSUPPORTED` | None. | Generic only. | Same as provisional, but not listed as supported. |
+| A bank's layout | `laxmi-sunrise.qr-payment` | `confirmed` | `confirmed` |
+| General rules | `generic.payment` | `confirmed` at 80% parse confidence or more | At most `probable` until another source or the user confirms |
 
-A provider moves to `VERIFIED` only through the process in
-[ADDING_A_BANK.md](ADDING_A_BANK.md). Sender IDs, templates, reference formats
-and institution behaviour are never guessed.
+`BankSamplesTest` runs every sample in `banks/` through the same parser the
+app uses.
 
 ## 4. Matching is separate from the engine
 
@@ -104,7 +80,7 @@ The Kotlin side decides only *what a message says*. The TypeScript engine
 decides *what it means for the user's money*:
 
 1. **Institution:** a sender the user confirmed (`institution_senders`) wins.
-   Otherwise the provider whose **verified** alias sent the message
+   Otherwise the provider whose `smsSenders` lists the sender
    (`envelope.providerId`).
 2. **Account:** the only account at that institution, or the one whose last
    digits match the account hint. If the user owns several, the SIM the
@@ -217,8 +193,8 @@ NotificationListenerService.onNotificationPosted (main thread)
 | | SMS | App notification |
 | --- | --- | --- |
 | Identity of the source | Sender ID: a provider alias or a user-confirmed mapping | Android package + signing certificate |
-| Provider field | `senderAliases` | `notificationApps` |
-| Templates | `templates`, keyed by sender IDs | `notificationTemplates`, keyed only by `APP.<PROVIDER>` |
+| Bank file setting | `smsSenders` | `apps` |
+| Layouts | Same `formats` for both | Same `formats` for both |
 | Unknown source | Dropped before parsing | Never read |
 | Allowed when | The user has an account with the provider (or mapped the sender to one of their banks) | The user has an account with the app's provider |
 | Account resolution | Institution from sender, then last digits / SIM | Institution from the app's provider, then last digits |
@@ -230,12 +206,12 @@ Recognising `com.f1soft.esewa` proves, at best, that the notification came
 from eSewa's app. It says nothing about whether Kharcha understands what the
 notification says. The two are tracked separately:
 
-- `NotificationApp.identity`: `SIGNATURE_PINNED` (package and certificate
-  published in source; another signer is rejected) or `STORE_LISTED`
-  (package name only; Kharcha pins the signer it sees when the user selects
-  the app and ignores the app if that signer later changes).
-- `notificationTemplates`: empty for every provider today, so the generic
-  keyword templates read notifications and results stay provisional.
+- **The app:** `apps[].certificates` lists the signing certificates to accept.
+  If it is empty, Kharcha remembers the signer it sees when the app is first
+  linked, and ignores the app if that signer later changes.
+- **The wording:** a layout in `formats`, tested by a sample with
+  `"via": "app"`. No bank has one yet, so the general rules read all
+  notifications.
 
 ### Source deduplication vs. financial reconciliation
 
@@ -272,7 +248,7 @@ notification says. The two are tracked separately:
 | --- | --- |
 | GIBL SMS 800 debit + GIBL app "Payment of NPR 800 successful" | One expense, two observations (`capture = multiple`). |
 | GIBL SMS 5,000 "eSewa load" + eSewa app "NPR 5,000 received" | Transfer GIBL → eSewa, spending 0 (inferred leg merged, or transfer matcher links them if the notification came first). |
-| eSewa app "NPR 800 paid to <restaurant>" | Expense 800, category from the merchant if known; `probable` (format not verified). |
+| eSewa app "NPR 800 paid to <restaurant>" | Expense 800, category from the merchant if known; `probable` (read by general rules). |
 | Load 5,000 then pay 800 from eSewa | Spending 800. |
 | eSewa app "Your payment was successful" (no amount) | Nothing recorded (no currency amount). |
 | Two 800 payments a minute apart, each with SMS + notification | Two expenses; each channel attaches once per transaction; Review asks because the amount repeated. |

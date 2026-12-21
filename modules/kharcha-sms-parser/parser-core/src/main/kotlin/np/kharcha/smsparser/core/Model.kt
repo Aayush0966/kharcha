@@ -1,7 +1,7 @@
 package np.kharcha.smsparser.core
 
 /** Bump when parsing behaviour changes; recorded with every observation. */
-const val PARSER_VERSION = "1.1.0"
+const val PARSER_VERSION = "1.2.0"
 
 /** Must equal SANITIZED_EVENT_SCHEMA_VERSION in src/parser/contract.ts. */
 const val SCHEMA_VERSION = 2

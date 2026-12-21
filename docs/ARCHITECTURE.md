@@ -12,8 +12,8 @@ notifications as a second source into the same queue and engine
 ┌──────────────────────── Android (Kotlin) ────────────────────────┐
 │ modules/kharcha-sms-parser                                       │
 │  parser-core/  pure Kotlin, no Android imports, JVM-tested       │
-│    TextNormalizer → Gates → AmountExtractor → TemplateRegistry   │
-│    → Extractors → SanitizedEvent → BridgeMapper                  │
+│    TextNormalizer → Gates → bank layouts (banks/*.json), then    │
+│    generic templates → SanitizedEvent → BridgeMapper             │
 │    SmsIntake: the only raw→sanitized path                        │
 │  android/  receiver, importer, encrypted queue, Expo module      │
 └───────────────────────────────┬──────────────────────────────────┘
@@ -37,7 +37,7 @@ notifications as a second source into the same queue and engine
 | Path | Responsibility |
 | --- | --- |
 | `src/domain/` | Types, categories, integer money (`Minor`), Nepal-time periods. No I/O. |
-| `src/institutions/profiles.ts` | Banks, wallets (eSewa, Khalti, IME Pay), networks. Names and brand aliases only; no sender IDs. |
+| `src/institutions/profiles.ts` | Every bank, wallet and network the user can pick. Supported ones come from `banks/*.json`. |
 | `src/storage/driver.ts` | `SqlDriver` interface plus a FIFO mutex that serializes all statements. |
 | `src/storage/expoDriver.ts` | expo-sqlite with SQLCipher. Fails closed if SQLCipher is missing or the key is wrong. |
 | `src/storage/keyStore.ts` | 256-bit DB key from `expo-crypto`, stored with `expo-secure-store` (Android Keystore-wrapped). |
