@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Linking, StyleSheet, Switch, View } from 'react-native';
 
 import type { NotificationOutcome } from '../../../modules/kharcha-sms-parser';
@@ -24,6 +25,7 @@ export function NotificationPanel() {
   const { palette } = useTheme();
   const snack = useSnack();
   const n = useNotificationTracking();
+  const [reconnecting, setReconnecting] = useState(false);
   const s = n.status;
   const state = n.state;
 
@@ -114,7 +116,22 @@ export function NotificationPanel() {
           <Txt variant="caption" tone="review">
             If this keeps happening, allow Autostart and set battery use to Unrestricted.
           </Txt>
-          <Button label="Reconnect now" kind="secondary" onPress={() => void n.setTracking(true).catch(() => snack('Could not reconnect. Check notification access.'))} />
+          <Button
+            label={reconnecting ? 'Reconnecting…' : 'Reconnect now'}
+            kind="secondary"
+            disabled={reconnecting}
+            testID="notif-reconnect"
+            onPress={() => {
+              setReconnecting(true);
+              void n.reconnect()
+                .then((ok) => snack(ok
+                  ? 'Listener connected. New payment alerts will be tracked.'
+                  : 'Still not connected. Open Notification access and turn Kharcha off, then on again.'))
+                .catch(() => snack('Could not reconnect. Check notification access.'))
+                .finally(() => setReconnecting(false));
+            }}
+          />
+          <Button label="Open notification access" kind="quiet" onPress={() => void openAccess()} testID="notif-open-access-disconnected" />
           <Button label="Battery settings" kind="quiet" onPress={() => void Linking.sendIntent('android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS').catch(() => Linking.openSettings()).catch(() => snack('Open Android battery settings and set Kharcha to Unrestricted.'))} />
         </>
       ) : null}

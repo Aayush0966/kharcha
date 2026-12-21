@@ -62,9 +62,35 @@ internal class NotificationSettingsStore(context: Context) {
       if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
       PackageManager.DONT_KILL_APP,
     )
-    if (enabled && isAccessGranted(app)) {
-      // Ignored by the system when access is not granted.
-      runCatching { NotificationListenerService.requestRebind(component) }
+    if (enabled && isAccessGranted(app) && !KharchaNotificationListener.connected) {
+      reconnectListener()
+    }
+  }
+
+  /**
+   * Forces Android to bind the listener again when access is granted and
+   * tracking is on but the listener is not connected.
+   *
+   * A plain requestRebind is silently ignored when the listener was never
+   * bound in this boot, or after an app update / OEM battery kill unbound
+   * it (seen on HyperOS: switch on, access granted, "Listener not
+   * connected", Reconnect did nothing). Cycling the component disabled ->
+   * enabled makes the system re-evaluate its enabled listeners, the same
+   * thing toggling Kharcha in Notification access settings does, without
+   * revoking the user's access grant. No-op while already connected, so a
+   * working listener is never disturbed.
+   */
+  fun reconnectListener() {
+    if (!trackingEnabled || KharchaNotificationListener.connected || !isAccessGranted(app)) return
+    val component = ComponentName(app, KharchaNotificationListener::class.java)
+    runCatching {
+      app.packageManager.setComponentEnabledSetting(
+        component, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
+      )
+      app.packageManager.setComponentEnabledSetting(
+        component, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP,
+      )
+      NotificationListenerService.requestRebind(component)
     }
   }
 
