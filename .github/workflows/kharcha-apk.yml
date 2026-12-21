@@ -157,6 +157,7 @@ jobs:
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          RELEASE_TAG: ${{ needs.sign.outputs.tag }}
         run: |
           if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
             echo "R2 secrets not set in this repo; skipping Cloudflare upload."
@@ -165,3 +166,6 @@ jobs:
           cp Kharcha-Android-arm64.apk kharcha-production.apk
           aws s3 cp kharcha-production.apk s3://wave-apk/kharcha-production.apk --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
           echo "Uploaded https://dl.lowkeybuilds.dev/kharcha-production.apk"
+          cp Kharcha-Android-arm64.apk "kharcha-${RELEASE_TAG}.apk"
+          aws s3 cp "kharcha-${RELEASE_TAG}.apk" "s3://wave-apk/kharcha-${RELEASE_TAG}.apk" --endpoint-url https://3842aea42088c5553e7d8ea9e349c545.r2.cloudflarestorage.com --content-type application/vnd.android.package-archive --no-progress
+          echo "Uploaded https://dl.lowkeybuilds.dev/kharcha-${RELEASE_TAG}.apk"

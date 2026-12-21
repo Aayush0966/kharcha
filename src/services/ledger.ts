@@ -191,6 +191,71 @@ export function addIncome(ctx: EngineContext, e: ManualEntry): Promise<Transacti
   return inTx(ctx, (o) => insertManual(o, e, 'credit', 'income', 'income'));
 }
 
+// ---------------------------------------------------------------------------
+// Shared receipts (eSewa/Khalti PDF or text shared into Kharcha)
+// ---------------------------------------------------------------------------
+
+export interface SharedReceiptEntry extends ManualEntry {
+  /** Reference/transaction code from the receipt; the dedupe key. */
+  reference: string | null;
+  provider: string | null;
+}
+
+export type SharedReceiptResult =
+  | { status: 'saved'; transaction: Transaction }
+  | { status: 'duplicate'; transactionId: Id | null };
+
+async function receiptDuplicate(x: SqlExecutor, reference: string): Promise<Id | null | undefined> {
+  const shared = await x.first<{ transaction_id: string }>(
+    'SELECT transaction_id FROM shared_receipts WHERE reference = ?',
+    [reference],
+  );
+  if (shared) return shared.transaction_id;
+  // The same payment may already be recorded from its SMS/notification alert.
+  const observed = await x.first<{ transaction_id: string | null }>(
+    `SELECT transaction_id FROM sms_observations
+      WHERE UPPER(reference_value) = ? AND status <> 'ignored' AND transaction_id IS NOT NULL
+      LIMIT 1`,
+    [reference],
+  );
+  if (observed?.transaction_id) {
+    const tx = await x.first<{ id: string }>(
+      'SELECT id FROM transactions WHERE id = ? AND deleted = 0',
+      [observed.transaction_id],
+    );
+    if (tx) return tx.id;
+  }
+  return undefined;
+}
+
+/** True when this reference code is already in the ledger (shared before, or captured from an alert). */
+export async function sharedReceiptExists(ctx: EngineContext, reference: string | null): Promise<boolean> {
+  if (!reference) return false;
+  return (await receiptDuplicate(ctx.db, reference.toUpperCase())) !== undefined;
+}
+
+/**
+ * Saves a receipt the user checked on the review screen as an expense.
+ * Sharing the same reference code again returns `duplicate` and adds nothing.
+ */
+export function addSharedReceipt(ctx: EngineContext, e: SharedReceiptEntry): Promise<SharedReceiptResult> {
+  return inTx(ctx, async (o, x) => {
+    const reference = e.reference?.trim().toUpperCase() || null;
+    if (reference) {
+      const existing = await receiptDuplicate(x, reference);
+      if (existing !== undefined) return { status: 'duplicate', transactionId: existing };
+    }
+    const transaction = await insertManual(o, e, 'debit', 'expense', e.counterparty ? 'purchase' : 'other', 'confirmed');
+    if (reference) {
+      await x.run(
+        'INSERT INTO shared_receipts (reference, provider, transaction_id, created_at) VALUES (?, ?, ?, ?)',
+        [reference, e.provider, transaction.id, o.now()],
+      );
+    }
+    return { status: 'saved', transaction };
+  });
+}
+
 /**
  * Rows the user checked in an import preview, saved in one database
  * transaction: money out as expenses, money in as income. Categories come
