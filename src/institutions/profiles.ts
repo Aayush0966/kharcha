@@ -88,10 +88,6 @@ export const ALL_PROFILES: readonly InstitutionProfile[] = [
   CASH_PROFILE,
 ];
 
-export function findProfile(id: string): InstitutionProfile | undefined {
-  return ALL_PROFILES.find((p) => p.id === id);
-}
-
 /** The institution whose listed sender ID this is (case-insensitive), or null. Never a wallet. */
 export function institutionForSenderId(sender: string): string | null {
   const s = sender.trim().toUpperCase();

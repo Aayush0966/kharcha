@@ -3,11 +3,6 @@ import type { EngineContext } from '../engine/context';
 import { ingestEvent } from '../engine/ingest';
 import type { SanitizedSmsEvent } from '../parser/contract';
 import { confirmSender, createAccount } from '../services/ledger';
-import { setSetting, SETTING } from '../services/manage';
-
-export async function onboard(ctx: EngineContext): Promise<void> {
-  await setSetting(ctx, SETTING.onboardedAt, String(ctx.now()));
-}
 
 /** Bank (Global IME) and wallet (eSewa) accounts with confirmed test senders. */
 export async function bankAndWallet(ctx: EngineContext) {

@@ -76,31 +76,6 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
   );
 }
 
-/** Inline status for a transaction or item awaiting the user. */
-export function ReviewTag({ label = 'Needs review' }: { label?: string }) {
-  const { palette } = useTheme();
-  return (
-    <View style={[styles.tag, { backgroundColor: palette.reviewTint }]}>
-      <View style={[styles.dot, { backgroundColor: palette.review }]} />
-      <Txt variant="meta" tone="review">
-        {label}
-      </Txt>
-    </View>
-  );
-}
-
-/** Label for synthetic preview data. Always visible next to sample content. */
-export function SampleTag({ label = 'SAMPLE DATA · NOT YOURS' }: { label?: string }) {
-  const { palette } = useTheme();
-  return (
-    <View style={[styles.tag, { borderColor: palette.ruleStrong, borderWidth: 1 }]} testID="sample-tag">
-      <Txt variant="meta" tone="inkSoft">
-        {label}
-      </Txt>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
   loading: { gap: space.lg, paddingVertical: space.md },
   skRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
@@ -108,6 +83,4 @@ const styles = StyleSheet.create({
   skLine: { height: 12, borderRadius: 2 },
   empty: { alignItems: 'center', gap: space.md, paddingVertical: space.xxl, paddingHorizontal: space.lg },
   error: { borderLeftWidth: 0, borderTopWidth: 2, paddingTop: space.md, gap: space.sm, marginVertical: space.lg },
-  tag: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 3 },
-  dot: { width: 6, height: 6, borderRadius: 3 },
 });

@@ -57,8 +57,7 @@ notifications only. That is a fine, useful state.
    the shared extractors; do not copy another parser.
 
 5. **Register it.** Add the object to `Providers.ALL` in `Providers.kt`. Set
-   `verification = VERIFIED` once the templates are in. Optionally add it to `src/institutions/smsProviders.ts`
-   so it shows on the Sources screen without the native module.
+   `verification = VERIFIED` once the templates are in.
 
 6. **Document it.** Add the synthetic or redacted fixtures to
    `fixtures/sms/` and a row to `docs/PARSER_FIXTURES.md`. Note any behaviour

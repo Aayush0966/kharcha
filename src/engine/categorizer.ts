@@ -12,9 +12,9 @@ const RULES: readonly { pattern: RegExp; category: string }[] = [
   { pattern: /\b(restaurant|cafe|caf|coffee|momo|khaja|bakery|kitchen|food|pizza|burger|canteen|bhojanalaya)\b/, category: CATEGORY.food },
   { pattern: /\b(mart|supermarket|grocery|groceries|kirana|bhandar|departmental|fresh|vegetable|dairy)\b/, category: CATEGORY.groceries },
   { pattern: /\b(petrol|fuel|diesel|pump|filling station)\b/, category: CATEGORY.fuel },
-  { pattern: /\b(recharge|top ?up|topup|ntc|ncell|internet|broadband|data pack|isp)\b/, category: CATEGORY.mobileInternet },
-  { pattern: /\b(cinema|movie|cinemas|netflix|spotify|game|games)\b/, category: CATEGORY.entertainment },
-  { pattern: /\b(rent|house ?owner|landlord)\b/, category: CATEGORY.rent },
+  { pattern: /\b(recharge|top ?up|topup|ntc|ncell|nepal telecom|internet|broadband|fiber|fibre|data pack|isp)\b/, category: CATEGORY.mobileInternet },
+  { pattern: /\b(cinema|movie|cinemas|netflix|spotify|youtube|game|games|gaming)\b/, category: CATEGORY.entertainment },
+  { pattern: /\b(rent|house ?owner|landlord|electricity|nea|khanepani)\b/, category: CATEGORY.rent },
   { pattern: /\b(fashion|clothing|store|shop|electronics|mall|traders)\b/, category: CATEGORY.shopping },
 ];
 
