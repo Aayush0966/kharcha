@@ -188,3 +188,27 @@ export function parseReceiptText(raw: string): SharedReceipt | null {
     categoryId: categoryOf(title),
   };
 }
+
+/**
+ * Auto-save gate for the share flow: only a receipt that needs no human
+ * judgement is saved without opening the review screen. The payment must
+ * be complete, carry a reference code (the dedupe key), a readable date,
+ * a title and a confidently guessed category, and exactly one active
+ * account must match the wallet provider. Anything else falls back to
+ * the review screen instead of guessing.
+ */
+export function canAutoSaveReceipt(
+  receipt: SharedReceipt,
+  matchingAccountCount: number,
+): boolean {
+  return (
+    receipt.provider !== null &&
+    receipt.status === 'complete' &&
+    receipt.amountMinor > 0 &&
+    receipt.reference !== null &&
+    receipt.occurredAt !== null &&
+    receipt.title !== null &&
+    receipt.categoryId !== null &&
+    matchingAccountCount === 1
+  );
+}
