@@ -1,5 +1,5 @@
 import { clockTime, formatLocalDate } from '../../domain/time';
-import { parseReceiptText } from '../receipt';
+import { canAutoSaveReceipt, parseReceiptText } from '../receipt';
 
 // Synthetic receipts only: invented amounts, codes and titles.
 const ESEWA = [
@@ -61,4 +61,19 @@ test('failed and pending receipts keep their status', () => {
 test('text without an amount is not a receipt', () => {
   expect(parseReceiptText('eSewa\nThank you for using eSewa')).toBeNull();
   expect(parseReceiptText('')).toBeNull();
+});
+
+
+test('auto-save only when every field is confident', () => {
+  const receipt = parseReceiptText(ESEWA)!;
+  expect(canAutoSaveReceipt(receipt, 1)).toBe(true);
+  expect(canAutoSaveReceipt(receipt, 0)).toBe(false);
+  expect(canAutoSaveReceipt(receipt, 2)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, status: 'pending' }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, status: 'unknown' }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, reference: null }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, occurredAt: null }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, categoryId: null }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, provider: null }, 1)).toBe(false);
+  expect(canAutoSaveReceipt({ ...receipt, title: null }, 1)).toBe(false);
 });
