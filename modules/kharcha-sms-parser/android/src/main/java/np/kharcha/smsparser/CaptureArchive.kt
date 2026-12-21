@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import np.kharcha.smsparser.core.Gates
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.TextNormalizer
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
@@ -161,6 +162,38 @@ internal object CaptureArchive {
   @Synchronized
   fun reviewed(ctx: Context, id: String) {
     db(ctx).execSQL("UPDATE captures SET state='reviewed' WHERE id=? AND state='review'", arrayOf(id))
+  }
+
+  /**
+   * Decrypts every archived capture for a user-initiated export. The caller
+   * shares the result only after an explicit sensitive-data warning; nothing
+   * here leaves the device on its own. Damaged rows are listed by id and
+   * state without payload so the export stays complete and honest.
+   */
+  @Synchronized
+  fun exportAll(ctx: Context): String {
+    val captures = JSONArray()
+    db(ctx).rawQuery("SELECT id,state,payload FROM captures ORDER BY rowid", null).use { cursor ->
+      while (cursor.moveToNext()) {
+        val id = cursor.getString(0)
+        val entry = JSONObject().put("id", id).put("state", cursor.getString(1))
+        try {
+          val record = open(id, cursor.getBlob(2))
+          for (key in record.keys()) entry.put(key, record.get(key))
+        } catch (bad: Exception) {
+          if (bad !is javax.crypto.AEADBadTagException && bad !is org.json.JSONException) throw bad
+          entry.put("damaged", true)
+        }
+        captures.put(entry)
+      }
+    }
+    return JSONObject()
+      .put("format", "kharcha-raw-captures")
+      .put("version", 1)
+      .put("exportedAt", System.currentTimeMillis())
+      .put("count", captures.length())
+      .put("captures", captures)
+      .toString()
   }
 
   @Synchronized
