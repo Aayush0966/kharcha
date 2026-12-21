@@ -1,116 +1,103 @@
 # Adding a bank or wallet
 
-This guide adds a provider to Kharcha's on-device SMS parser. Read
-[PROVIDER_ARCHITECTURE.md](PROVIDER_ARCHITECTURE.md) and
-[SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md) first.
+A bank is one JSON file in [`banks/`](../banks). You copy a message, replace
+the parts that change, and add an example. There is no app code to write, and
+you do not need Android Studio.
 
-**Never invent anything.** Do not guess sender IDs, message templates,
-reference formats or how an institution behaves. A provider without evidence
-stays `PROVISIONAL`: the generic parser reads messages from the sender IDs
-you list (taken from real messages only), and only while the user has an
-account with the provider. Wallets list no sender IDs: they are read from app
-notifications only. That is a fine, useful state.
+## Steps
 
-## Workflow
+1. **Create `banks/<id>.json`.** If the bank is already listed in
+   `src/institutions/profiles.ts`, use the same id (Nabil Bank is `nabil`).
+   Otherwise pick a short lower-case name.
 
-1. **Create the provider.** Add
-   `parser-core/src/main/kotlin/np/kharcha/smsparser/providers/<slug>/<Name>.kt`:
-
-   ```kotlin
-   package np.kharcha.smsparser.providers.samplebank
-
-   import np.kharcha.smsparser.providers.*
-
-   object SampleBank : ProviderProfile {
-       override val id = "sample-bank"           // equals the institution id in profiles.ts
-       override val displayName = "Sample Bank"
-       override val type = ProviderType.BANK
-       override val parserVersion = 1
-       override val verification = VerificationStatus.PROVISIONAL
-       override val senderAliases = setOf("SAMPLEBANK") // from a real message; empty for a wallet
-       override val templates = emptyList<ProviderTemplate>()
-       override val accountIdentifier = AccountIdentifier.ACCOUNT_NUMBER
-       override val rails = setOf(Rail.FONEPAY, Rail.CONNECT_IPS)
-       override val supportNote = "SMS from SAMPLEBANK, read by the generic parser. No Sample Bank message format is verified yet."
+   ```json
+   {
+     "$schema": "./schema.json",
+     "id": "samplebank",
+     "name": "Sample Bank",
+     "type": "bank",
+     "aliases": ["sample bank", "smplnpka"],
+     "smsSenders": ["SAMPLE_ALERT"],
+     "formats": [
+       {
+         "id": "qr-payment",
+         "kind": "payment",
+         "channel": "qr",
+         "message": "Your A/C {account} is debited by NPR {amount} on {date} for QR payment to {payee}. Bal: NPR {balance}"
+       }
+     ],
+     "samples": [
+       {
+         "message": "Your A/C ##1234 is debited by NPR 1,250.00 on 2026-01-01 for QR payment to Demo Shop. Bal: NPR 5,000.00",
+         "expect": { "format": "qr-payment", "amount": "1250.00", "account": "1234", "payee": "Demo Shop", "balance": "5000.00" }
+       }
+     ]
    }
    ```
 
-2. **Add metadata.** If the institution is new, add it to
-   `src/institutions/profiles.ts` with its name and brand aliases (words that
-   appear in other banks' messages, such as "samplebank"). No sender IDs go
-   there.
+2. **Run `npm run banks`.** It checks every bank file, says what is wrong in
+   plain words, and writes the files the app compiles. It needs only Node.
 
-3. **Collect verified templates.** Only from messages that:
-   - the owner gave with explicit consent for this purpose;
-   - are **redacted before they reach git**: every digit of account numbers,
-     references, balances, phone numbers and names replaced (see
-     [PARSER_FIXTURES.md](PARSER_FIXTURES.md));
-   - contain no OTP, PIN or verification code, even redacted.
+3. **Commit everything it changed and open a pull request.** GitHub then runs
+   your samples through the real parser on its own.
 
-   Record where the format came from: `TemplateEvidence(source, observedOn,
-   fixtureIds, reviewedBy)`. At least one fixture id and one reviewer are
-   required; the registry refuses the provider otherwise.
+[`banks/laxmi-sunrise.json`](../banks/laxmi-sunrise.json) is a full example.
 
-4. **Write the extraction.** Build an `SmsTemplate` with `institutionId = id`,
-   `verified = true`, `senders` (a subset of `senderAliases`), the kind and
-   direction, and the amount/reference/account/counterparty patterns. Reuse
-   the shared extractors; do not copy another parser.
+## Settings
 
-5. **Register it.** Add the object to `Providers.ALL` in `Providers.kt`. Set
-   `verification = VERIFIED` once the templates are in.
+| Setting | What to write |
+| --- | --- |
+| `id` | Same as the file name. It is stored on users' phones, so never change it later. |
+| `aliases` | Lower-case names *other* banks use for this one in their messages, such as the start of its SWIFT code. Used to recognise transfers between a user's own accounts. |
+| `smsSenders` | The sender name at the top of the SMS conversation, copied exactly, in capitals. Leave it out for a wallet: wallets are read from their app only. |
+| `apps` | The bank's Android app, if its notifications should be read. `package` is the part after `id=` in its Google Play address; `source` says where you found it and when. |
+| `formats` | The message layouts, tried from top to bottom. Put specific ones first and catch-all ones last. |
+| `samples` | At least one example for each layout. Use `"expect": "ignored"` for a message that must not be recorded. For a notification, add `"via": "app"`. |
 
-6. **Document it.** Add the synthetic or redacted fixtures to
-   `fixtures/sms/` and a row to `docs/PARSER_FIXTURES.md`. Note any behaviour
-   the evidence shows (for example, "sends separate fee messages").
+## Placeholders
 
-7. **Open a pull request.** Say which formats are verified, how many examples
-   back each one, and who reviewed them. A maintainer checks the redaction
-   before merging.
+| Placeholder | Stands for |
+| --- | --- |
+| `{amount}` | The amount in rupees. Required. |
+| `{account}` | The user's own account number, masked or not. Only its last four digits are kept. |
+| `{payee}` | Who was paid, or who paid. |
+| `{phone}` | The other person's wallet or phone number. |
+| `{reference}` | A number unique to this one payment. If you are not sure it is unique, use `{skip}`: two alerts with the same reference and amount count as one payment. |
+| `{remarks}` | The bank's free text after "Remarks:". Use it for transfers, where it helps pair both sides. |
+| `{fee}`, `{balance}` | A fee, or the balance left. |
+| `{date}`, `{skip}` | Anything that changes and is not needed. |
 
-## Adding app notifications
+Copy the rest of the message exactly. Capitals, spacing, line breaks and a
+final full stop do not matter, and `Rs`, `Rs.` and `NPR` are the same. What
+you do not name is never read.
 
-Notifications are optional and separate from SMS. A provider can have
-verified SMS formats and no notification support, or the reverse.
+## Kinds
 
-1. **Establish the package name** from the provider's official store listing
-   or website. If you can get the signing certificate's SHA-256 from the
-   provider or a verified APK, use `PackageIdentity.SIGNATURE_PINNED` and list
-   it in `signingCertSha256` (upper-case hex, no colons). Otherwise use
-   `STORE_LISTED` and say where the package name came from in `evidence`.
-   Never guess a package from the app's display name.
-2. **Add it to the profile** as `notificationApps = listOf(NotificationApp(...))`.
-3. **Add a `<queries><package android:name="..."/></queries>` entry** in
-   `modules/kharcha-sms-parser/android/src/main/AndroidManifest.xml`, so the
-   app can see whether it is installed and who signed it.
-4. **Templates only from real, consented, sanitized notifications.** Put them
-   in `notificationTemplates`, `institutionId = <provider id>`,
-   `senders = setOf(notificationSender(<provider id>))`, `verified = true`,
-   with evidence and fixtures, exactly like SMS templates. Without them the
-   generic parser reads the notification and results stay provisional.
-5. Recognising the package is not verifying the format: say which one your
-   PR does.
+| `kind` | Use it for |
+| --- | --- |
+| `payment` | Paying a shop, a bill or a QR code. |
+| `transfer_out`, `transfer_in` | Money sent to or received from a bank account. |
+| `wallet_load` | Loading eSewa, Khalti or another wallet. |
+| `debit`, `credit` | Money out or in, when the message does not say why. |
+| `refund`, `reversal` | Money coming back. |
+| `fee` | A charge by the bank itself. |
 
-## Rules the registry enforces
+## Keep people's details out
 
-- `PROVISIONAL`/`UNSUPPORTED` providers have no senders and no templates.
-- `VERIFIED` providers have both.
-- A sender belongs to exactly one provider.
-- Templates belong to their provider and carry evidence.
-- A notification package is a valid Android package name, belongs to one
-  provider, and carries evidence; `SIGNATURE_PINNED` needs a certificate.
-- Notification templates need a notification app and are keyed only by
-  `APP.<PROVIDER>`. SMS sender aliases may not start with `APP.`.
+Messages in this repository are public, and git never forgets.
 
-## What you must not change
+- Use **made-up** numbers and names in samples: `9800000000`, `##1234`,
+  `Demo Shop`. `npm run banks` rejects a long number unless it contains
+  `12345` or `0000`, but it cannot recognise a real name. Check those yourself.
+- Never include a real one-time code. Write `000000`.
+- Only add layouts you have seen in a real message. Do not guess a sender
+  name or a layout, and do not copy one from a forum.
 
-- `src/engine/`: a provider never needs engine changes. If it seems to, open
-  an issue instead.
-- `SanitizedEvent`, `BridgeMapper` and the TS contract: changing them breaks
-  the golden fixture and the privacy boundary.
-- Never add rules that are downloaded, evaluated or executed at run time.
+Messages about one-time codes, failed payments and offers are dropped before
+any layout is tried, so you do not need to handle them.
 
-## Bumping versions
+## If a message matches no layout
 
-Change a template's patterns → bump that template's `version` and the
-provider's `parserVersion`. Existing records keep the version they were
-parsed with.
+Kharcha falls back to general keyword rules, which find the amount and
+direction in most alerts. Your bank therefore works as soon as `smsSenders`
+is right. Each layout you add makes it more exact.

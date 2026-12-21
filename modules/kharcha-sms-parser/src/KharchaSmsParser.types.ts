@@ -10,37 +10,10 @@ export type KharchaSmsParserModuleEvents = {
   onNotificationListenerState: () => void;
 };
 
-export type ProviderVerification = 'verified' | 'provisional' | 'unsupported';
-
-export interface NativeProviderInfo {
-  id: string;
-  displayName: string;
-  type: 'bank' | 'wallet';
-  parserVersion: number;
-  verification: ProviderVerification;
-  senderCount: number;
-  templateCount: number;
-  accountIdentifier: 'account_number' | 'wallet_id' | 'card_number';
-  rails: string[];
-  supportNote: string;
-  /** Absent in builds older than Phase 3.5. */
-  notificationApps?: { packageName: string; identity: PackageIdentity }[];
-  notificationTemplateCount?: number;
-}
-
-/**
- * - signature_pinned: package name and signing certificate are published in the registry.
- * - store_listed: package name from the public store listing only; the signer is pinned when the user selects the app.
- */
-export type PackageIdentity = 'signature_pinned' | 'store_listed';
-
 export interface ParserInfo {
   parserVersion: string;
   schemaVersion: number;
   smsIntakeEnabled: boolean;
-  templates: { id: string; version: number; institutionId: string | null; verified: boolean }[];
-  /** Absent in builds older than Phase 3. */
-  providers?: NativeProviderInfo[];
 }
 
 /** Android 13+ "Allow restricted settings" state for this app; absent from older native builds. */
@@ -92,7 +65,6 @@ export interface NativeNotificationApp {
   providerId: string;
   displayName: string;
   packageName: string;
-  identity: PackageIdentity;
   installed: boolean;
   /** Read now: derived from the user's accounts, never chosen per app. */
   selected: boolean;
@@ -100,8 +72,6 @@ export interface NativeNotificationApp {
   allowed?: boolean;
   /** Null until the app is selected and its signer pinned. False means the installed app's signer changed. */
   signerMatches: boolean | null;
-  /** True only when the provider ships a notification template verified from real samples. */
-  formatVerified: boolean;
 }
 
 /** Flags, dates, counts and package names only. Never notification text. */

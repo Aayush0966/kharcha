@@ -1,25 +1,14 @@
 package np.kharcha.smsparser.core
 
 /**
- * Versioned, data-only message templates.
- *
- * A template decides the event kind (and, if fixed, the direction) of a
- * message that passed the gates. Field extraction is shared. Templates are
- * plain data so that institution templates can later be loaded from a signed
- * asset without code changes.
- *
- * Only GENERIC templates ship in Phase 1. They are keyword rules written for
- * this project and do not claim to describe any institution's real format.
- * Institution templates require `verified = true` and at least one verified
- * sender ID; the registry rejects anything else.
+ * Generic keyword rules for messages no bank layout matched
+ * ([MessageFormat]). A template decides the event kind (and, if fixed, the
+ * direction) of a message that passed the gates; field extraction is shared.
+ * They were written for this project and describe no institution's format.
  */
 data class SmsTemplate(
     val id: String,
     val version: Int,
-    /** Null for generic templates. */
-    val institutionId: String? = null,
-    /** Normalized sender IDs this template applies to (institution templates only). */
-    val senders: Set<String> = emptySet(),
     val priority: Int,
     /** Every pattern must match. */
     val all: List<Regex> = emptyList(),
@@ -37,10 +26,7 @@ data class SmsTemplate(
     val debitKind: EventKind? = null,
     val creditKind: EventKind? = null,
     val baseConfidence: Int,
-    val verified: Boolean = false,
 ) {
-    val key: String get() = "$id@$version"
-
     fun matches(text: String, amounts: List<FoundAmount>): Boolean {
         if (all.any { !it.containsMatchIn(text) }) return false
         if (any.isNotEmpty() && any.none { it.containsMatchIn(text) }) return false
@@ -52,45 +38,8 @@ data class SmsTemplate(
     fun kindFor(direction: Direction): EventKind? = if (direction == Direction.DEBIT) debitKind else creditKind
 }
 
-class TemplateRegistryException(message: String) : IllegalArgumentException(message)
-
-class TemplateRegistry(
-    templates: List<SmsTemplate>,
-    val normalizeSms: (sender: String, text: String) -> String = { _, text -> text },
-) {
-    private val generic: List<SmsTemplate>
-    private val bySender: Map<String, List<SmsTemplate>>
-    val all: List<SmsTemplate>
-
-    init {
-        val keys = HashSet<String>()
-        for (t in templates) {
-            if (!keys.add(t.key)) throw TemplateRegistryException("Duplicate template ${t.key}")
-            if (t.institutionId != null) {
-                if (!t.verified) throw TemplateRegistryException("Institution template ${t.key} is not verified")
-                if (t.senders.isEmpty()) throw TemplateRegistryException("Institution template ${t.key} has no senders")
-            } else if (t.senders.isNotEmpty()) {
-                throw TemplateRegistryException("Generic template ${t.key} must not list senders")
-            }
-            if (t.debitKind == null && t.creditKind == null) throw TemplateRegistryException("${t.key} emits nothing")
-        }
-        // Keep only the newest version of each template id.
-        val latest = templates.groupBy { it.id }.map { (_, v) -> v.maxBy { it.version } }
-        all = latest.sortedWith(compareByDescending<SmsTemplate> { it.priority }.thenBy { it.id })
-        generic = all.filter { it.institutionId == null }
-        bySender = all.filter { it.institutionId != null }
-            .flatMap { t -> t.senders.map { TextNormalizer.normalizeSender(it) to t } }
-            .groupBy({ it.first }, { it.second })
-    }
-
-    /** Institution templates for this sender first, then generic templates. */
-    fun candidatesFor(normalizedSender: String): List<SmsTemplate> =
-        (bySender[normalizedSender] ?: emptyList()) + generic
-}
-
 private fun rx(pattern: String) = Regex("(?i)$pattern")
 
-/** Generic keyword templates, version 1. Written for Kharcha; not institution formats. */
 object GenericTemplates {
     private val WALLET_WORD = rx("(\\bwallet\\b|\\besewa\\b|\\be-sewa\\b|\\bkhalti\\b|\\bime ?pay\\b)")
     // Nepali mobile numbers are 10 digits starting 97/98 (optionally +977).
@@ -99,6 +48,7 @@ object GenericTemplates {
             "top[- ]?up\\b.{0,40}\\bto\\s+(?:\\+?977[- ]?)?9[78][\\dX*]{8}\\b)"
     )
 
+    /** Highest priority first. */
     val V1: List<SmsTemplate> = listOf(
         SmsTemplate(
             id = "generic.reversal", version = 1, priority = 100,
@@ -164,5 +114,5 @@ object GenericTemplates {
             any = listOf(rx("\\b(?:credited|deposited|received)\\b"), rx("क्रेडिट|जम्मा|प्राप्त")),
             creditKind = EventKind.CREDIT, baseConfidence = 60,
         ),
-    )
+    ).sortedWith(compareByDescending<SmsTemplate> { it.priority }.thenBy { it.id })
 }

@@ -1,0 +1,13 @@
+{
+  "$schema": "./schema.json",
+  "id": "esewa",
+  "name": "eSewa",
+  "type": "wallet",
+  "aliases": ["esewa", "e-sewa", "e sewa"],
+  "apps": [
+    {
+      "package": "com.f1soft.esewa",
+      "source": "Google Play listing, via store trackers, checked 2026-12-12"
+    }
+  ]
+}

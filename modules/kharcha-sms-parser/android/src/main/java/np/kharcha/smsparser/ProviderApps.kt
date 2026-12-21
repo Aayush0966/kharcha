@@ -3,9 +3,8 @@ package np.kharcha.smsparser
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import np.kharcha.smsparser.providers.NotificationApp
-import np.kharcha.smsparser.providers.PackageIdentity
-import np.kharcha.smsparser.providers.ProviderProfile
+import np.kharcha.smsparser.providers.Provider
+import np.kharcha.smsparser.providers.ProviderApp
 import np.kharcha.smsparser.providers.Providers
 
 /**
@@ -15,11 +14,11 @@ import np.kharcha.smsparser.providers.Providers
  * entries in the module AndroidManifest.xml (no QUERY_ALL_PACKAGES).
  */
 internal object ProviderApps {
-  fun all(): List<Pair<ProviderProfile, NotificationApp>> =
-    Providers.REGISTRY.providers.flatMap { p -> p.notificationApps.map { p to it } }
+  fun all(): List<Pair<Provider, ProviderApp>> =
+    Providers.REGISTRY.providers.flatMap { p -> p.apps.map { p to it } }
 
-  fun entry(packageName: String): Pair<ProviderProfile, NotificationApp>? =
-    Providers.REGISTRY.notificationAppFor(packageName)
+  fun entry(packageName: String): Pair<Provider, ProviderApp>? =
+    Providers.REGISTRY.appFor(packageName)
 
   /**
    * Upper-case hex SHA-256 of the package's signing certificates (including
@@ -45,7 +44,7 @@ internal object ProviderApps {
     null
   }
 
-  /** A SIGNATURE_PINNED app must carry a published certificate; STORE_LISTED apps rely on the user's pin. */
-  fun matchesPublished(app: NotificationApp, current: Set<String>): Boolean =
-    app.identity != PackageIdentity.SIGNATURE_PINNED || current.any { it in app.signingCertSha256 }
+  /** If the bank file lists certificates, one must match; otherwise only the signer pinned at first use counts. */
+  fun matchesPublished(app: ProviderApp, current: Set<String>): Boolean =
+    app.certificates.isEmpty() || current.any { it in app.certificates }
 }

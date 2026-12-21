@@ -39,7 +39,7 @@ object Fixtures {
         }
     }
 
-    fun parser() = SmsParser(fingerprinter = SoftwareHmacFingerprinter(key))
+    fun parser() = SmsParser(SoftwareHmacFingerprinter(key))
 }
 
 /** Deterministic JSON (insertion-ordered keys) so the golden file diffs cleanly. */

@@ -47,13 +47,16 @@
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "prebuild": "expo prebuild --platform android --clean",
+    "banks": "node scripts/banks.mjs",
+    "banks:check": "node scripts/banks.mjs --check",
     "typecheck": "tsc --noEmit",
     "test": "jest --passWithNoTests",
     "test:kotlin": "cd modules/kharcha-sms-parser/parser-core && ./gradlew test --console=plain",
     "golden:update": "cd modules/kharcha-sms-parser/parser-core && ./gradlew test -Pkharcha.updateGolden=true --console=plain",
     "lint": "expo lint",
-    "verify": "npm run typecheck && npm run lint && npm test && npm run test:kotlin"
+    "verify": "npm run banks:check && npm run typecheck && npm run lint && npm test && npm run test:kotlin"
   },
+  "license": "MIT",
   "private": true,
   "engines": {
     "node": ">=22.5"
