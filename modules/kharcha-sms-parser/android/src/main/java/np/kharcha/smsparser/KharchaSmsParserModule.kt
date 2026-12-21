@@ -17,7 +17,9 @@ import np.kharcha.smsparser.providers.Providers
 /**
  * Bridge surface (Phase 3, notifications in Phase 3.5).
  *
- * Only nextCaptureReview exposes one unmatched alert on explicit request.
+ * nextCaptureReview exposes one unmatched alert on explicit request, and
+ * exportRawCaptures decrypts the whole archive only for the user's own
+ * warned, user-initiated share. Nothing is sent anywhere by the app.
  * Raw messages and notifications are read and parsed only
  * natively ([SmsReceiver], [InboxImporter] -> [SmsPipeline];
  * [KharchaNotificationListener] -> [NotificationPipeline]); JavaScript
@@ -140,6 +142,7 @@ class KharchaSmsParserModule : Module() {
 
     AsyncFunction("captureHealth") { Recovery.health(context) }
     AsyncFunction("nextCaptureReview") { CaptureArchive.nextReview(context) }
+    AsyncFunction("exportRawCaptures") { CaptureArchive.exportAll(context) }
     AsyncFunction("resolveCapture") { id: String -> CaptureArchive.reviewed(context, id); SmsPipeline.notifyListenerState() }
     AsyncFunction("dismissCaptureWarning") { at: Double -> Recovery.dismiss(context, at.toLong()) }
     AsyncFunction("recoverNow") { Recovery.configure(context, true) }
