@@ -89,6 +89,17 @@ export function shortDate(at: number, now: number = Date.now()): string {
   return d.getUTCFullYear() === n.getUTCFullYear() ? base : `${base} ${d.getUTCFullYear()}`;
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "Today", "Yesterday", or "Mon 15 Dec" (with the year outside the current one), in Nepal time. */
+export function dayLabel(at: number, now: number = Date.now()): string {
+  const day = startOfDayNpt(at);
+  const today = startOfDayNpt(now);
+  if (day === today) return 'Today';
+  if (day === today - DAY) return 'Yesterday';
+  return `${WEEKDAYS[new Date(day + NPT_OFFSET_MS).getUTCDay()]} ${shortDate(at, now)}`;
+}
+
 /** "14:05" in Nepal time. */
 export function clockTime(at: number): string {
   const d = new Date(at + NPT_OFFSET_MS);

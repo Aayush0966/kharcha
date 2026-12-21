@@ -361,9 +361,32 @@ export interface TransactionQuery {
   /** Case-insensitive match on counterparty or note. */
   search?: string;
   confidences?: readonly Transaction['confidence'][];
+  /**
+   * Activity's money view: only these flows, plus (with `withTransferFees`)
+   * the sending leg of each transfer between own accounts that carried a fee.
+   */
+  realFlows?: readonly Transaction['flow'][];
+  withTransferFees?: boolean;
+  /**
+   * Activity's Transfers view: one row per transfer between own accounts (its
+   * sending leg, or the receiving leg when the sending one is gone) plus
+   * transfer legs that are not paired. With `accountId`, a transfer matches
+   * either end; `search` also matches the other leg and both account names.
+   */
+  transferRows?: boolean;
   limit?: number;
   offset?: number;
 }
+
+/** True for a transfer's sending leg when the transfer carried a fee. */
+const FEE_LEG_SQL = `(flow = 'internal_transfer' AND EXISTS (
+  SELECT 1 FROM transfers tr WHERE tr.id = transactions.transfer_id
+  AND tr.debit_transaction_id = transactions.id AND tr.fee_minor > 0))`;
+
+/** A transfer leg shown as the transfer's one row: unpaired, or no live sending leg other than itself. */
+const TRANSFER_ROW_SQL = `(flow = 'internal_transfer' AND (transfer_id IS NULL OR NOT EXISTS (
+  SELECT 1 FROM transfers tr JOIN transactions d ON d.id = tr.debit_transaction_id
+  WHERE tr.id = transactions.transfer_id AND d.id <> transactions.id AND d.deleted = 0 AND d.flow = 'internal_transfer')))`;
 
 export function transactionsRepo(x: SqlExecutor) {
   return {
@@ -463,7 +486,13 @@ export function transactionsRepo(x: SqlExecutor) {
         where.push(clause);
         p.push(value);
       };
-      eq('account_id = ?', q.accountId);
+      if (q.transferRows && q.accountId !== undefined) {
+        where.push(`(account_id = ? OR EXISTS (SELECT 1 FROM transfers tr WHERE tr.id = transactions.transfer_id
+          AND (tr.from_account_id = ? OR tr.to_account_id = ?)))`);
+        p.push(q.accountId, q.accountId, q.accountId);
+      } else {
+        eq('account_id = ?', q.accountId);
+      }
       eq('direction = ?', q.direction);
       eq('amount_minor = ?', q.amountMinor);
       eq('occurred_at >= ?', q.from);
@@ -473,8 +502,18 @@ export function transactionsRepo(x: SqlExecutor) {
       eq('merchant_id = ?', q.merchantId);
       if (q.search !== undefined && q.search.trim() !== '') {
         const like = `%${q.search.trim().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-        where.push("(counterparty LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')");
-        p.push(like, like);
+        if (q.transferRows) {
+          where.push(`(counterparty LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\'
+            OR EXISTS (SELECT 1 FROM transactions o WHERE transactions.transfer_id IS NOT NULL AND o.transfer_id = transactions.transfer_id
+              AND o.deleted = 0 AND (o.counterparty LIKE ? ESCAPE '\\' OR o.note LIKE ? ESCAPE '\\'))
+            OR EXISTS (SELECT 1 FROM accounts a WHERE a.name LIKE ? ESCAPE '\\' AND (a.id = transactions.account_id
+              OR a.id IN (SELECT tr.from_account_id FROM transfers tr WHERE tr.id = transactions.transfer_id)
+              OR a.id IN (SELECT tr.to_account_id FROM transfers tr WHERE tr.id = transactions.transfer_id))))`);
+          p.push(like, like, like, like, like);
+        } else {
+          where.push("(counterparty LIKE ? ESCAPE '\\' OR note LIKE ? ESCAPE '\\')");
+          p.push(like, like);
+        }
       }
       if (q.confidences?.length) {
         where.push(`confidence IN (${q.confidences.map(() => '?').join(',')})`);
@@ -485,6 +524,12 @@ export function transactionsRepo(x: SqlExecutor) {
         where.push(`flow IN (${q.flows.map(() => '?').join(',')})`);
         p.push(...q.flows);
       }
+      if (q.realFlows) {
+        const flows = q.realFlows.length ? `flow IN (${q.realFlows.map(() => '?').join(',')})` : '0';
+        where.push(q.withTransferFees ? `(${flows} OR ${FEE_LEG_SQL})` : flows);
+        p.push(...q.realFlows);
+      }
+      if (q.transferRows) where.push(TRANSFER_ROW_SQL);
       if (q.sources?.length) {
         where.push(`source IN (${q.sources.map(() => '?').join(',')})`);
         p.push(...q.sources);
@@ -546,6 +591,18 @@ export function transfersRepo(x: SqlExecutor) {
     async get(id: Id): Promise<Transfer | null> {
       const r = await x.first<Row>('SELECT * FROM transfers WHERE id = ?', [id]);
       return r ? toTransfer(r) : null;
+    },
+    async getMany(ids: readonly Id[]): Promise<Transfer[]> {
+      const unique = [...new Set(ids)];
+      if (unique.length === 0) return [];
+      const out: Transfer[] = [];
+      // Stay well under SQLite's bound-parameter limit.
+      for (let i = 0; i < unique.length; i += 500) {
+        const chunk = unique.slice(i, i + 500);
+        const rows = await x.all<Row>(`SELECT * FROM transfers WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk);
+        out.push(...rows.map(toTransfer));
+      }
+      return out;
     },
     async setStatus(id: Id, status: Transfer['status']): Promise<void> {
       await x.run('UPDATE transfers SET status = ? WHERE id = ?', [status, id]);
