@@ -27,6 +27,8 @@ export const APP_EVENTS = {
   ledger_read_failed: 'Could not read from the local ledger',
   ledger_save_failed: 'Could not save to the local ledger',
   notification_check_failed: 'Could not check notification access',
+  notification_reconnected: 'Notification listener reconnected',
+  notification_reconnect_failed: 'Notification listener still not connected after reconnect',
   tracking_sync_failed: 'Could not sync tracking sources',
   tracking_save_failed: 'Could not save incoming alerts; pending items can retry',
   sms_permission_removed: 'SMS tracking paused: Android permission removed',

@@ -1,5 +1,5 @@
 import type { NativeNotificationApp, NativeNotificationStatus } from '../../../modules/kharcha-sms-parser';
-import { deriveNotificationState } from '../notificationAccess';
+import { deriveNotificationState, waitForListenerConnected } from '../notificationAccess';
 import { deriveSmsAccessState } from '../smsAccess';
 
 test('runtime grants count as declarations without bypassing SMS disclosure', () => {
@@ -22,4 +22,14 @@ test('an unrelated installed app cannot make a missing or changed account app ap
   expect(deriveNotificationState(status).kind).toBe('active');
   expect(deriveNotificationState({ ...status, accessGranted: false }).kind).toBe('needs_access');
   expect(deriveNotificationState({ ...status, listenerConnected: false }).kind).toBe('disconnected');
+});
+
+test('reconnect polling waits for the listener to bind, then gives up cleanly', async () => {
+  const base = { listenerConnected: false } as NativeNotificationStatus;
+  const seq = [base, base, { ...base, listenerConnected: true }];
+  let i = 0;
+  await expect(waitForListenerConnected(async () => seq[Math.min(i++, seq.length - 1)] ?? base, 10, 0, async () => {})).resolves.toBe(true);
+  expect(i).toBe(3);
+  await expect(waitForListenerConnected(async () => base, 3, 0, async () => {})).resolves.toBe(false);
+  await expect(waitForListenerConnected(async () => { throw new Error('native down'); }, 2, 0, async () => {})).resolves.toBe(false);
 });
