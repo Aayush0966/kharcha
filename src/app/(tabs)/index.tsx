@@ -10,6 +10,7 @@ import { BudgetMeter } from '../../features/Budget';
 import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
 import { useMoney } from '../../state/amountVisibility';
+import { LaunchTarget, ReleaseLaunch } from '../../state/launch';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
@@ -141,7 +142,7 @@ export default function OverviewScreen() {
   const money = useMoney();
   const [breakdown, setBreakdown] = useState(false);
   if (q.status !== 'ready') return (
-    <Screen>{q.status === 'error' ? <ErrorState message={q.error} onRetry={q.reload} /> : <LoadingRows rows={5} />}</Screen>
+    <Screen>{q.status === 'error' ? <><ReleaseLaunch /><ErrorState message={q.error} onRetry={q.reload} /></> : <LoadingRows rows={5} />}</Screen>
   );
 
   const d = q.data;
@@ -155,7 +156,10 @@ export default function OverviewScreen() {
       <Animated.View style={[blend, { backgroundColor: skyColor(mode === 'dark') }]}>
         <View style={styles.hero}>
           <View style={styles.row}>
-            <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
+            {/* The launch mark settles exactly here, then this logo takes over. */}
+            <LaunchTarget>
+              <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
+            </LaunchTarget>
             <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.brand]}>Kharcha</Txt>
             <Tap accessibilityRole="button" accessibilityLabel="Switch theme" style={[styles.icon, { backgroundColor: palette.raised }]}
               onPress={() => void setAppearance(mode === 'dark' ? 'light' : 'dark').catch(() => snack('Theme could not be saved'))}>
