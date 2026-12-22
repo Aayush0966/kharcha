@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Linking, StyleSheet, Switch, View } from 'react-native';
 
+import { AlertHistory } from '../features/AlertHistory';
 import { CaptureStatus } from '../features/CaptureHealth';
 import { shortDate } from '../domain/time';
 import { loadMessages } from '../features/loaders';
@@ -262,6 +263,7 @@ export default function MessagesScreen() {
         {(running || (canImport && scan)) && <ImportPanel />}
         <Button kind="quiet" icon="accounts" label="Compare a statement" onPress={() => router.push('/data')} />
       </Card>
+      <AlertHistory />
       <AppLogButton />
       <SmsDiagnosticsPanel />
     </Screen>

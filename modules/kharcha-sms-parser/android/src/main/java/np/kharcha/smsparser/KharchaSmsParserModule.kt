@@ -137,6 +137,10 @@ class KharchaSmsParserModule : Module() {
 
     AsyncFunction("captureHealth") { Recovery.health(context) }
     AsyncFunction("nextCaptureReview") { CaptureArchive.nextReview(context) }
+    AsyncFunction("setSampleCollection") { enabled: Boolean ->
+      SmsSettingsStore(context).setCollectSamples(enabled)
+      SmsPipeline.notifyListenerState()
+    }
     AsyncFunction("exportRawCaptures") { CaptureArchive.exportAll(context) }
     AsyncFunction("resolveCapture") { id: String -> CaptureArchive.reviewed(context, id); SmsPipeline.notifyListenerState() }
     AsyncFunction("dismissCaptureWarning") { at: Double -> Recovery.dismiss(context, at.toLong()) }
