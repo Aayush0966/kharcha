@@ -37,6 +37,22 @@
       "message": "Payment successful to {payee} with amount {amount} and remarks MOS/{skip}/{phone}/{skip} From a/c : {account} Txn ID : {reference}"
     },
     {
+      "id": "wallet-payment-app",
+      "kind": "payment",
+      "channel": "wallet",
+      "message": "{skip}. Payment successful to {payee} with amount {amount} and remarks MOS/{skip}/{phone}/{skip} From a/c : {account} TXN : {reference}"
+    },
+    {
+      "id": "payment",
+      "kind": "payment",
+      "message": "Payment successful to {payee} with amount {amount} and remarks {skip} From a/c : {account} Txn ID : {reference}"
+    },
+    {
+      "id": "payment-app",
+      "kind": "payment",
+      "message": "{skip}. Payment successful to {payee} with amount {amount} and remarks {skip} From a/c : {account} TXN : {reference}"
+    },
+    {
       "id": "account-transfer-out",
       "kind": "transfer_out",
       "message": "Withdrawn Rs {amount} From A/C:{account} To A/C:{skip} with Remarks:MOS/Trf to {payee} from {skip} charge:{fee} Txn ID:{reference}"
@@ -67,6 +83,20 @@
     {
       "message": "Payment successful to Khalti with amount 1,500.00 and remarks MOS/Khalti/9800000000/movie\nFrom a/c : ###1234\nTxn ID : DEMO1234567",
       "expect": { "format": "wallet-payment", "amount": "1500.00", "account": "1234", "payee": "Khalti", "phone": "9800000000", "reference": "DEMO1234567" }
+    },
+    {
+      "via": "app",
+      "message": "Merchant Payment - Customer. Payment successful to Khalti with amount 1,500.00 and remarks MOS/Khalti/9800000000/movie\nFrom a/c : ###1234\nTXN : DEMO1234567",
+      "expect": { "format": "wallet-payment-app", "amount": "1500.00", "account": "1234", "payee": "Khalti", "phone": "9800000000", "reference": "DEMO1234567" }
+    },
+    {
+      "message": "Payment successful to Demo Shop with amount 250.00 and remarks lunch\nFrom a/c : ###1234\nTxn ID : DEMO1234567",
+      "expect": { "format": "payment", "amount": "250.00", "account": "1234", "payee": "Demo Shop", "reference": "DEMO1234567" }
+    },
+    {
+      "via": "app",
+      "message": "Merchant Payment - Customer. Payment successful to Demo Shop with amount 250.00 and remarks lunch\nFrom a/c : ###1234\nTXN : DEMO1234567",
+      "expect": { "format": "payment-app", "amount": "250.00", "account": "1234", "payee": "Demo Shop", "reference": "DEMO1234567" }
     },
     {
       "message": "Withdrawn Rs 740.00 From A/C:###1234 To A/C:###5678 with Remarks:MOS/Trf to SAMPLE from DEMO/Others lunch charge:0 Txn ID:DEMO1234567",
