@@ -24,8 +24,6 @@ import { monthReport, type MonthReport } from '../engine/analytics';
 import { dailyCashflow, type CashflowEntry, type DayCashflow } from '../engine/cashflow';
 import { UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
-import type { NativeProviderInfo } from '../../modules/kharcha-sms-parser';
-import { SUPPORTED_SMS_PROVIDERS } from '../institutions/smsProviders';
 import { getNativeParserInfo } from '../parser/native';
 import { accountBalance } from '../services/ledger';
 import { SETTING, type SmsChoice } from '../services/manage';
@@ -407,96 +405,19 @@ export async function loadSettings(ctx: EngineContext): Promise<SettingsData> {
 
 // -- Bank messages (Phase 3) ------------------------------------------------------------
 
-export interface SourceProvider {
-  id: string;
-  name: string;
-  type: 'bank' | 'wallet';
-  /** From the native registry when present; otherwise the static list. */
-  verification: NativeProviderInfo['verification'];
-  note: string;
-  parserVersion: number | null;
-  /** The user's accounts at this provider. */
-  accountCount: number;
-}
-
-export interface SourceCoverage {
-  institutionId: string;
-  name: string;
-  /** Observations stored from SMS and from app notifications. */
-  sms: number;
-  notifications: number;
-}
-
-export interface MessagesData {
-  providers: SourceProvider[];
-  senders: { sender: string; institutionName: string }[];
-  /** Stored SMS observations by status (linked, duplicate, unresolved_account). */
-  counts: Record<string, number>;
-  lastMessageAt: number | null;
-  /** Stored notification observations by status. */
-  notificationCounts: Record<string, number>;
-  lastNotificationAt: number | null;
-  /** Open review items raised by app notifications. */
-  notificationReviewCount: number;
-  coverage: SourceCoverage[];
-  parserVersion: string | null;
-}
-
-/** Counts and names only: no observation details. */
-export async function loadMessages(ctx: EngineContext): Promise<MessagesData> {
+// Tracking needs only actionable items. Avoid loading full coverage reports on each change.
+export async function loadMessages(ctx: EngineContext) {
   const r = repos(ctx.db);
-  const [institutions, accounts, senders, counts, lastMessageAt, notificationCounts, lastNotificationAt, notificationReviewCount, rawCoverage] =
-    await Promise.all([
-      r.institutions.list(),
-      r.accounts.listActive(),
-      r.institutions.listSenders(),
-      r.observations.countByStatus('sms'),
-      r.observations.lastReceivedAt('sms'),
-      r.observations.countByStatus('notification'),
-      r.observations.lastReceivedAt('notification'),
-      r.observations.openNotificationReviewCount(),
-      r.observations.coverage(),
-    ]);
-  const info = getNativeParserInfo();
+  const [institutions, senders, unassigned] = await Promise.all([
+    r.institutions.list(),
+    r.institutions.listSenders(),
+    ctx.db.first<{ count: number }>("SELECT COUNT(*) AS count FROM sms_observations WHERE status = 'unresolved_account'"),
+  ]);
   const names = new Map(institutions.map((i) => [i.id, i.name]));
-  const providers = SUPPORTED_SMS_PROVIDERS.map((p): SourceProvider => {
-    const n = info?.providers?.find((x) => x.id === p.id);
-    return {
-      id: p.id,
-      name: n?.displayName ?? names.get(p.id) ?? p.id,
-      type: p.type,
-      verification: n?.verification ?? p.verification,
-      note: n?.supportNote ?? p.note,
-      parserVersion: n?.parserVersion ?? null,
-      accountCount: accounts.filter((a) => a.institutionId === p.id).length,
-    };
-  });
   return {
-    providers,
     senders: senders.map((s) => ({ sender: s.sender, institutionName: names.get(s.institutionId) ?? s.institutionId })),
-    counts,
-    lastMessageAt,
-    notificationCounts,
-    lastNotificationAt,
-    notificationReviewCount,
-    coverage: coverageByInstitution(rawCoverage, names),
-    parserVersion: info?.parserVersion ?? null,
+    unassigned: Number(unassigned?.count ?? 0),
   };
-}
-
-function coverageByInstitution(
-  rows: { sourceType: 'sms' | 'notification'; institutionId: string | null; count: number }[],
-  names: Map<string, string>,
-): SourceCoverage[] {
-  const byId = new Map<string, SourceCoverage>();
-  for (const row of rows) {
-    if (!row.institutionId) continue;
-    const c = byId.get(row.institutionId) ?? { institutionId: row.institutionId, name: names.get(row.institutionId) ?? row.institutionId, sms: 0, notifications: 0 };
-    if (row.sourceType === 'notification') c.notifications += row.count;
-    else c.sms += row.count;
-    byId.set(row.institutionId, c);
-  }
-  return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 // -- Category drill-down ------------------------------------------------------------
