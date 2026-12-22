@@ -2,6 +2,9 @@ package np.kharcha.pdftext
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Build
 import com.google.android.gms.tasks.Tasks
@@ -40,6 +43,10 @@ class KharchaPdfTextModule : Module() {
       appContext.currentActivity?.intent?.let { captureShare(it) }
     }
 
+    OnActivityEntersForeground {
+      appContext.currentActivity?.intent?.let { captureShare(it) }
+    }
+
     OnNewIntent { intent ->
       captureShare(intent)
     }
@@ -60,20 +67,33 @@ class KharchaPdfTextModule : Module() {
     AsyncFunction("extractImageText") { uri: String ->
       val ctx = appContext.reactContext?.applicationContext
         ?: throw CodedException("ERR_NO_CONTEXT", "No app context.", null)
-      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-      try {
-        val text = Tasks.await(recognizer.process(InputImage.fromFilePath(ctx, Uri.parse(uri))))
-        text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
-          line.boundingBox?.let {
-            mapOf("text" to line.text, "left" to it.left, "top" to it.top, "right" to it.right, "bottom" to it.bottom)
+      recognize(InputImage.fromFilePath(ctx, Uri.parse(uri)))
+    }
+
+    // Some wallets export the entire receipt as one picture inside a PDF.
+    AsyncFunction("extractReceiptPage") { uri: String ->
+      val ctx = appContext.reactContext?.applicationContext
+        ?: throw CodedException("ERR_NO_CONTEXT", "No app context.", null)
+      val fd = ctx.contentResolver.openFileDescriptor(Uri.parse(uri), "r")
+        ?: throw CodedException("ERR_PDF_OPEN", "Could not open the receipt.", null)
+      fd.use { descriptor ->
+        PdfRenderer(descriptor).use { renderer ->
+          require(renderer.pageCount == 1)
+          renderer.openPage(0).use { page ->
+            val scale = 1800.0 / maxOf(page.width, page.height)
+            val bitmap = Bitmap.createBitmap(
+              (page.width * scale).toInt().coerceIn(1, 1800),
+              (page.height * scale).toInt().coerceIn(1, 1800), Bitmap.Config.ARGB_8888
+            )
+            try {
+              bitmap.eraseColor(Color.WHITE)
+              page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+              recognize(InputImage.fromBitmap(bitmap, 0))
+            } finally {
+              bitmap.recycle()
+            }
           }
         }
-      } catch (e: IOException) {
-        throw CodedException("ERR_IMAGE_READ", "This picture could not be opened.", e)
-      } catch (e: ExecutionException) {
-        throw CodedException("ERR_IMAGE_READ", "The text on this picture could not be read.", e)
-      } finally {
-        recognizer.close()
       }
     }
 
@@ -105,29 +125,63 @@ class KharchaPdfTextModule : Module() {
     }
   }
 
+  private fun recognize(image: InputImage): List<Map<String, Any>> {
+    val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    try {
+      return Tasks.await(recognizer.process(image)).textBlocks.flatMap { it.lines }.mapNotNull { line ->
+        line.boundingBox?.let {
+          mapOf("text" to line.text, "left" to it.left, "top" to it.top, "right" to it.right, "bottom" to it.bottom)
+        }
+      }
+    } catch (e: ExecutionException) {
+      throw CodedException("ERR_IMAGE_READ", "The text on this picture could not be read.", e)
+    } finally {
+      recognizer.close()
+    }
+  }
+
   private fun captureShare(intent: Intent) {
     if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
     val ctx = appContext.reactContext?.applicationContext ?: appContext.currentActivity ?: return
-    val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
-    val (images, documents) = sharedUris(intent).take(MAX_SHARED_FILES).partition { isImage(ctx, it, intent.type) }
+    val clip = runCatching { intent.clipData }.getOrNull()
+    val text = runCatching {
+      (intent.getCharSequenceExtra(Intent.EXTRA_TEXT) ?: clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text)
+        ?.toString()?.takeIf { it.isNotBlank() }
+    }.getOrNull()
+    val streams = runCatching { sharedUris(intent) }.getOrDefault(emptyList())
+    val clips = clip?.let { data ->
+      (0 until minOf(data.itemCount, MAX_SHARED_FILES + 1)).mapNotNull { data.getItemAt(it).uri }
+    }.orEmpty()
+    val files = (streams + clips).distinct()
+    val (images, documents) = files.filter { it.scheme == "content" }.take(MAX_SHARED_FILES)
+      .partition { isImage(ctx, it, intent.type) }
     val copiedDocuments = documents.mapNotNull { copyToCache(ctx, it) }
     val copiedImages = images.mapNotNull { copyToCache(ctx, it) }
-    if (copiedDocuments.isEmpty() && copiedImages.isEmpty() && text == null) return
+    val copied = copiedDocuments.size + copiedImages.size
+    val failed = copied < files.size || (copied == 0 && text == null)
     synchronized(pendingLock) {
       pendingShare = mapOf(
+        "failed" to failed,
         "uris" to copiedDocuments,
         "images" to copiedImages,
         "text" to text,
       )
     }
     // Consume the intent so a recreation does not import the same share twice.
+    intent.action = Intent.ACTION_MAIN
     appContext.currentActivity?.intent = Intent(Intent.ACTION_MAIN)
     runCatching { sendEvent(EVENT_SHARED_RECEIPT, mapOf<String, Any?>()) }
   }
 
   /** By the file's own type; the intent may only give a mixed one for several files. */
-  private fun isImage(ctx: Context, uri: Uri, intentType: String?): Boolean =
-    (runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: intentType)?.startsWith("image/") == true
+  private fun isImage(ctx: Context, uri: Uri, intentType: String?): Boolean {
+    val type = runCatching { ctx.contentResolver.getType(uri) }.getOrNull()
+    return when {
+      type == "application/pdf" -> false
+      type?.startsWith("image/") == true -> true
+      else -> intentType?.startsWith("image/") == true
+    }
+  }
 
   @Suppress("DEPRECATION")
   private fun sharedUris(intent: Intent): List<Uri> {

@@ -163,3 +163,13 @@ test('auto-save only when every field is confident', () => {
     expect(canAutoSaveReceipt({ ...receipt, ...change }, 'debit', 1)).toBe(false);
   }
 });
+
+test('a Khalti wallet payment between people still needs direction, including split PDF fields', () => {
+  const receipt = parseReceiptText([
+    'Khalti', 'Transaction Type', 'Wallet payment', 'Amount', '250.00',
+    'From', 'Demo Buyer(9800000000)', 'To', 'Demo Receiver(9800000001)',
+    'Transaction State', 'Completed',
+  ].join('\n'))!;
+  expect(receipt).toMatchObject({ amountMinor: 25000, merchantPayment: false, status: 'complete' });
+  expect(receiptDirection(receipt, { payer: false, payee: false })).toBeNull();
+});

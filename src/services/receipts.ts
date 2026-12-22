@@ -41,6 +41,7 @@ export interface PreparedReceipt {
   categoryId: Id | null;
   /** The payment is already in the ledger under one of the receipt's codes. */
   duplicate: boolean;
+  transactionId?: Id | null;
   /** Clear enough to save without asking. */
   auto: boolean;
 }
@@ -116,8 +117,11 @@ export async function prepareReceipt(
   }
   const direction = receiptDirection(receipt, await ownSides(ctx, receipt));
   const matching = receipt.provider ? active.filter((a) => a.institutionId === receipt.provider) : [];
-  const account = matching[0] ?? active.find((a) => a.kind === 'wallet') ?? active[0];
-  const duplicate = (await recordedAs(ctx.db, receipt.references)) !== undefined;
+  const account = receipt.provider
+    ? (matching.length === 1 ? matching[0] : undefined)
+    : active.length === 1 ? active[0] : undefined;
+  const transactionId = await recordedAs(ctx.db, receipt.references);
+  const duplicate = transactionId !== undefined;
   return {
     sourceId,
     receipt,
@@ -125,7 +129,7 @@ export async function prepareReceipt(
     accountId: account?.id ?? null,
     counterparty: direction ? receiptCounterparty(receipt, direction) ?? '' : '',
     categoryId: direction ? receiptCategory(receipt, direction) : null,
-    duplicate,
+    duplicate, transactionId,
     // A digit can be misread on a picture, so the user always checks it.
     auto: !duplicate && source !== 'image' && canAutoSaveReceipt(receipt, direction, matching.length),
   };

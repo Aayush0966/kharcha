@@ -134,10 +134,12 @@ export default function OverviewScreen() {
     const value = mode === 'dark' ? 1 : 0;
     turn.set(motion.reduced ? value : withTiming(value, { duration: THEME_MS }));
   }, [mode, motion.reduced, turn]);
-  const still = motion.reduced;
-  const orbit = useAnimatedStyle(() => still ? { transform: [] } : ({
-    transform: [{ rotate: `${(turn.get() - (mode === 'dark' ? 1 : 0)) * 110}deg` },
-      { scale: 1 - Math.sin(Math.PI * turn.get()) * 0.25 }],
+  // Keep both icons mounted. Reversing a tap continues from the current frame.
+  const moon = useAnimatedStyle(() => ({
+    opacity: 1 - turn.get(), transform: [{ rotate: `${turn.get() * 65}deg` }],
+  }));
+  const sun = useAnimatedStyle(() => ({
+    opacity: turn.get(), transform: [{ rotate: `${(turn.get() - 1) * 65}deg` }],
   }));
   const blend = !motion.reduced && surfaceTransition;
   const money = useMoney();
@@ -162,7 +164,10 @@ export default function OverviewScreen() {
             <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.brand]}>Kharcha</Txt>
             <Tap accessibilityRole="button" accessibilityLabel="Switch theme" style={[styles.icon, { backgroundColor: palette.raised }]}
               onPress={() => void setAppearance(mode === 'dark' ? 'light' : 'dark').catch(() => snack('Theme could not be saved'))}>
-              <Animated.View style={orbit}><Icon name={mode === 'dark' ? 'sun' : 'moon'} color={palette.ink} size={20} /></Animated.View>
+              <View style={{ width: 20, height: 20 }} accessible={false}>
+                <Animated.View style={[StyleSheet.absoluteFill, moon]}><Icon name="moon" color={palette.ink} size={20} /></Animated.View>
+                <Animated.View style={[StyleSheet.absoluteFill, sun]}><Icon name="sun" color={palette.ink} size={20} /></Animated.View>
+              </View>
             </Tap>
             <Tap accessibilityRole="button" accessibilityLabel="Event log" style={[styles.icon, { backgroundColor: palette.raised }]} onPress={() => router.push('/events')}>
               <Icon name="bell" color={palette.ink} size={20} />

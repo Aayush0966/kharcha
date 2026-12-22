@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { getSetting, setSetting, SETTING, type Appearance, type SmsChoice } from '../services/manage';
+import { THEME_MS } from '../theme/transition';
 import { isAccentId, type AccentId } from '../theme/themes';
 import { useTheme } from '../theme/ThemeProvider';
 import { rememberLaunchAppearance } from '../../modules/kharcha-appearance';
@@ -66,11 +67,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [ctx],
   );
 
+  // Android's synchronous night-mode change can interrupt a running animation.
+  // Keep the UI optimistic, serialize writes and sync only the settled choice.
+  const writes = useRef(Promise.resolve());
+  const launchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(launchTimer.current), []);
   const setAppearance = useCallback(
     async (a: Appearance) => {
       setPreference(a);
-      await setSetting(ctx, SETTING.appearance, a);
-      rememberLaunchAppearance(a);
+      clearTimeout(launchTimer.current);
+      const save = writes.current.catch(() => undefined).then(() => setSetting(ctx, SETTING.appearance, a));
+      writes.current = save;
+      await save;
+      if (writes.current === save) {
+        launchTimer.current = setTimeout(() => rememberLaunchAppearance(a), THEME_MS);
+      }
     },
     [ctx, setPreference],
   );

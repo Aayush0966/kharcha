@@ -12,13 +12,13 @@ import type { EngineContext } from '../../engine/context';
 import { addExpense, addIncome, addTransfer, createAccount, setExcluded } from '../../services/ledger';
 import { getSetting, SETTING } from '../../services/manage';
 import { AmountVisibilityContext, useAmountVisibility } from '../../state/amountVisibility';
-import { AppStateProvider } from '../../state/AppState';
+import { AppStateProvider, useAppState } from '../../state/AppState';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
 import { palettes } from '../../theme/tokens';
-import { ThemeProvider } from '../../theme/ThemeProvider';
+import { ThemeProvider, useTheme } from '../../theme/ThemeProvider';
 import { SnackbarProvider } from '../../ui/Snackbar';
 import { Txt } from '../../ui/Text';
 import { loadActivity, type ActivityFilter } from '../loaders';
@@ -78,23 +78,20 @@ afterEach(async () => {
 
 const filter = (f: Partial<ActivityFilter>): ActivityFilter => ({ kind: 'all', search: '', accountId: null, categoryId: null, period: null, ...f });
 
-test('All lists real money only: no transfer legs, the fee as spending, refunds as money in', async () => {
-  const { items, days } = await loadActivity(ctx, filter({}));
+test('All shows one transfer with its fee inline alongside ordinary payments', async () => {
+  const { items } = await loadActivity(ctx, filter({}));
   const ids = items.map((i) => i.tx.id);
   expect(ids).not.toContain(transfer.credit.id);
-  expect(items.filter((i) => i.kind === 'transfer')).toHaveLength(0);
-  expect(items.find((i) => i.tx.id === transfer.debit.id)).toMatchObject({ kind: 'fee', transfer: { feeMinor: 1_000 } });
+  expect(items.filter((i) => i.kind === 'transfer')).toHaveLength(1);
+  expect(items.find((i) => i.tx.id === transfer.debit.id)).toMatchObject({ kind: 'transfer', transfer: { feeMinor: 1_000 } });
   expect(items.map((i) => i.tx.flow)).toEqual(expect.arrayContaining(['expense', 'income', 'refund', 'excluded']));
-
-  expect(days.get(startOfDayNpt(NOW))).toEqual({ day: startOfDayNpt(NOW), spentMinor: 121_000, inMinor: 60_000, netMinor: -61_000 });
-  expect(days.get(startOfDayNpt(NOW - 24 * HOUR))).toMatchObject({ spentMinor: 20_000, inMinor: 0, netMinor: -20_000 });
 });
 
 test('Transfers shows each transfer once, by either account and by name', async () => {
-  const { items, days } = await loadActivity(ctx, filter({ kind: 'transfers' }));
+  const { items } = await loadActivity(ctx, filter({ kind: 'transfers' }));
   expect(items).toHaveLength(1);
   expect(items[0]).toMatchObject({ kind: 'transfer', tx: { id: transfer.debit.id }, transfer: { amountMinor: 500_000, feeMinor: 1_000 } });
-  expect(days.size).toBe(0);
+  expect((await loadActivity(ctx, filter({ search: 'esewa' }))).items.filter(i => i.kind === 'transfer')).toHaveLength(1);
 
   for (const accountId of [bank.id, wallet.id]) {
     expect((await loadActivity(ctx, filter({ kind: 'transfers', accountId }))).items).toHaveLength(1);
@@ -105,13 +102,12 @@ test('Transfers shows each transfer once, by either account and by name', async 
   expect((await loadActivity(ctx, filter({ search: 'Bhatbhateni' }))).items.map((i) => i.kind)).toEqual(['tx']);
 });
 
-test('the account filter and chips narrow the day totals too', async () => {
+test('All matches the receiving account and Spending includes just the fee', async () => {
   const wallets = await loadActivity(ctx, filter({ accountId: wallet.id }));
   expect(wallets.items.map((i) => i.tx.id)).not.toContain(transfer.credit.id);
-  expect(wallets.days.get(startOfDayNpt(NOW))).toMatchObject({ spentMinor: 0, inMinor: 10_000 });
+  expect(wallets.items.map(i => i.tx.id)).toContain(transfer.debit.id);
   const spending = await loadActivity(ctx, filter({ kind: 'spending' }));
   expect(spending.items.map((i) => i.kind).sort()).toEqual(['fee', 'tx', 'tx']);
-  expect(spending.days.get(startOfDayNpt(NOW))).toMatchObject({ spentMinor: 121_000, inMinor: 0 });
 });
 
 test('Needs review still lists flagged rows, transfer legs included', async () => {
@@ -137,20 +133,22 @@ async function mount(page: ReactNode, hidden: boolean, mode: 'light' | 'dark' = 
   return setHidden;
 }
 
-test('Activity keeps amounts visible while they are hidden, with day totals and one row per transfer', async () => {
+test('Activity keeps amounts visible while they are hidden, without day totals and one row per transfer', async () => {
   await mount(<ActivityScreen />, true);
   const today = startOfDayNpt(NOW);
   expect(await screen.findByText('Today')).toBeTruthy();
   expect(screen.getByText('Yesterday')).toBeTruthy();
-  expect(screen.getByTestId(`day-${today}`).props.accessibilityLabel).toBe('Today. Spent Rs 1,210. In Rs 600. Net -Rs 610.');
-  expect(screen.getByText('Net -Rs 610')).toBeTruthy();
-  expect(screen.getByText('Rs 600')).toHaveStyle({ color: palettes.day.income });
-  expect(screen.getByText('Rs 1,210')).toHaveStyle({ color: palettes.day.danger });
+  expect(screen.getByTestId(`day-${today}`).props.accessibilityLabel).toBe('Today');
+  expect(screen.queryByText('Money in')).toBeNull();
+  expect(screen.queryByText('Spent')).toBeNull();
+  expect(screen.getByText('Global IME → Bhatbhateni')).toBeTruthy();
+  expect(screen.getByText('Daraz → eSewa')).toBeTruthy();
+  expect(screen.getByTestId(`route-${transfer.debit.id}`)).toBeTruthy();
   expect(screen.getByText('+Rs 500')).toHaveStyle({ color: palettes.day.income });
   expect(screen.getByText('+Rs 100')).toHaveStyle({ color: palettes.day.income });
   expect(screen.getByText('−Rs 1,200')).toHaveStyle({ color: palettes.day.danger });
   expect(screen.getByText('Rs 300')).toHaveStyle({ color: palettes.day.inkMuted });
-  expect(screen.getByTestId(`fee-amount-${transfer.debit.id}`).props.children).toBe('−Rs 10');
+  expect(screen.getByText(/Transfer · fee Rs 10/)).toBeTruthy();
   expect(screen.queryByText('+Rs 5,000')).toBeNull();
   expect(screen.queryByText('Rs ••••')).toBeNull();
 
@@ -161,12 +159,12 @@ test('Activity keeps amounts visible while they are hidden, with day totals and 
   expect(screen.queryByTestId(`day-totals-${today}`)).toBeNull();
 });
 
-test('Activity uses the night palette for both daily totals and signed rows', async () => {
+test('Activity uses the night palette for signed rows and separates transfer fees in Spending', async () => {
   await mount(<ActivityScreen />, false, 'dark');
-  expect(await screen.findByText('Rs 600')).toHaveStyle({ color: palettes.night.income });
-  expect(screen.getByText('Rs 1,210')).toHaveStyle({ color: palettes.night.danger });
-  expect(screen.getByText('+Rs 500')).toHaveStyle({ color: palettes.night.income });
-  expect(screen.getByText('−Rs 10')).toHaveStyle({ color: palettes.night.danger });
+  expect(await screen.findByText('+Rs 500')).toHaveStyle({ color: palettes.night.income });
+  expect(screen.getByText('−Rs 1,200')).toHaveStyle({ color: palettes.night.danger });
+  await fireEvent.press(screen.getByTestId('kind-spending'));
+  expect(await screen.findByText('−Rs 10')).toHaveStyle({ color: palettes.night.danger });
 });
 
 test('Accounts masks every amount while hidden and keeps the eye to turn them back on', async () => {
@@ -213,4 +211,24 @@ test('the hide-amounts choice is saved and comes back after a restart', async ()
   await first.unmount();
   await render(tree());
   expect((await screen.findByTestId('probe')).props.children).toBe('hidden');
+});
+
+test('rapid mode changes show and persist the last choice', async () => {
+  function Toggle() {
+    const { setAppearance } = useAppState();
+    const { mode } = useTheme();
+    return <Txt testID="switch" onPress={async () => {
+      await Promise.all([setAppearance('dark'), setAppearance('light'), setAppearance('dark')]);
+    }}>{mode}</Txt>;
+  }
+  await render(
+    <ThemeProvider initialPreference="light" forceReducedMotion>
+      <LedgerProvider backend={{ open: async () => ctx, erase: async () => {}, canEraseAfter: () => false }}>
+        <AppStateProvider><Toggle /></AppStateProvider>
+      </LedgerProvider>
+    </ThemeProvider>,
+  );
+  await fireEvent.press(await screen.findByTestId('switch'));
+  expect(screen.getByTestId('switch').props.children).toBe('dark');
+  expect(await getSetting(ctx, SETTING.appearance)).toBe('dark');
 });

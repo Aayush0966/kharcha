@@ -1,19 +1,18 @@
 import { router } from 'expo-router';
 import { memo } from 'react';
-import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { CATEGORY } from '../domain/categories';
 import type { Transaction, Transfer } from '../domain/models';
 import { clockTime, dayLabel } from '../domain/time';
-import type { DayCashflow } from '../engine/cashflow';
 import type { Lookups } from '../features/loaders';
 import { accountLabel, originLabel, statusLabel, titleFor } from '../features/present';
 import { useMoney } from '../state/amountVisibility';
 import { categoryColor } from '../theme/categoryColors';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
-import { CategoryMark, FlowMark } from './CategoryMark';
-import { Icon } from './Icon';
+import { CategoryMark } from './CategoryMark';
+import { ProviderMark } from './ProviderMark';
 import { Tap } from './Tap';
 import { Txt } from './Text';
 
@@ -63,15 +62,20 @@ export const TransferRow = memo(function TransferRow({ tx, transfer, lookups }: 
       style={styles.row}
       testID={`transfer-${tx.id}`}
     >
-      <View style={[styles.mark, { backgroundColor: palette.transferTint }]}>
-        <FlowMark size={20} flow="internal_transfer" />
-      </View>
+      {transfer ? (
+        <View style={styles.pair} testID={`route-${tx.id}`}>
+          <ProviderMark id={lookups.accounts.get(transfer.fromAccountId)?.institutionId ?? null} size={29} />
+          <View style={[styles.destination, { borderColor: palette.paper }]}>
+            <ProviderMark id={lookups.accounts.get(transfer.toAccountId)?.institutionId ?? null} size={29} />
+          </View>
+        </View>
+      ) : <ProviderMark id={lookups.accounts.get(tx.accountId)?.institutionId ?? null} size={40} />}
       <View style={styles.body}>
-        <Txt variant="bodyStrong" numberOfLines={1}>{route}</Txt>
-        <Txt variant="caption" tone="inkMuted" numberOfLines={1}>{secondary}</Txt>
+        <Txt variant="bodyStrong" numberOfLines={2}>{route}</Txt>
+        <Txt variant="caption" tone="inkMuted" numberOfLines={2}>{secondary}</Txt>
       </View>
       <View style={styles.right}>
-        <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit tone="inkSoft" testID={`transfer-amount-${tx.id}`}>
+        <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit tone="transfer" testID={`transfer-amount-${tx.id}`}>
           {amount}
         </Txt>
         <Meta tx={tx} />
@@ -113,43 +117,11 @@ export const FeeRow = memo(function FeeRow({ tx, transfer, lookups }: { tx: Tran
   );
 });
 
-function DayTotal({ incoming, amount }: { incoming: boolean; amount: string }) {
-  const { palette, look } = useTheme();
-  const { fontScale } = useWindowDimensions();
-  const tone = incoming ? 'income' : 'danger';
-  return (
-    <View style={[styles.total, { flexBasis: Math.max(128, 112 * fontScale), backgroundColor: `${palette[tone]}10`, borderRadius: look.radius.control }]}>
-      <View style={styles.metaRow}>
-        <Icon name={incoming ? 'down' : 'up'} color={palette[tone]} size={15} strokeWidth={2} />
-        <Txt variant="caption" tone={tone}>{incoming ? 'Money in' : 'Spent'}</Txt>
-      </View>
-      <Txt variant="amount" tone={tone} numberOfLines={1} adjustsFontSizeToFit>{amount}</Txt>
-    </View>
-  );
-}
-
-export function DayHeader({ day, now, totals }: { day: number; now: number; totals: DayCashflow | null }) {
-  const money = useMoney();
+export function DayHeader({ day, now }: { day: number; now: number }) {
   const label = dayLabel(day, now);
-  const net = totals ? `${totals.netMinor > 0 ? '+' : ''}${money(totals.netMinor)}` : null;
   return (
-    <View
-      style={styles.day}
-      accessible
-      accessibilityRole="header"
-      accessibilityLabel={totals ? `${label}. Spent ${money(totals.spentMinor)}. In ${money(totals.inMinor)}. Net ${net}.` : label}
-      testID={`day-${day}`}
-    >
-      <View style={styles.dayTitle}>
-        <Txt variant="label">{label}</Txt>
-        {net ? <Txt variant="caption" tone="inkSoft">{`Net ${net}`}</Txt> : null}
-      </View>
-      {totals ? (
-        <View style={styles.totals} testID={`day-totals-${day}`}>
-          <DayTotal incoming amount={money(totals.inMinor)} />
-          <DayTotal incoming={false} amount={money(totals.spentMinor)} />
-        </View>
-      ) : null}
+    <View style={styles.day} accessible accessibilityRole="header" accessibilityLabel={label} testID={`day-${day}`}>
+      <Txt variant="label">{label}</Txt>
     </View>
   );
 }
@@ -162,7 +134,6 @@ const styles = StyleSheet.create({
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
   day: { paddingTop: space.lg, paddingBottom: space.xs, gap: space.sm },
-  dayTitle: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.xs },
-  totals: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  total: { flexGrow: 1, maxWidth: '100%', gap: 2, paddingHorizontal: space.md, paddingVertical: space.sm },
+  pair: { width: 44, height: 44 },
+  destination: { position: 'absolute', bottom: -2, right: -2, borderRadius: 12, borderWidth: 2 },
 });

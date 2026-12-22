@@ -4,6 +4,7 @@ import { NativeModule, requireOptionalNativeModule } from 'expo';
 export interface SharedReceiptPayload {
   /** PDFs. */
   uris: string[];
+  failed?: boolean;
   images: string[];
   text: string | null;
 }
@@ -25,6 +26,7 @@ declare class KharchaPdfTextModule extends NativeModule<KharchaPdfTextEvents> {
   /** Text of the PDF at `uri`. Rejects with code ERR_PDF_PASSWORD when a password is needed or wrong. */
   extractText(uri: string, password: string | null): Promise<{ text: string; pages: number }>;
   /** Text on the picture at `uri`, recognised on the phone. */
+  extractReceiptPage?(uri: string): Promise<ImageLine[]>;
   extractImageText(uri: string): Promise<ImageLine[]>;
   /** Pending shared receipt, cleared once read. Absent in older builds. */
   getSharedReceipt?(): Promise<SharedReceiptPayload | null>;

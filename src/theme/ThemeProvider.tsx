@@ -64,12 +64,12 @@ export function ThemeProvider({
   const [accent, setAccent] = useState<AccentId>(initialAccent);
   const systemReduced = useSystemReducedMotion();
   const reducedMotion = forceReducedMotion ?? systemReduced;
+  const mode = resolveMode(preference, system);
   const value = useMemo<Theme>(() => {
-    const mode = resolveMode(preference, system);
     const scheme = variantOf(FAMILY, mode);
     const palette = withAccent(palettes[scheme], accent, mode);
     return { scheme, mode, palette, look: LOOK, preference, setPreference, accent, setAccent, reducedMotion };
-  }, [preference, system, accent, reducedMotion]);
+  }, [preference, mode, accent, reducedMotion]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
