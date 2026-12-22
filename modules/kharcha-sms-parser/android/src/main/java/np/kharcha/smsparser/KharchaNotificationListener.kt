@@ -91,7 +91,7 @@ class KharchaNotificationListener : NotificationListenerService() {
       if (!NotificationSettingsStore(ctx).trackingEnabled || !NotificationSettingsStore.isAccessGranted(ctx)) return
       val listener = instance?.get()
       if (listener != null && connected) listener.replay(background = true)
-      else NotificationListenerService.requestRebind(ComponentName(ctx, KharchaNotificationListener::class.java))
+      else NotificationSettingsStore(ctx).reconnectListener()
     }
 
 
