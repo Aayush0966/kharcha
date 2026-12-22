@@ -10,7 +10,7 @@ import { BudgetMeter } from '../../features/Budget';
 import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
 import { useMoney } from '../../state/amountVisibility';
-import { LaunchTarget, ReleaseLaunch } from '../../state/launch';
+import { ReleaseLaunch } from '../../state/launch';
 import { useLedgerQuery } from '../../state/useLedgerQuery';
 import { useMonth } from '../../state/useMonth';
 import { categoryColor } from '../../theme/categoryColors';
@@ -153,13 +153,11 @@ export default function OverviewScreen() {
   const compact = width / fontScale < 315;
   return (
     <Screen padded={false} testID="overview-screen">
+      <ReleaseLaunch />
       <Animated.View style={[blend, { backgroundColor: skyColor(mode === 'dark') }]}>
         <View style={styles.hero}>
           <View style={styles.row}>
-            {/* The launch mark settles exactly here, then this logo takes over. */}
-            <LaunchTarget>
-              <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
-            </LaunchTarget>
+            <Image source={require('../../../assets/kharcha-launcher.png')} style={styles.logo} accessible={false} />
             <Txt variant="headline" accessibilityRole="header" style={[styles.flex, styles.brand]}>Kharcha</Txt>
             <Tap accessibilityRole="button" accessibilityLabel="Switch theme" style={[styles.icon, { backgroundColor: palette.raised }]}
               onPress={() => void setAppearance(mode === 'dark' ? 'light' : 'dark').catch(() => snack('Theme could not be saved'))}>

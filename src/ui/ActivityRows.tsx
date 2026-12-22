@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { memo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { CATEGORY } from '../domain/categories';
 import type { Transaction, Transfer } from '../domain/models';
@@ -13,6 +13,7 @@ import { categoryColor } from '../theme/categoryColors';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 import { CategoryMark, FlowMark } from './CategoryMark';
+import { Icon } from './Icon';
 import { Tap } from './Tap';
 import { Txt } from './Text';
 
@@ -105,14 +106,28 @@ export const FeeRow = memo(function FeeRow({ tx, transfer, lookups }: { tx: Tran
         <Txt variant="caption" tone="inkMuted" numberOfLines={2}>{[route, transfer ? null : account, originLabel(tx)].filter(Boolean).join(' · ')}</Txt>
       </View>
       <View style={styles.right}>
-        <Txt variant="bodyStrong" numberOfLines={1} adjustsFontSizeToFit testID={`fee-amount-${tx.id}`}>{fee}</Txt>
+        <Txt variant="amount" tone="danger" numberOfLines={1} adjustsFontSizeToFit testID={`fee-amount-${tx.id}`}>{`−${fee}`}</Txt>
         <Meta tx={tx} />
       </View>
     </Tap>
   );
 });
 
-/** "Today · Spent Rs 1,200 · In Rs 500 · Net −Rs 700"; days without totals show only their name. */
+function DayTotal({ incoming, amount }: { incoming: boolean; amount: string }) {
+  const { palette, look } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  const tone = incoming ? 'income' : 'danger';
+  return (
+    <View style={[styles.total, { flexBasis: Math.max(128, 112 * fontScale), backgroundColor: `${palette[tone]}10`, borderRadius: look.radius.control }]}>
+      <View style={styles.metaRow}>
+        <Icon name={incoming ? 'down' : 'up'} color={palette[tone]} size={15} strokeWidth={2} />
+        <Txt variant="caption" tone={tone}>{incoming ? 'Money in' : 'Spent'}</Txt>
+      </View>
+      <Txt variant="amount" tone={tone} numberOfLines={1} adjustsFontSizeToFit>{amount}</Txt>
+    </View>
+  );
+}
+
 export function DayHeader({ day, now, totals }: { day: number; now: number; totals: DayCashflow | null }) {
   const money = useMoney();
   const label = dayLabel(day, now);
@@ -125,12 +140,15 @@ export function DayHeader({ day, now, totals }: { day: number; now: number; tota
       accessibilityLabel={totals ? `${label}. Spent ${money(totals.spentMinor)}. In ${money(totals.inMinor)}. Net ${net}.` : label}
       testID={`day-${day}`}
     >
-      <Txt variant="label">{label}</Txt>
+      <View style={styles.dayTitle}>
+        <Txt variant="label">{label}</Txt>
+        {net ? <Txt variant="caption" tone="inkSoft">{`Net ${net}`}</Txt> : null}
+      </View>
       {totals ? (
-        <Txt variant="caption" tone="inkSoft" numberOfLines={2} testID={`day-totals-${day}`}>
-          {`Spent ${money(totals.spentMinor)} · In ${money(totals.inMinor)} · `}
-          <Txt variant="caption" tone={totals.netMinor < 0 ? 'ink' : totals.netMinor > 0 ? 'income' : 'inkSoft'}>{`Net ${net}`}</Txt>
-        </Txt>
+        <View style={styles.totals} testID={`day-totals-${day}`}>
+          <DayTotal incoming amount={money(totals.inMinor)} />
+          <DayTotal incoming={false} amount={money(totals.spentMinor)} />
+        </View>
       ) : null}
     </View>
   );
@@ -143,5 +161,8 @@ const styles = StyleSheet.create({
   right: { alignItems: 'flex-end', gap: 2, maxWidth: '46%' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   dot: { width: 6, height: 6, borderRadius: 3 },
-  day: { paddingTop: space.lg, paddingBottom: space.xs, gap: 2 },
+  day: { paddingTop: space.lg, paddingBottom: space.xs, gap: space.sm },
+  dayTitle: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: space.xs },
+  totals: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  total: { flexGrow: 1, maxWidth: '100%', gap: 2, paddingHorizontal: space.md, paddingVertical: space.sm },
 });
