@@ -15,6 +15,10 @@ removes the archive and its key. See [SMS privacy rules](SMS_PRIVACY_RULES.md).
   user explicitly mapped to one of their banks. Wallets (eSewa, Khalti) have
   no SMS senders. A message from any other sender is dropped before parsing
   and leaves no event, review item or record.
+- The one exception is a switch that is off by default, "Save alerts from
+  every bank and app". It keeps payment messages from any sender or app as
+  encrypted samples on the phone, never in the ledger. Rules:
+  [SMS_PRIVACY_RULES.md](SMS_PRIVACY_RULES.md) §3.
 - Ignored messages (OTP, promotions, failed or pending transactions, personal
   senders) produce a reason code and nothing else.
 - TypeScript's `parseSanitizedEvent` rejects unknown keys, so if native code
@@ -105,7 +109,7 @@ approved. The original checklist:
 - Android's access covers all apps' notifications. Kharcha's listener ignores,
   without reading any field, every notification that is not from an
   allowlisted, signer-pinned app of a bank or wallet the user added as an
-  account.
+  account, unless the user switched on samples (section 1).
 - From approved notifications only title, text, expanded text, inbox lines
   and sub text are read, in memory, and reduced to the same sanitized fields
   as an SMS. The archive retains eligible text, package and timing details.
@@ -128,7 +132,7 @@ approved. The original checklist:
   (`receipt_sources`), including receipts that could not be read. A phone
   number on it stays inside that record and is compared with the user's saved
   numbers; it is never copied onto a payment.
-- **Raw export** (Automatic tracking, diagnostics) writes saved alerts, receipt
+- **Raw export** (Automatic tracking, Alert history) writes saved alerts, receipt
   text and the user's corrections to one JSON file, after a warning. It exists
   to improve the parser and is not encrypted.
 - **Export** writes every transaction to a CSV file and opens the Android

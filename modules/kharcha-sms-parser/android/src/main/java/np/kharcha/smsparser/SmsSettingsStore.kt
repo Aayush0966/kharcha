@@ -29,6 +29,14 @@ internal class SmsSettingsStore(context: Context) {
     )
   }
 
+  /** The user agreed to keep payment messages from any sender or app as samples. Off by default. */
+  val collectSamples: Boolean
+    get() = prefs.getBoolean(KEY_SAMPLES, false)
+
+  fun setCollectSamples(enabled: Boolean) {
+    check(prefs.edit().putBoolean(KEY_SAMPLES, enabled).commit()) { "Could not save sample setting" }
+  }
+
   /**
    * Normalized SMS sender IDs that belong to the user's own accounts (see
    * ProviderRegistry.allowedSmsSenders). A message from any other sender is
@@ -86,6 +94,7 @@ internal class SmsSettingsStore(context: Context) {
   private companion object {
     const val PREFS = "kharcha.sms.v1"
     const val KEY_TRACKING = "tracking_enabled"
+    const val KEY_SAMPLES = "collect_samples"
     const val KEY_ALLOWED_SENDERS = "allowed_senders"
     const val JOB_FROM = "job_from"
     const val JOB_TO = "job_to"

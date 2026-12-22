@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Process
 import android.service.notification.StatusBarNotification
 import np.kharcha.smsparser.core.BridgeMapper
+import np.kharcha.smsparser.core.Gates
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.NotificationIntake
 import np.kharcha.smsparser.core.NotificationObservation
@@ -28,14 +29,16 @@ internal object NotificationPipeline {
 
   /**
    * Main-thread check, before any notification content is touched: tracking
-   * is on and the package is allowlisted and selected. Signer checks run on
-   * the worker (they ask PackageManager).
+   * is on and the package is allowlisted and selected, or the user chose to
+   * keep samples from other apps. Signer checks run on the worker (they ask
+   * PackageManager).
    */
   fun shouldInspect(context: Context, sbn: StatusBarNotification): Boolean {
     val pkg = sbn.packageName ?: return false
     val store = NotificationSettingsStore(context)
-    if (!store.trackingEnabled || pkg !in store.selectedPackages) return false
-    if (ProviderApps.entry(pkg) == null) return false
+    if (!store.trackingEnabled || pkg == context.packageName) return false
+    val linked = pkg in store.selectedPackages && ProviderApps.entry(pkg) != null
+    if (!linked && !SmsSettingsStore(context).collectSamples) return false
     // Only the user's own profile: a work-profile copy is a different, unpinned install.
     return sbn.user == Process.myUserHandle()
   }
@@ -103,6 +106,13 @@ internal object NotificationPipeline {
       try {
         // Re-checked here: tracking may have been switched off while this waited.
         if (!store.trackingEnabled) return
+        if (raw.packageName !in store.selectedPackages) {
+          // Removal often repeats a shortened text; one copy is enough for a sample.
+          if (!removed && raw.category !in NotificationIntake.NEVER_FINANCIAL) {
+            NotificationIntake.bodies(raw).forEach { sample(context, raw, it, IgnoreReason.SOURCE_NOT_APPROVED) }
+          }
+          return
+        }
         // Removal often gives a shortened version of the same alert. Match
         // the posting first, before considering that text as a new candidate.
         val posting = SmsPipeline.fingerprinter.hmacHex("post\n${raw.packageName}\n${raw.key}\n${raw.postedAt}")
@@ -112,7 +122,10 @@ internal object NotificationPipeline {
         var unmatched = 0
         val intake = NotificationIntake(SmsPipeline.parser, SmsPipeline.fingerprinter) { pkg -> store.approvedProviderFor(pkg) }
         intake.onCandidate = candidate@{ body, obs, ignored ->
-          if (!CaptureArchive.eligible("APP", body)) return@candidate
+          if (!CaptureArchive.eligible("APP", body)) {
+            sample(context, raw, body, ignored)
+            return@candidate
+          }
           val at = NotificationIntake.eventTime(raw)
           val id = CaptureArchive.id(raw.packageName, raw.key, at, body)
           val original = JSONObject().put("source", "notification").put("at", at)
@@ -148,6 +161,15 @@ internal object NotificationPipeline {
         }
       }
     }
+  }
+
+  /** Kept only if the user switched samples on; never reaches the ledger. */
+  private fun sample(context: Context, raw: RawNotification, body: String, reason: IgnoreReason?) {
+    if (!SmsSettingsStore(context).collectSamples || !Gates.isSample("APP", body)) return
+    val at = NotificationIntake.eventTime(raw)
+    CaptureArchive.saveSample(context, CaptureArchive.id(raw.packageName, raw.key, at, body),
+      JSONObject().put("source", "notification").put("at", at).put("sender", raw.packageName)
+        .put("postedAt", raw.postedAt).put("body", body).put("reason", reason?.wire))
   }
 
   private fun envelope(obs: NotificationObservation) = JSONObject()

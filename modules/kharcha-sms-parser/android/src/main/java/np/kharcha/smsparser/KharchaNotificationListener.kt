@@ -10,7 +10,8 @@ import android.service.notification.StatusBarNotification
  * Android gives a listener every notification on the device; it cannot be
  * limited to chosen apps. Kharcha narrows it itself: for any package that is
  * not an allowlisted provider app the user selected, the callback returns
- * before reading a single field of the notification. Approved notifications
+ * before reading a single field of the notification, unless the user switched
+ * on keeping samples from other apps (off by default). Approved notifications
  * are copied (supported text fields only) and parsed on a background thread
  * by [NotificationPipeline]; JavaScript need not be running.
  *
