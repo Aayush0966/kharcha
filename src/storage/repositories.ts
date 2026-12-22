@@ -373,7 +373,7 @@ export interface TransactionQuery {
    * transfer legs that are not paired. With `accountId`, a transfer matches
    * either end; `search` also matches the other leg and both account names.
    */
-  transferRows?: boolean;
+  transferRows?: boolean | 'include';
   limit?: number;
   offset?: number;
 }
@@ -529,7 +529,9 @@ export function transactionsRepo(x: SqlExecutor) {
         where.push(q.withTransferFees ? `(${flows} OR ${FEE_LEG_SQL})` : flows);
         p.push(...q.realFlows);
       }
-      if (q.transferRows) where.push(TRANSFER_ROW_SQL);
+      if (q.transferRows) {
+        where.push(q.transferRows === 'include' ? `(flow <> 'internal_transfer' OR ${TRANSFER_ROW_SQL})` : TRANSFER_ROW_SQL);
+      }
       if (q.sources?.length) {
         where.push(`source IN (${q.sources.map(() => '?').join(',')})`);
         p.push(...q.sources);

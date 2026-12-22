@@ -6,6 +6,7 @@ import ShareReceiptScreen from '../../app/share-receipt';
 import type { EngineContext } from '../../engine/context';
 import { discardCached } from '../../import/deviceFiles';
 import { setPendingSharedReceipt } from '../../import/sharedReceiptStore';
+import { createAccount } from '../../services/ledger';
 import { LedgerProvider } from '../../state/LedgerProvider';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
@@ -16,9 +17,11 @@ import { SnackbarProvider } from '../../ui/Snackbar';
 
 jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn(), replace: jest.fn(), canGoBack: () => true } }));
 jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, default: null }));
+const mockPage = jest.fn();
 const mockExtractPdf = jest.fn();
 const mockExtractImage = jest.fn();
 jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: {
+  extractReceiptPage: (...args: unknown[]) => mockPage(...args),
   extractText: (...args: unknown[]) => mockExtractPdf(...args),
   extractImageText: (...args: unknown[]) => mockExtractImage(...args),
 } }));
@@ -98,4 +101,48 @@ test('a complete screenshot is filled in but never saved without a check', async
   expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
   expect(discardCached).toHaveBeenCalledWith('file:///cache/shared-receipts/b');
   expect(await ctx.db.first('SELECT source FROM receipt_sources')).toEqual({ source: 'image' });
+});
+
+// Synthetic Khalti checkout with a receipt date, payment time and merchant ID.
+const checkout = [
+  'Date: Dec 23, 2026 PAYMENT RECEIPT', 'TRANSACTION INFO',
+  'Transaction Id TEST900123', 'Transaction Date Tuesday December 22, 2026 08:56 PM',
+  'From Demo Buyer(9800000000)', 'To Example Shop(shop@example.invalid)',
+  'Amount Rs 415.0', 'Product Id 12345678', 'Product Name Shop Payment - 12345678',
+  'Transaction Type Wallet payment', 'Transaction State Completed', 'Contact Support: support@khalti.com',
+];
+const pdf = { uris: ['file:///cache/shared-receipts/test.pdf'], images: [], text: null };
+
+test('Khalti merchant PDF shows the saved result and sharing twice does not add another payment', async () => {
+  const account = await createAccount(ctx, { name: 'Khalti', kind: 'wallet', institutionId: 'khalti' });
+  for (const label of ['Saved.', 'Already in Kharcha, so it was not saved again.']) {
+    mockExtractPdf.mockResolvedValueOnce({ text: checkout.join('\n'), pages: 1 });
+    setPendingSharedReceipt(pdf);
+    await show();
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.getByText('View payment')).toBeTruthy();
+    await screen.unmount();
+  }
+  expect(await repos(ctx.db).transactions.find({})).toEqual([expect.objectContaining({
+    accountId: account.id, direction: 'debit', amountMinor: 41500, counterparty: 'Example Shop',
+    occurredAt: Date.UTC(2026, 11, 22, 15, 11),
+  })]);
+});
+
+test('image-only PDF uses local OCR, waits for confirmation and cleans up', async () => {
+  mockExtractPdf.mockResolvedValueOnce({ text: '  ', pages: 1 });
+  mockPage.mockResolvedValueOnce(checkout.map((text, i) => ({ text, left: 0, right: 300, top: i * 50, bottom: i * 50 + 20 })));
+  setPendingSharedReceipt(pdf);
+  await show();
+  expect(await screen.findByTestId('receipt-0-save')).toBeTruthy();
+  expect(screen.getByTestId('receipt-0-counterparty').props.value).toBe('Example Shop');
+  expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
+  expect(discardCached).toHaveBeenCalledWith(pdf.uris[0]);
+});
+
+test('failed attachment copy is visible and does not record a caption', async () => {
+  setPendingSharedReceipt({ failed: true, uris: [], images: [], text: 'Rs 400' });
+  await show();
+  expect(await screen.findByText(/Some files could not be opened/)).toBeTruthy();
+  expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
 });

@@ -13,6 +13,7 @@ import { useMotion } from '../theme/motion';
 import { useTheme } from '../theme/ThemeProvider';
 import { space } from '../theme/tokens';
 import { CategoryMark, FlowMark } from './CategoryMark';
+import { ProviderMark } from './ProviderMark';
 import { Tap } from './Tap';
 import { Txt } from './Text';
 
@@ -74,7 +75,13 @@ export const TransactionRow = memo(function TransactionRow({
           ? palette.sunk
           : `${palette.income}26`;
   const title = titleFor(tx, lookups);
-  const secondary = [
+  const account = lookups.accounts.get(tx.accountId);
+  const party = [tx.counterparty, tx.recipientHint ? '••' + tx.recipientHint : null].filter(Boolean).join(' ');
+  const source = account?.name ?? 'Unknown account';
+  const route = tx.direction === 'debit'
+    ? (party ? `${source} → ${party}` : `From ${source}`)
+    : (party ? `${party} → ${source}` : `To ${source}`);
+  const secondary = inActivity ? [route, originLabel(tx)].filter(Boolean).join(' · ') : [
     tx.recipientHint ? '••' + tx.recipientHint : null,
     isTransfer ? title : tx.flow === 'expense' ? tx.counterparty : null,
     showAccount && !(isTransfer && tx.counterparty) ? accountLabel(lookups.accounts.get(tx.accountId), lookups.institutions) : null,
@@ -96,16 +103,18 @@ export const TransactionRow = memo(function TransactionRow({
         style={styles.row}
         testID={`tx-${tx.id}`}
       >
-        <View style={[styles.mark, { backgroundColor: tile, borderRadius: 22 }]}>
+        {inActivity && account?.institutionId ? (
+          <ProviderMark id={account.institutionId} size={40} />
+        ) : <View style={[styles.mark, { backgroundColor: tile, borderRadius: 22 }]}>
           {tx.flow === 'expense' ? (
             <CategoryMark categoryId={tx.categoryId} size={20} />
           ) : (
             <FlowMark size={20} flow={tx.flow === 'reversal' ? 'refund' : (tx.flow as 'income' | 'internal_transfer' | 'refund' | 'excluded')} />
           )}
-        </View>
+        </View>}
         <View style={styles.body}>
           <Txt variant="bodyStrong" numberOfLines={1} style={tx.flow === 'excluded' ? styles.struck : undefined}>
-            {isTransfer ? 'Transfer' : title}
+            {isTransfer ? 'Transfer' : inActivity && tx.flow === 'income' ? 'Income' : inActivity && tx.flow === 'refund' ? 'Refund' : title}
           </Txt>
           <Txt variant="caption" tone="inkMuted" numberOfLines={2}>
             {secondary}
