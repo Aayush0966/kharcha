@@ -40,6 +40,8 @@ one is a bug, whatever else it fixes.
 - OTPs, PINs, passwords and verification codes: the whole message is dropped.
 - Promotions, failed payments and pending payments: dropped.
 - Unmatched financial candidates go to Review without changing balances.
+  After an app update they are read once more on the phone, because the new
+  version may know their wording.
 
 ## 4. What is kept from a financial alert
 

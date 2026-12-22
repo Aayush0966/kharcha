@@ -98,7 +98,7 @@ export function AlertReview({ count }: { count: number }) {
   return (
     <Animated.View entering={motion.rise()} style={{ gap: space.sm }}>
       <Txt variant="label" tone="review">{count} pending {count === 1 ? 'alert' : 'alerts'} to check</Txt>
-      <Txt variant="caption" tone="inkSoft">Kharcha could not match {count === 1 ? 'this alert' : 'these alerts'} to an account, so {count === 1 ? 'it is' : 'they are'} not in your balance yet. Open it here, then add it or mark it reviewed.</Txt>
+      <Txt variant="caption" tone="inkSoft">Kharcha does not know the wording of {count === 1 ? 'this alert' : 'these alerts'} yet, so {count === 1 ? 'it is' : 'they are'} not in your balance. Open it here, then add it or mark it reviewed.</Txt>
       <Button kind="secondary" label="Show pending alert" onPress={() => void open()} />
     </Animated.View>
   );
