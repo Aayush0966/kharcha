@@ -27,8 +27,11 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
     lastScan: number; scanning: boolean; failed: boolean; lastFailure: number;
     pending: number; review: number; archived: number; damaged: number;
     scheduled: boolean; batteryOptimized: boolean;
+    /** Absent in builds before alert history. */
+    total?: number; samples?: number; collectSamples?: boolean;
   }>;
   nextCaptureReview?(): Promise<{ id: string; at: number; source: string; body: string } | null>;
+  setSampleCollection?(enabled: boolean): Promise<void>;
   /** JSON string of every decrypted capture; user-initiated export only. */
   exportRawCaptures?(): Promise<string>;
   resolveCapture?(id: string): Promise<void>;

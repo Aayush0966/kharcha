@@ -133,6 +133,11 @@ export async function openNativeNotificationAccess(): Promise<boolean> {
   return (await KharchaSmsParser?.openNotificationAccessSettings?.()) ?? false;
 }
 
+/** Keep payment messages from any sender or app, only to improve the parser. */
+export async function setNativeSampleCollection(enabled: boolean): Promise<void> {
+  await KharchaSmsParser?.setSampleCollection?.(enabled);
+}
+
 /** Every decrypted raw capture as JSON, or null without native support. */
 export async function exportNativeRawCaptures(): Promise<string | null> {
   return (await KharchaSmsParser?.exportRawCaptures?.()) ?? null;
