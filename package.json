@@ -1,6 +1,6 @@
 {
   "name": "kharcha",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo-google-fonts/fraunces": "^0.4.2",
