@@ -39,6 +39,13 @@ export function institutionsMentioned(text: string | null, institutions: readonl
   return hits.sort((a, b) => b.len - a.len).map((h) => h.inst);
 }
 
+/** True when the label is the institution's own name ("GLOBAL IME BANK LTD."), not a person or shop that mentions it. */
+export function isInstitutionItself(label: string | null, inst: Institution): boolean {
+  if (!label) return false;
+  const norm = normalizeLabel(label);
+  return norm !== '' && [inst.name, ...inst.aliases].some((name) => normalizeLabel(name) === norm);
+}
+
 /** True when the last digits of two account hints agree. */
 export function hintsMatch(a: string | null, b: string | null): boolean {
   if (!a || !b) return false;
