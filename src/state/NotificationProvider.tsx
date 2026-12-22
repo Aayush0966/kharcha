@@ -12,14 +12,16 @@ import {
   setNativeNotificationTracking,
   UnsupportedSourceSync,
 } from '../parser/native';
-import { deriveNotificationState, type NotificationTrackingState } from '../permissions/notificationAccess';
+import { deriveNotificationState, waitForListenerConnected, type NotificationTrackingState } from '../permissions/notificationAccess';
 import { loadIntakeSources, setSetting, SETTING } from '../services/manage';
 import { useLedger } from './LedgerProvider';
 
 interface NotificationValue {
   status: NativeNotificationStatus | null;
   state: NotificationTrackingState;
-  refresh: () => Promise<void>;
+  refresh: () => Promise<NativeNotificationStatus | null>;
+  /** Forces a native listener rebind and waits for it to connect. */
+  reconnect: () => Promise<boolean>;
   sourceError: string | null;
   retrySources: () => void;
   setTracking: (on: boolean) => Promise<void>;
@@ -54,14 +56,16 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     const id = ++latest.current;
     try {
       const next = await getNativeNotificationStatus();
-      if (id !== latest.current) return;
+      if (id !== latest.current) return next;
       setStatus(next);
       setCheck('ready');
+      return next;
     } catch {
       if (id === latest.current) {
         noteAppEvent('notification_check_failed');
         setCheck('check_failed');
       }
+      return null;
     }
   }, []);
 
@@ -125,11 +129,18 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     [ctx, refresh],
   );
 
+  const reconnect = useCallback(async () => {
+    await setTracking(true);
+    const connected = await waitForListenerConnected(refresh);
+    noteAppEvent(connected ? 'notification_reconnected' : 'notification_reconnect_failed');
+    return connected;
+  }, [refresh, setTracking]);
+
   const openAccessSettings = useCallback(() => openNativeNotificationAccess(), []);
 
   const value = useMemo<NotificationValue>(
-    () => ({ status, sourceError, retrySources, state: check === 'ready' ? deriveNotificationState(status) : { kind: check }, refresh, setTracking, openAccessSettings }),
-    [status, check, sourceError, retrySources, refresh, setTracking, openAccessSettings],
+    () => ({ status, sourceError, retrySources, state: check === 'ready' ? deriveNotificationState(status) : { kind: check }, refresh, reconnect, setTracking, openAccessSettings }),
+    [status, check, sourceError, retrySources, refresh, reconnect, setTracking, openAccessSettings],
   );
 
   return <NotificationContext.Provider value={value}>{children}</NotificationContext.Provider>;

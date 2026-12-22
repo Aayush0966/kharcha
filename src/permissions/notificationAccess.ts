@@ -51,6 +51,21 @@ export function deriveNotificationState(s: NativeNotificationStatus | null): Not
   return { kind: 'active' };
 }
 
+/** Polls native status until the listener reports connected or attempts run out. */
+export async function waitForListenerConnected(
+  fetchStatus: () => Promise<NativeNotificationStatus | null>,
+  attempts = 10,
+  delayMs = 1000,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await sleep(delayMs);
+    const s = await fetchStatus().catch(() => null);
+    if (s?.listenerConnected) return true;
+  }
+  return false;
+}
+
 export const NOTIFICATION_STATE_LABEL: Record<NotificationTrackingState['kind'], string> = {
   checking: 'Checking access…',
   check_failed: 'Could not check access',
