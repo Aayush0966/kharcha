@@ -17,6 +17,7 @@ import type {
   Transaction,
   Transfer,
 } from '../domain/models';
+import { asksWhoseAccount, ownAccountNamed } from '../engine/links';
 import { ownedStatementWallet } from '../engine/walletRecipient';
 import { sumMinor, type Minor } from '../domain/money';
 import { DAY, startOfDayNpt, type Period } from '../domain/time';
@@ -214,6 +215,8 @@ export interface TransactionDetail {
   reviews: ReviewItem[];
   corrections: number;
   suggestedWallet?: Account;
+  /** For an open "was it your own account?" question: the account the message points to. */
+  namedAccount: Account | null;
 }
 
 export async function loadTransaction(ctx: EngineContext, id: Id): Promise<TransactionDetail | null> {
@@ -236,11 +239,13 @@ export async function loadTransaction(ctx: EngineContext, id: Id): Promise<Trans
     !tx.deleted && !tx.transferId
     ? await ownedStatementWallet(r, tx.accountId, tx.counterparty, ctx.fingerprintPhone, 'suggest')
     : undefined;
+  const namedAccount = open.some((q) => asksWhoseAccount(q.kind)) ? (await ownAccountNamed(r, tx))?.account ?? null : null;
   return {
     lookups,
     tx,
     merchant,
     suggestedWallet,
+    namedAccount,
     transfer,
     otherLeg,
     linkedExpense,
@@ -336,6 +341,8 @@ export interface ReviewEntry {
   related: Transaction | null;
   transfer: Transfer | null;
   observation: SmsObservation | null;
+  /** The user's own account a transfer question points to. */
+  namedAccount: Account | null;
 }
 
 export interface ReviewData {
@@ -364,7 +371,7 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
   const transactions = new Map(queue.transactions.map((tx) => [tx.id, tx]));
   const transfers = new Map(queue.transfers.map((transfer) => [transfer.id, transfer]));
   const observations = new Map(queue.observations.map((observation) => [observation.id, observation]));
-  const entries = queue.open.map((item) => {
+  const entries = await Promise.all(queue.open.map(async (item) => {
     const tx = transactions.get(item.transactionId ?? '') ?? null;
     return {
       item,
@@ -372,8 +379,9 @@ export async function loadReview(ctx: EngineContext): Promise<ReviewData> {
       related: transactions.get(item.relatedTransactionId ?? '') ?? null,
       transfer: tx?.transferId ? transfers.get(tx.transferId) ?? null : null,
       observation: observations.get(item.observationId ?? '') ?? null,
+      namedAccount: tx && asksWhoseAccount(item.kind) ? (await ownAccountNamed(repos(ctx.db), tx))?.account ?? null : null,
     };
-  });
+  }));
   return { lookups, entries,
     guessed: queue.categories.filter(tx => tx.categoryId !== null),
     uncategorised: queue.categories.filter(tx => tx.categoryId === null),

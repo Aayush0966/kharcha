@@ -17,7 +17,16 @@ internal object GeneratedProviders {
             apps = listOf(
                 ProviderApp("com.f1soft.esewa", setOf()),
             ),
-            formats = emptyList(),
+            formats = listOf(
+                MessageFormat(
+                    id = "esewa.received",
+                    kind = EventKind.CREDIT,
+                    direction = Direction.CREDIT,
+                    channel = Channel.WALLET,
+                    fields = listOf(Field.AMOUNT, Field.PAYEE),
+                    pattern = "^\\s*.{0,60}?\\.\\s*Dear\\s*.{0,60}?,\\s*You\\s*have\\s*received\\s*NPR\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*from\\s*(.{2,60}?)\\s*in\\s*your\\s*eSewa\\s*account\\.\\s*Thank\\s*you\\.\\s*eSewa[\\s.!]*\$",
+                ),
+            ),
         ),
         Provider(
             id = "gibl",
