@@ -29,6 +29,8 @@ declare class KharchaSmsParserModule extends NativeModule<KharchaSmsParserModule
     scheduled: boolean; batteryOptimized: boolean;
   }>;
   nextCaptureReview?(): Promise<{ id: string; at: number; source: string; body: string } | null>;
+  /** JSON string of every decrypted capture; user-initiated export only. */
+  exportRawCaptures?(): Promise<string>;
   resolveCapture?(id: string): Promise<void>;
   dismissCaptureWarning?(at: number): Promise<void>;
   recoverNow?(): Promise<void>;
