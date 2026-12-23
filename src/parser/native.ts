@@ -133,6 +133,11 @@ export async function openNativeNotificationAccess(): Promise<boolean> {
   return (await KharchaSmsParser?.openNotificationAccessSettings?.()) ?? false;
 }
 
+/** Every decrypted raw capture as JSON, or null without native support. */
+export async function exportNativeRawCaptures(): Promise<string | null> {
+  return (await KharchaSmsParser?.exportRawCaptures?.()) ?? null;
+}
+
 /** Listener connected/disconnected or handled a notification. Carries no data. */
 export function onNativeListenerState(listener: () => void): () => void {
   const sub = KharchaSmsParser?.addListener?.('onNotificationListenerState', listener);
