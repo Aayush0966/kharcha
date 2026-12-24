@@ -1,13 +1,13 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { BackHandler, Platform, StyleSheet, ToastAndroid, View } from 'react-native';
 
 import PdfText from '../../modules/kharcha-pdf-text';
 import type { Id } from '../domain/models';
-import { formatMinor } from '../domain/money';
+import { addMinor, formatMinor, minor } from '../domain/money';
 import { clockTime, shortDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
-import { parseReceiptText, type SharedReceipt } from '../import/receipt';
+import { canAutoSaveReceipt, parseReceiptText, type SharedReceipt } from '../import/receipt';
 import { takePendingSharedReceipt } from '../import/sharedReceiptStore';
 import { addSharedReceipt, sharedReceiptExists } from '../services/ledger';
 import { useLedger } from '../state/LedgerProvider';
@@ -33,14 +33,17 @@ interface Item {
   categoryId: Id | null;
   title: string;
   state: ItemState;
+  auto: boolean;
 }
 
 const PROVIDER_NAME = { esewa: 'eSewa', khalti: 'Khalti' } as const;
 
 /**
- * Review screen for receipts shared from eSewa/Khalti. Nothing is saved
- * until the user confirms each receipt; a reference code that is already
- * in the ledger is shown as already added instead of being saved again.
+ * Receipts shared from eSewa/Khalti. A confident, complete receipt with
+ * exactly one matching wallet account is saved automatically, a toast
+ * confirms it, and the app closes straight back to the wallet app — no
+ * review tap needed. Anything ambiguous, failed, pending or unreadable
+ * stays on this review screen; a duplicate reference is a no-op.
  */
 export default function ShareReceiptScreen() {
   const snack = useSnack();
@@ -86,14 +89,14 @@ export default function ShareReceiptScreen() {
         if (!receipt) {
           next.push({
             key: `text-${index}`, receipt: null, accountId: null, categoryId: null, title: '', state: 'review',
-            error: 'Kharcha could not find an amount on this receipt. Add it manually instead.',
+            error: 'Kharcha could not find an amount on this receipt. Add it manually instead.', auto: false,
           });
           continue;
         }
-        const wallet = receipt.provider
-          ? active.find((a) => a.institutionId === receipt.provider) ??
-            active.find((a) => a.kind === 'wallet')
-          : active.find((a) => a.kind === 'wallet');
+        const matching = receipt.provider
+          ? active.filter((a) => a.institutionId === receipt.provider)
+          : [];
+        const wallet = matching[0] ?? active.find((a) => a.kind === 'wallet');
         const duplicate = await sharedReceiptExists(ctx, receipt.reference).catch(() => false);
         next.push({
           key: receipt.reference ?? `text-${index}`,
@@ -103,11 +106,67 @@ export default function ShareReceiptScreen() {
           categoryId: receipt.categoryId,
           title: receipt.title ?? '',
           state: duplicate ? 'duplicate' : 'review',
+          auto: !duplicate && canAutoSaveReceipt(receipt, matching.length),
         });
       }
       for (const [index, error] of errors.entries()) {
-        next.push({ key: `error-${index}`, receipt: null, error, accountId: null, categoryId: null, title: '', state: 'review' });
+        next.push({ key: `error-${index}`, receipt: null, error, accountId: null, categoryId: null, title: '', state: 'review', auto: false });
       }
+      // Auto-save every confident receipt; only leftovers need review.
+      let addedMinor = minor(0);
+      let addedCount = 0;
+      let duplicateCount = 0;
+      for (const item of next) {
+        if (item.state === 'duplicate') duplicateCount += 1;
+        if (!item.auto || !item.receipt || !item.accountId) continue;
+        const receipt = item.receipt;
+        const providerName = receipt.provider ? PROVIDER_NAME[receipt.provider] : 'Wallet';
+        const result = await act((ledgerCtx) =>
+          addSharedReceipt(ledgerCtx, {
+            accountId: item.accountId!,
+            amountMinor: receipt.amountMinor,
+            occurredAt: receipt.occurredAt ?? Date.now(),
+            categoryId: item.categoryId,
+            counterparty: item.title.trim() || receipt.title,
+            note: receipt.reference
+              ? `${providerName} receipt · Ref ${receipt.reference}`
+              : `${providerName} receipt`,
+            reference: receipt.reference,
+            provider: receipt.provider,
+          }),
+        ).catch(() => null);
+        if (result?.ok && result.value.status === 'duplicate') {
+          item.state = 'duplicate';
+          duplicateCount += 1;
+        } else if (result?.ok) {
+          item.state = 'saved';
+          addedCount += 1;
+          addedMinor = addMinor(addedMinor, receipt.amountMinor);
+        }
+        // On failure the item stays in review below for a manual save.
+      }
+      const needsReview = next.some(
+        (item) => item.state === 'review',
+      );
+      if (next.length > 0 && !needsReview) {
+        const message =
+          addedCount > 0
+            ? `Added ${formatMinor(addedMinor)} to Kharcha`
+            : 'Already added — this receipt is in Kharcha.';
+        if (Platform.OS === 'android') {
+          ToastAndroid.showWithGravity(message, ToastAndroid.LONG, ToastAndroid.BOTTOM);
+        } else {
+          snack(message);
+        }
+        // Give the toast a beat, then close back to the wallet app.
+        setTimeout(() => {
+          if (Platform.OS === 'android') BackHandler.exitApp();
+          else router.back();
+        }, 700);
+        return;
+      }
+      if (addedCount > 0) snack(`Added ${formatMinor(addedMinor)} to Kharcha`);
+      else if (duplicateCount > 0 && next.length > 1) snack('Already added — skipped duplicate receipt.');
       setItems(next);
     })();
     // Runs once, when account lookups are ready.
@@ -173,7 +232,7 @@ export default function ShareReceiptScreen() {
   return (
     <Screen header={<TopBar title="Shared receipt" />} testID="share-receipt-screen">
       <Txt variant="body" tone="inkSoft">
-        Check each receipt, then save. Nothing is added until you confirm.
+        Confident receipts save automatically. Check anything left here, then save.
       </Txt>
       {items.map((item) => {
         const receipt = item.receipt;
