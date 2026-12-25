@@ -79,6 +79,9 @@ const LINE_FIELD = new RegExp(`^(${ANY_LABEL})(?:\\s*[:#]\\s*|\\s+-\\s+|\\s+)(\\
 /** A second "Label :" printed on the same row, as eSewa's two-column header does. */
 const INLINE_FIELD = new RegExp(`\\s+(?=(?:${ANY_LABEL})\\s*:)`, 'gi');
 
+/** Whether a line is only a label, with its value printed below it. */
+export const isReceiptLabel = (line: string) => FIELD_OF.has(line.toLowerCase().replace(/\s*[:#-]\s*$/, '').replace(/\s+/g, ' ').trim());
+
 /** First value of each labelled field. */
 function fieldsOf(lines: string[]): Map<Field, string> {
   const out = new Map<Field, string>();

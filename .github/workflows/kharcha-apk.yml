@@ -69,7 +69,15 @@ jobs:
           grep -Fq "applicationId 'np.kharcha.app'" android/app/build.gradle
       - name: Compile the app's own Android modules
         working-directory: android
-        run: ./gradlew :kharcha-sms-parser:compileReleaseKotlin :kharcha-pdf-text:compileReleaseKotlin :kharcha-appearance:compileReleaseKotlin --console=plain --max-workers=2
+        run: ./gradlew :kharcha-sms-parser:compileReleaseKotlin :kharcha-pdf-text:compileReleaseKotlin :kharcha-appearance:compileReleaseKotlin :app:processReleaseMainManifest --console=plain --max-workers=2
+      - name: Check that the merged app is offline
+        run: |
+          manifest=$(find android/app/build/intermediates -name AndroidManifest.xml -path '*merged_manifest*' | head -1)
+          test -n "$manifest"
+          if grep -E 'android.permission.INTERNET|TransportBackendDiscovery' "$manifest"; then
+            echo "The release app must not be able to send anything"
+            exit 1
+          fi
   apk:
     needs: checks
     if: github.ref == 'refs/heads/main'

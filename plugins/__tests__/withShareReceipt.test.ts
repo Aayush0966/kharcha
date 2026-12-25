@@ -1,5 +1,5 @@
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { addShareIntentFilters } = require('../withShareReceipt');
+const { addShareIntentFilters, removeUsageReporter } = require('../withShareReceipt');
 
 function manifest() {
   return {
@@ -23,7 +23,7 @@ function manifest() {
   };
 }
 
-test('adds SEND and SEND_MULTIPLE filters for PDF and text, idempotently', () => {
+test('adds SEND and SEND_MULTIPLE filters for PDF, images and text, idempotently', () => {
   const once = addShareIntentFilters(manifest());
   const twice = addShareIntentFilters(JSON.parse(JSON.stringify(once)));
   expect(twice).toEqual(once);
@@ -35,7 +35,16 @@ test('adds SEND and SEND_MULTIPLE filters for PDF and text, idempotently', () =>
   ]);
   expect(filters).toContainEqual(['android.intent.action.SEND', 'application/pdf']);
   expect(filters).toContainEqual(['android.intent.action.SEND', 'text/plain']);
+  expect(filters).toContainEqual(['android.intent.action.SEND', 'image/*']);
   expect(filters).toContainEqual(['android.intent.action.SEND_MULTIPLE', 'application/pdf']);
   expect(filters).toContainEqual(['android.intent.action.SEND_MULTIPLE', 'text/plain']);
   expect(activity.$['android:launchMode']).toBe('singleTask');
+});
+
+test('removes the text recognition library\'s usage reporter once', () => {
+  const out = removeUsageReporter(removeUsageReporter(manifest()));
+  expect(out.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+  expect(out.manifest.application[0].service).toEqual([
+    { $: { 'android:name': expect.stringMatching(/TransportBackendDiscovery$/), 'tools:node': 'remove' } },
+  ]);
 });
