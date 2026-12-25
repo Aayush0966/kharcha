@@ -51,7 +51,7 @@ object Extractors {
         """(?i)\b(?:ref(?:erence)?|txn|tx|transaction|trace|rrn|stan)(?:\s*(?:id|no\.?|number))?(?:\s*[:#-]\s*|\s+)([A-Z0-9][A-Z0-9_/-]{2,62}[A-Z0-9])(?![A-Z0-9_/-])"""
     )
 
-    private val IBFT_REFERENCE = Regex("""(?i)\b(?:IBFT|interbank transfer)\s*[:/]\s*([0-9]{6,})""")
+    private val IBFT_REFERENCE = Regex("""(?i)\bIBFT\s*[:/]\s*([0-9]{6,})""")
 
     /** Preserve the bank's casing and separators for display. */
     fun reference(text: String): String? = REFERENCE.findAll(text)
@@ -73,6 +73,9 @@ object Extractors {
     private val PHONE_RUN = Regex("""\b9[678]\d{8}\b""")
     private val LONG_DIGITS = Regex("""\b\d{13,}\b""")
 
+    /** Must equal MAX_COUNTERPARTY in src/parser/contract.ts, which rejects anything longer. */
+    const val MAX_LABEL = 120
+
     fun remarks(text: String): String? {
         val raw = REMARKS.find(text)?.groupValues?.get(1) ?: return null
         var s = REMARKS_STOP.split(raw).first()
@@ -80,7 +83,7 @@ object Extractors {
         s = LONG_DIGITS.replace(s) { "••" + it.value.takeLast(4) }
         s = s.replace(Regex("""\s+"""), " ").trim().trim('.', ';', ',').trim()
         if (s.length < 2 || s.none { it.isLetterOrDigit() }) return null
-        return s.take(120).trim()
+        return s.take(MAX_LABEL).trim()
     }
 
     // -- Account hint ---------------------------------------------------------
@@ -95,16 +98,17 @@ object Extractors {
      * preceded by "your"; never returns more than four digits.
      */
     fun accountHint(text: String): String? {
-        val hits = ACCOUNT.findAll(text).mapNotNull { m ->
-            val digits = m.groupValues[1].takeLastWhile { it.isDigit() || it == '-' }.filter { it.isDigit() }
-            if (digits.length < 2) null else Pair(m.range.first, digits.takeLast(4))
-        }.toList()
+        val hits = ACCOUNT.findAll(text).mapNotNull { m -> lastDigits(m.groupValues[1])?.let { m.range.first to it } }.toList()
         if (hits.isEmpty()) return null
         val preferred = hits.firstOrNull { (start, _) ->
             YOUR.containsMatchIn(text.substring(maxOf(0, start - 12), start))
         }
         return (preferred ?: hits.first()).second
     }
+
+    /** "##0012-34" → "1234"; null with fewer than two digits. */
+    fun lastDigits(account: String): String? =
+        account.takeLastWhile { it.isDigit() || it == '-' }.filter(Char::isDigit).takeLast(4).takeIf { it.length >= 2 }
 
     // -- Counterparty ---------------------------------------------------------
 

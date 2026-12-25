@@ -43,7 +43,7 @@ internal object SmsPipeline {
   internal val fingerprinter: KeystoreFingerprinter by lazy { KeystoreFingerprinter() }
 
   internal val parser: SmsParser by lazy {
-    SmsParser(registry = Providers.REGISTRY.templateRegistry, fingerprinter = fingerprinter)
+    SmsParser(fingerprinter, Providers.REGISTRY::formatsFor)
   }
 
   private val pendingListeners = CopyOnWriteArraySet<() -> Unit>()

@@ -190,14 +190,12 @@ internal class NotificationSettingsStore(context: Context) {
           "providerId" to provider.id,
           "displayName" to provider.displayName,
           "packageName" to entry.packageName,
-          "identity" to entry.identity.wire,
           "installed" to (signers != null),
           "selected" to (entry.packageName in selected),
           // The user has an account with this provider.
           "allowed" to (provider.id in allowed),
           // Null when not selected (nothing pinned yet).
           "signerMatches" to if (pinned.isEmpty() || signers == null) null else signers.any { it in pinned },
-          "formatVerified" to provider.notificationTemplates.isNotEmpty(),
         )
       },
     )
