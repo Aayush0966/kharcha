@@ -1,44 +1,52 @@
 # Kharcha
 
-A Nepal-first, privacy-first Android expense tracker. Offline only; data is
-encrypted on the device. Eligible payment alerts and imported statement text stay encrypted locally.
+A private, offline expense tracker for Android, made for Nepal. It reads
+payment alerts from your bank and wallet, takes receipts you share from
+eSewa and Khalti, and keeps everything encrypted on your phone. The release
+build does not even ask for internet access.
 
-**Phase 1:** financial engine, encrypted storage, manual entry, and a tested
-on-device SMS parser.
+## What it does
 
-**Phase 2:** the full interface:
-- Editorial Ivory and Graphite Night themes;
-- onboarding, Overview, Activity, Accounts, Review Center and Settings/Privacy;
+- **Records payments for you** from bank SMS and from bank and wallet
+  notifications. The same payment seen twice is counted once.
+- **Takes shared receipts.** Share a PDF from eSewa or Khalti and it is saved,
+  or matched to the alert already recorded.
+- **Knows transfers from spending.** Loading your wallet from your bank is not
+  an expense.
+- **Imports statements** from PDF or CSV and exports to CSV.
+- **Shows where money goes:** categories, monthly budget, trends, balances.
+- **Asks when unsure.** Unclear payments wait in Review.
 
-**Phase 3:** on-device SMS intake for Global IME Bank, eSewa and Khalti
-(provisional: generic parsing plus a one-time sender confirmation), with
-live alerts, a resumable history import, multi-SIM routing hints and the
-conservative transfer rules in the provider docs. Host checks cover the
-financial engine and parser; Android device verification is still required.
+## Supported sources
 
-- [Architecture](docs/ARCHITECTURE.md)
-- [Privacy decisions](docs/PRIVACY.md)
-- [Supported parser fixtures](docs/PARSER_FIXTURES.md) (all synthetic)
-- [Remaining risks and gaps](docs/RISKS.md)
-- [Provider architecture](docs/PROVIDER_ARCHITECTURE.md) · [Adding a bank](docs/ADDING_A_BANK.md) · [SMS privacy rules](docs/SMS_PRIVACY_RULES.md)
-- [Contributing](CONTRIBUTING.md) (license decision pending)
+| Source | SMS | Notifications | Shared receipt |
+| --- | --- | --- | --- |
+| Global IME Bank | Yes | Yes | |
+| Laxmi Sunrise Bank | Yes | Yes | |
+| eSewa | | Yes | Yes |
+| Khalti | | Yes | Yes |
 
-## Stack
-
-Expo SDK 58 (development builds, not Expo Go) · React Native 0.88 · TypeScript
-(strict) · expo-sqlite with SQLCipher · expo-secure-store (Android Keystore) ·
-Kotlin Expo module for parsing.
+Alert formats are read by general rules and are still marked provisional.
+To add a bank, see [Adding a bank](docs/ADDING_A_BANK.md).
 
 ## Develop
 
+Needs Node 22.5 or newer, pnpm, JDK 17 and the Android SDK. Expo Go cannot run
+Kharcha: it has no SQLCipher and no native parser.
+
 ```sh
 pnpm install --frozen-lockfile
-pnpm run typecheck && pnpm run lint
-pnpm run test:kotlin          # needs JDK 17
-pnpm exec expo prebuild --platform android --no-install  # refresh generated Android config
-pnpm run android              # dev build on a device or emulator
-pnpm start                    # Metro for the dev client
+pnpm run android     # development build on a device or emulator
+pnpm start           # Metro for that build
+pnpm run verify      # types, lint, app tests and Kotlin parser tests
 ```
 
-Expo Go cannot run Kharcha: it has no SQLCipher, and the app refuses to store
-data unencrypted.
+Built with Expo SDK 58, React Native, TypeScript, SQLCipher and Kotlin.
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md) and [provider architecture](docs/PROVIDER_ARCHITECTURE.md)
+- [Privacy decisions](docs/PRIVACY.md) and [SMS privacy rules](docs/SMS_PRIVACY_RULES.md)
+- [Known limits](docs/RISKS.md)
+- [Android releases](docs/ANDROID_RELEASES.md)
+- [Contributing](CONTRIBUTING.md)

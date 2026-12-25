@@ -43,3 +43,5 @@ yarn-error.*
 # agent + build output
 
 modules/**/bin/
+modules/**/build/
+modules/**/.gradle/

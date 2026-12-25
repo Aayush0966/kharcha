@@ -68,6 +68,7 @@ jest.mock('../../../modules/kharcha-sms-parser', () => ({ __esModule: true, defa
 const mockExtractPdf = jest.fn();
 jest.mock('../../../modules/kharcha-pdf-text', () => ({ __esModule: true, default: { extractText: (...args: unknown[]) => mockExtractPdf(...args) } }));
 jest.mock('../../import/deviceFiles', () => ({
+  discardCached: jest.fn(),
   documentPicker: async () => jest.requireMock('expo-document-picker'),
   fileSystem: async () => jest.requireMock('expo-file-system'),
 }));
@@ -172,7 +173,7 @@ test('statement preview Select all includes new rows but not possible duplicates
   expect(screen.getByText('Import 2 of 3')).toBeTruthy();
   await fireEvent.press(screen.getByRole('checkbox', { name: /^Guess,/ }));
   await fireEvent.press(screen.getByTestId('import-confirm'));
-  expect(await screen.findByText('Imported 1 transaction')).toBeTruthy();
+  expect(await screen.findByText('Imported 1 transaction · 1 duplicate skipped')).toBeTruthy();
   const items = await repos(ctx.db).transactions.find({});
   expect(items).toHaveLength(3);
   expect(items.find((t) => t.counterparty === 'Cafe')?.amountMinor).toBe(4500);
@@ -197,7 +198,7 @@ test('PDF preview shows dated balances and saves the opening separately when sel
   expect(account.openingBalanceAt).toBeNull();
   await fireEvent.press(screen.getByRole('checkbox', { name: 'Use statement opening balance', checked: false }));
   await fireEvent.press(screen.getByTestId('import-confirm'));
-  expect(await screen.findByText('Opening balance saved')).toBeTruthy();
+  expect(await screen.findByText(/^Opening balance saved/)).toBeTruthy();
   expect(await accountBalance(ctx, account.id)).toBe(320000);
   expect(await repos(ctx.db).transactions.find({ accountId: account.id })).toHaveLength(2);
 });

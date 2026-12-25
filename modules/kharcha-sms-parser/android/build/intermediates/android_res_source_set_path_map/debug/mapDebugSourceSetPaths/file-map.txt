@@ -1,9 +1,0 @@
-np.kharcha.smsparser.kharcha-sms-parser-pngs-0 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/generated/res/pngs/debug
-np.kharcha.smsparser.kharcha-sms-parser-updated_navigation_xml-1 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/generated/updated_navigation_xml/debug
-np.kharcha.smsparser.kharcha-sms-parser-mergeDebugResources-2 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/intermediates/incremental/debug/mergeDebugResources/merged.dir
-np.kharcha.smsparser.kharcha-sms-parser-mergeDebugResources-3 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/intermediates/incremental/debug/mergeDebugResources/stripped.dir
-np.kharcha.smsparser.kharcha-sms-parser-debug-4 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/intermediates/merged_res/debug/mergeDebugResources
-np.kharcha.smsparser.kharcha-sms-parser-debug-5 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/build/intermediates/packaged_res/debug/packageDebugResources
-np.kharcha.smsparser.kharcha-sms-parser-debug-6 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/src/debug/res
-np.kharcha.smsparser.kharcha-sms-parser-main-7 /home/lowkey/work/tools/kharcha/modules/kharcha-sms-parser/android/src/main/res
-gradleHome-0 /home/lowkey/.gradle
