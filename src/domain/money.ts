@@ -37,6 +37,11 @@ export function sumMinor(values: Iterable<Minor>): Minor {
   return minor(total);
 }
 
+/** Rounded to whole rupees, so a suggestion never reads "Rs 1,155.38". */
+export function wholeRupees(amount: number, round: 'up' | 'down'): Minor {
+  return minor((round === 'up' ? Math.ceil(amount / MINOR_PER_MAJOR) : Math.floor(amount / MINOR_PER_MAJOR)) * MINOR_PER_MAJOR);
+}
+
 export function minMinor(a: Minor, b: Minor): Minor {
   return a < b ? a : b;
 }

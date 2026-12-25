@@ -72,6 +72,7 @@ class SmsReceiver : BroadcastReceiver() {
           }
         }
         SmsPipeline.notifyPending()
+        SmsPipeline.tellWidgets(app)
       } finally {
         pending.finish()
       }

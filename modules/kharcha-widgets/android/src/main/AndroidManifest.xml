@@ -1,0 +1,50 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <receiver
+      android:name="np.kharcha.widgets.BudgetWidget"
+      android:exported="false"
+      android:label="@string/kharcha_widget_budget">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/kharcha_widget_budget" />
+    </receiver>
+    <receiver
+      android:name="np.kharcha.widgets.WeekWidget"
+      android:exported="false"
+      android:label="@string/kharcha_widget_week">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/kharcha_widget_week" />
+    </receiver>
+    <receiver
+      android:name="np.kharcha.widgets.GoalWidget"
+      android:exported="false"
+      android:label="@string/kharcha_widget_goal">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/kharcha_widget_goal" />
+    </receiver>
+    <receiver
+      android:name="np.kharcha.widgets.QuickAddWidget"
+      android:exported="false"
+      android:label="@string/kharcha_widget_quick">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/kharcha_widget_quick" />
+    </receiver>
+    <!-- Midnight, and the count of new alerts. Only this app can reach it. -->
+    <receiver android:name="np.kharcha.widgets.Refresh" android:exported="false" />
+  </application>
+</manifest>

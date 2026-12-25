@@ -427,6 +427,31 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 16,
+    name: 'savings_goals',
+    async up(tx) {
+      // Money put aside stays in the user's accounts: these tables only keep
+      // count, and nothing in the ledger or the spending engine reads them.
+      await tx.exec(`
+        CREATE TABLE goals (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          target_minor INTEGER NOT NULL CHECK (target_minor > 0),
+          due_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+        CREATE TABLE goal_entries (
+          id TEXT PRIMARY KEY,
+          goal_id TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+          amount_minor INTEGER NOT NULL CHECK (amount_minor <> 0),
+          at INTEGER NOT NULL
+        );
+        CREATE INDEX idx_goal_entries_goal ON goal_entries(goal_id, at);
+      `);
+    },
+  },
 ];
 
 export class MigrationError extends Error {

@@ -7,6 +7,7 @@ import { ZERO } from '../../domain/money';
 import { monthLabel } from '../../domain/time';
 import { loadCategoryPayments, loadOverview, type Lookups } from '../../features/loaders';
 import { BudgetMeter } from '../../features/Budget';
+import { GoalsRow } from '../../features/goals/GoalsRow';
 import { categoryName } from '../../features/present';
 import { SmsStatusLine } from '../../features/sms/SmsStatusLine';
 import { useMoney } from '../../state/amountVisibility';
@@ -224,6 +225,7 @@ export default function OverviewScreen() {
                 </Animated.View>
               ))}
             </View>
+            <GoalsRow />
             <SectionHead title="Recent activity" trailing={<Button kind="quiet" label="See all" onPress={() => router.push('/activity')} />} />
             {d.recent.map((tx,i) => (
               <View key={tx.id}>

@@ -9,6 +9,13 @@
 - Amounts without a currency marker are ignored on purpose. Only NPR works.
 - Split delivery of one long SMS across broadcasts is not reassembled.
 
+## Widgets
+
+- New alerts are added to the ledger only while Kharcha is open. Until then the
+  budget widget says how many are waiting.
+- A budget is set month by month, so on the 1st the widget shows what was
+  spent until a new one is set.
+
 ## Reading receipts
 
 - Tested against the layouts of eSewa "Send Money" and Khalti "Scan and Pay".

@@ -2,6 +2,7 @@ import * as Crypto from 'expo-crypto';
 
 import type { EngineContext } from '../engine/context';
 import { Mutex, type SqlDriver } from '../storage/driver';
+import Widgets from '../../modules/kharcha-widgets';
 import { fingerprintPhone, resetNativeSmsState } from '../parser/native';
 import { DatabaseKeyMismatchError, deleteEncryptedDatabase, openEncryptedDatabase } from '../storage/expoDriver';
 import { deleteDatabaseKey, getOrCreateDatabaseKey } from '../storage/keyStore';
@@ -38,6 +39,7 @@ export const deviceBackend: LedgerBackend = {
       // Don't drop the SMS queue or the key when SQLite refuses deletion.
       await deleteEncryptedDatabase();
       await resetNativeSmsState();
+      await Widgets?.clear();
       await deleteDatabaseKey();
     });
   },
