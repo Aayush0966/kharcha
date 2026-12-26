@@ -447,5 +447,24 @@ export async function migrate(
     });
     applied.push(m.version);
   }
+  if (migrations === MIGRATIONS) await syncInstitutions(db);
   return applied;
+}
+
+/**
+ * Brings built-in institutions up to date with this build. Migration 2 seeds
+ * them only once, so without this a bank added in a later version would never
+ * appear on a phone that already has Kharcha.
+ */
+async function syncInstitutions(db: SqlDriver) {
+  await db.transaction(async (tx) => {
+    for (const p of ALL_PROFILES) {
+      await tx.run(
+        `INSERT INTO institutions (id, name, kind, aliases, is_builtin) VALUES (?, ?, ?, ?, 1)
+         ON CONFLICT(id) DO UPDATE SET name = excluded.name, kind = excluded.kind, aliases = excluded.aliases
+         WHERE is_builtin = 1`,
+        [p.id, p.name, p.kind, JSON.stringify(p.aliases)],
+      );
+    }
+  });
 }

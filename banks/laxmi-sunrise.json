@@ -1,0 +1,100 @@
+{
+  "$schema": "./schema.json",
+  "id": "laxmi-sunrise",
+  "name": "Laxmi Sunrise Bank",
+  "type": "bank",
+  "aliases": ["laxmi sunrise", "lxbln", "lxbl"],
+  "smsSenders": ["LAXMI"],
+  "apps": [
+    {
+      "package": "com.laxmibank.mobilemoney",
+      "source": "Google Play listing, via Similarweb, checked 2026-12-13"
+    }
+  ],
+  "formats": [
+    {
+      "id": "wallet-load",
+      "kind": "wallet_load",
+      "channel": "wallet",
+      "message": "Dear Customer, Your {account} has been debited by NPR {amount} on {date}. Remarks:{payee} LOAD/{phone},{reference} -Laxmi Sunrise"
+    },
+    {
+      "id": "qr-payment",
+      "kind": "payment",
+      "channel": "qr",
+      "message": "Dear Customer, Your {account} has been debited by NPR {amount} on {date}. Remarks:QR-Pay,{skip},{skip}/{payee},{skip} -Laxmi Sunrise"
+    },
+    {
+      "id": "nepalpay-qr-payment",
+      "kind": "payment",
+      "channel": "qr",
+      "message": "Dear Customer, Your {account} has been debited by NPR {amount} on {date}. Remarks:CIPS/LS_NQR-{skip}/LS_NQR-{skip}/{payee} -Laxmi Sunrise"
+    },
+    {
+      "id": "bank-transfer-out",
+      "kind": "transfer_out",
+      "channel": "interbank",
+      "message": "Dear Customer, Your {account} has been debited by NPR {amount} on {date}. Remarks:IBFT/{reference}/{remarks} -Laxmi Sunrise"
+    },
+    {
+      "id": "bank-transfer-in",
+      "kind": "transfer_in",
+      "channel": "interbank",
+      "message": "Dear Customer, Your {account} has been credited by NPR {amount} on {date}. Remarks:FON:IBFT:{reference}:{remarks} -Laxmi Sunrise"
+    },
+    {
+      "id": "connectips-transfer-in",
+      "kind": "transfer_in",
+      "channel": "interbank",
+      "message": "Dear Customer, Your {account} has been credited by NPR {amount} on {date}. Remarks:CIPS/{remarks} -Laxmi Sunrise"
+    },
+    {
+      "id": "other-debit",
+      "kind": "debit",
+      "message": "Dear Customer, Your {account} has been debited by NPR {amount} on {date}. Remarks:{remarks} -Laxmi Sunrise"
+    },
+    {
+      "id": "other-credit",
+      "kind": "credit",
+      "message": "Dear Customer, Your {account} has been credited by NPR {amount} on {date}. Remarks:{remarks} -Laxmi Sunrise"
+    }
+  ],
+  "samples": [
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 4,032.00 on 01/01/26. Remarks:ESEWA LOAD/9800000000,123456789 -Laxmi Sunrise",
+      "expect": { "format": "wallet-load", "amount": "4032.00", "account": "1234", "payee": "ESEWA", "phone": "9800000000", "reference": "123456789" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 843.00 on 01/01/26. Remarks:ESEWA LOAD/9800000000,UPI-123456789 -Laxmi Sunrise",
+      "expect": { "format": "wallet-load", "amount": "843.00", "account": "1234", "payee": "ESEWA", "phone": "9800000000", "reference": "UPI-123456789" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 1,268.00 on 01/01/26. Remarks:QR-Pay,CMPAY,12345678demo/DEMO BOX PVT. LTD.,BILL-2 -Laxmi Sunrise",
+      "expect": { "format": "qr-payment", "amount": "1268.00", "account": "1234", "payee": "DEMO BOX PVT. LTD" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 3,378.00 on 01/01/26. Remarks:CIPS/LS_NQR-1234567,pay/LS_NQR-1234567,pay/DEMOMAR -Laxmi Sunrise",
+      "expect": { "format": "nepalpay-qr-payment", "amount": "3378.00", "account": "1234", "payee": "DEMOMAR" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 4,842.00 on 01/01/26. Remarks:IBFT/123456789/GLBBNPKA;00000000001234/lunch -Laxmi Sunrise",
+      "expect": { "format": "bank-transfer-out", "amount": "4842.00", "account": "1234", "reference": "123456789" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been credited by NPR 35,000.00 on 01/01/26. Remarks:FON:IBFT:1234567890:1234:LXBLNPKA:CTZNNPKA:DEMO -Laxmi Sunrise",
+      "expect": { "format": "bank-transfer-in", "amount": "35000.00", "account": "1234", "reference": "1234567890" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been credited by NPR 29,842.00 on 01/01/26. Remarks:CIPS//G0000012345678/HBL-12345678 -Laxmi Sunrise",
+      "expect": { "format": "connectips-transfer-in", "amount": "29842.00", "account": "1234" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been debited by NPR 91.00 on 01/01/26. Remarks:demo shop -Laxmi Sunrise",
+      "expect": { "format": "other-debit", "amount": "91.00", "account": "1234" }
+    },
+    {
+      "message": "Dear Customer, Your #00001234 has been credited by NPR 3,500.00 on 01/01/26. Remarks:salary -Laxmi Sunrise",
+      "expect": { "format": "other-credit", "amount": "3500.00", "account": "1234" }
+    }
+  ]
+}

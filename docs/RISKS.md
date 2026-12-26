@@ -2,8 +2,9 @@
 
 ## Reading alerts
 
-- Alert formats are provisional. General keyword rules read every bank and
-  wallet, so an unusual wording can be missed or read the wrong way round.
+- Global IME and Laxmi Sunrise SMS are read by exact layouts, taken from one
+  user's messages. Any other wording, and every app notification, is read by
+  general keyword rules, which can miss a message or misread it.
 - Only Global IME, Laxmi Sunrise, eSewa and Khalti are read automatically.
 - Amounts without a currency marker are ignored on purpose. Only NPR works.
 - Split delivery of one long SMS across broadcasts is not reassembled.

@@ -60,15 +60,10 @@ class KharchaSmsParserModule : Module() {
     }
 
     Function("getParserInfo") {
-      val registry = Providers.REGISTRY
       mapOf(
         "parserVersion" to PARSER_VERSION,
         "schemaVersion" to SCHEMA_VERSION,
         "smsIntakeEnabled" to true,
-        "templates" to registry.templateRegistry.all.map {
-          mapOf("id" to it.id, "version" to it.version, "institutionId" to it.institutionId, "verified" to it.verified)
-        },
-        "providers" to registry.describe(),
       )
     }
 
@@ -215,7 +210,7 @@ class KharchaSmsParserModule : Module() {
     // -- App notifications (Phase 3.5) ---------------------------------------
 
     /** Access, listener and per-app state. Flags, dates, counts and package names only. */
-    // Only the four supported providers. No arbitrary package queries or network access.
+    // Only apps listed in banks/*.json. No arbitrary package queries or network access.
     AsyncFunction("providerIcon") { providerId: String ->
       val ctx = context
       ProviderApps.all().firstNotNullOfOrNull { (provider, entry) ->

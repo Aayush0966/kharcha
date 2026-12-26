@@ -6,9 +6,10 @@ are welcome, especially support for more banks and wallets.
 ## Before you start
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the app fits together.
-- [docs/PROVIDER_ARCHITECTURE.md](docs/PROVIDER_ARCHITECTURE.md): the SMS
-  parser and provider registry.
-- [docs/ADDING_A_BANK.md](docs/ADDING_A_BANK.md): step-by-step guide.
+- [docs/ADDING_A_BANK.md](docs/ADDING_A_BANK.md): add a bank with one JSON
+  file. Start here if your bank is missing or a message is read wrongly.
+- [docs/PROVIDER_ARCHITECTURE.md](docs/PROVIDER_ARCHITECTURE.md): how a
+  message becomes a transaction.
 - [docs/SMS_PRIVACY_RULES.md](docs/SMS_PRIVACY_RULES.md): rules no change
   may break.
 
@@ -16,16 +17,14 @@ are welcome, especially support for more banks and wallets.
 
 1. **No real personal data in git.** Use synthetic examples, or fully redacted
    ones. No OTPs, account numbers, phone numbers, names or private messages.
-2. **No invented formats.** Sender IDs, app package names and message or
-   notification templates come only from consented, redacted evidence or the
-   provider's official listing. Without it, a provider stays provisional.
-   Recognising an app's package never makes its notification format verified
-   (docs/ADDING_A_BANK.md, "Adding app notifications").
+2. **No invented formats.** Sender names, app package names and message
+   layouts come only from messages you have really received or the bank's
+   official listing. Rewrite the details before they reach git.
 3. **No network.** No analytics, crash reporting, remote config, AI APIs or
    downloaded parser rules.
 4. **Integer money.** Amounts are paisa (`Minor`). No floating point.
-5. **Engine and providers stay apart.** A new provider never needs a change
-   in `src/engine/`.
+5. **Engine and banks stay apart.** A new bank never needs a change in
+   `src/engine/`, or any app code at all.
 6. **Migrations are append-only.** Never edit a released migration.
 7. **Generated native folders.** `android/` and `ios/` are generated; change
    `app.config.ts` or a config plugin instead.
@@ -40,14 +39,11 @@ Add packages with `npx expo install <package>`.
 ## Pull requests
 
 - Keep one concern per pull request.
-- For a provider: list the verified formats, the number of examples for each,
-  and who reviewed the redaction.
+- For a bank: say which layouts you have seen in real messages, and confirm
+  that every sample uses made-up details.
 - Describe how you checked the change. Say plainly what you did not check.
 
 ## License
 
-**A license decision is required before outside contributions can be
-accepted.** The repository was started from Expo's template, whose MIT
-`LICENSE` named Expo's copyright holder. That file has been removed and no
-replacement has been chosen. The project owner must pick a license and name
-the copyright holder; contributors should not assume one.
+Kharcha is released under the [MIT License](LICENSE). By contributing, you
+agree that your contribution is released under it too.

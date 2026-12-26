@@ -13,7 +13,7 @@ import np.kharcha.smsparser.core.SmsParser
 import np.kharcha.smsparser.core.SoftwareHmacFingerprinter
 
 class ObservedBankFormatsTest {
-    private val parser = SmsParser(Providers.REGISTRY.templateRegistry, SoftwareHmacFingerprinter(ByteArray(32)))
+    private val parser = SmsParser(SoftwareHmacFingerprinter(ByteArray(32)), Providers.REGISTRY::formatsFor)
     private fun parse(sender: String, text: String) = parser.parse(RawSms(sender, text, 0L))
 
     @Test
@@ -77,10 +77,11 @@ class ObservedBankFormatsTest {
         assertEquals(listOf(EventKind.TRANSFER_IN, EventKind.TRANSFER_OUT, EventKind.WALLET_LOAD), listOf(credit, debit, load).map { it.kind })
         assertEquals(Channel.INTERBANK, debit.channel)
         assertEquals("0000", load.counterpartyHint)
-        // Remarks survive as the counterparty label, phone masked.
-        assertEquals("FON:interbank transfer:12345678:DEMO", credit.counterparty)
+        // The remarks of a transfer survive as its label, so both sides can be paired.
+        assertEquals("FON:IBFT:12345678:DEMO", credit.counterparty)
         assertEquals("12345678", credit.reference)
-        assertEquals("interbank transfer/12345678/DEMO;00009876/demo", debit.counterparty)
-        assertEquals("ESEWA LOAD/••0000,UPI-12340000", load.counterparty)
+        assertEquals("IBFT/12345678/DEMO;00009876/demo", debit.counterparty)
+        assertEquals("ESEWA", load.counterparty)
+        assertEquals("UPI-12340000", load.reference)
     }
 }

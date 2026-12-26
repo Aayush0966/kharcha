@@ -1,0 +1,88 @@
+{
+  "$schema": "./schema.json",
+  "id": "gibl",
+  "name": "Global IME Bank",
+  "type": "bank",
+  "aliases": ["global ime", "glbbn", "glbb"],
+  "smsSenders": ["GBIME_ALERT"],
+  "apps": [
+    {
+      "package": "com.swifttechnology.globalsmart",
+      "source": "Google Play listing, via store trackers, checked 2026-12-12"
+    }
+  ],
+  "formats": [
+    {
+      "id": "qr-payment",
+      "kind": "payment",
+      "channel": "qr",
+      "message": "Dear user, Your account {account} is debited by NPR {amount} on {date} by:FonePay:FPQR:{skip}"
+    },
+    {
+      "id": "fonepay-transfer-out",
+      "kind": "transfer_out",
+      "channel": "interbank",
+      "message": "Dear user, Your account {account} is debited by NPR {amount} on {date} by:FonePay:IBFT:{reference}"
+    },
+    {
+      "id": "connectips-payment",
+      "kind": "payment",
+      "channel": "interbank",
+      "message": "Dear user, Your account {account} is debited by NPR {amount} on {date} by:CIPS/{payee}/{skip}"
+    },
+    {
+      "id": "wallet-payment",
+      "kind": "payment",
+      "channel": "wallet",
+      "message": "Payment successful to {payee} with amount {amount} and remarks MOS/{skip}/{phone}/{skip} From a/c : {account} Txn ID : {reference}"
+    },
+    {
+      "id": "account-transfer-out",
+      "kind": "transfer_out",
+      "message": "Withdrawn Rs {amount} From A/C:{account} To A/C:{skip} with Remarks:MOS/Trf to {payee} from {skip} charge:{fee} Txn ID:{reference}"
+    },
+    {
+      "id": "other-credit",
+      "kind": "credit",
+      "message": "Dear user, Your account {account} is credited by NPR {amount} on {date} by {skip}"
+    }
+  ],
+  "samples": [
+    {
+      "message": "Dear user, Your account ##1234 is debited by NPR 600 on 2026-01-01 15:00:49 by:FonePay:FPQR:1234567890",
+      "expect": { "format": "qr-payment", "amount": "600.00", "account": "1234" }
+    },
+    {
+      "message": "Dear user, Your account ##1234 is debited by NPR 1410 on 2026-01-01 22:25:53 by:FonePay:IBFT:1234567890",
+      "expect": { "format": "fonepay-transfer-out", "amount": "1410.00", "account": "1234", "reference": "1234567890" }
+    },
+    {
+      "message": "Dear user, Your account ##1234 is debited by NPR 2030 on 2026-01-01 11:05:46 by:CIPS/DEMO S MARKET DE/HBL",
+      "expect": { "format": "connectips-payment", "amount": "2030.00", "account": "1234", "payee": "DEMO S MARKET DE" }
+    },
+    {
+      "message": "Payment successful to eSewa with amount 1,000.00 and remarks MOS/eSewa/9800000000/movie\nFrom a/c : ###1234\nTxn ID : DEMO1234567",
+      "expect": { "format": "wallet-payment", "amount": "1000.00", "account": "1234", "payee": "eSewa", "phone": "9800000000", "reference": "DEMO1234567" }
+    },
+    {
+      "message": "Payment successful to Khalti with amount 1,500.00 and remarks MOS/Khalti/9800000000/movie\nFrom a/c : ###1234\nTxn ID : DEMO1234567",
+      "expect": { "format": "wallet-payment", "amount": "1500.00", "account": "1234", "payee": "Khalti", "phone": "9800000000", "reference": "DEMO1234567" }
+    },
+    {
+      "message": "Withdrawn Rs 740.00 From A/C:###1234 To A/C:###5678 with Remarks:MOS/Trf to SAMPLE from DEMO/Others lunch charge:0 Txn ID:DEMO1234567",
+      "expect": { "format": "account-transfer-out", "amount": "740.00", "account": "1234", "payee": "SAMPLE", "reference": "DEMO1234567" }
+    },
+    {
+      "message": "Dear user, Your account ##1234 is credited by NPR 1000 on 2026-01-01 02:48:20 by WD:1234567890123:GLBBNPKA",
+      "expect": { "format": "other-credit", "amount": "1000.00", "account": "1234" }
+    },
+    {
+      "message": "Dear user, Your account ##1234 is credited by USD 0.99 on 2026-01-01 14:43:41 by REV12345678901234567890",
+      "expect": "ignored"
+    },
+    {
+      "message": "Dear DEMO SAMPLE, Your OTP to view CVV is 000000. This OTP will expire in 3 minutes. Please do not share this OTP with anyone.",
+      "expect": "ignored"
+    }
+  ]
+}

@@ -26,8 +26,8 @@ class SourceAllowlistTest {
     @Test
     fun walletsHaveNoSmsSendersButAreReadByNotification() {
         assertTrue(registry.allowedSmsSenders(setOf("khalti", "esewa"), emptyList()).isEmpty())
-        assertNotNull(registry.notificationAppFor("com.khalti"))
-        assertNull(registry.notificationAppFor("com.example.unlisted"))
+        assertNotNull(registry.appFor("com.khalti"))
+        assertNull(registry.appFor("com.example.unlisted"))
     }
 
     @Test
@@ -37,12 +37,26 @@ class SourceAllowlistTest {
         assertTrue(registry.allowedSmsSenders(emptySet(), listOf("APP.KHALTI")).isEmpty())
     }
 
+    private fun provider(id: String, type: ProviderType, senders: Set<String> = emptySet(), packageName: String? = null) =
+        Provider(id, id, type, senders, listOfNotNull(packageName).map { ProviderApp(it, emptySet()) }, emptyList())
+
     @Test(expected = ProviderRegistryException::class)
     fun aWalletListingAnSmsSenderIsRejected() {
-        ProviderRegistry(
-            listOf(object : ProviderProfile by np.kharcha.smsparser.providers.khalti.Khalti {
-                override val senderAliases = setOf("KHALTI")
-            }),
-        )
+        ProviderRegistry(listOf(provider("demo", ProviderType.WALLET, setOf("DEMO"))))
+    }
+
+    @Test(expected = ProviderRegistryException::class)
+    fun twoBanksCannotShareASender() {
+        ProviderRegistry(listOf(provider("a1", ProviderType.BANK, setOf("DEMO")), provider("b1", ProviderType.BANK, setOf("demo"))))
+    }
+
+    @Test(expected = ProviderRegistryException::class)
+    fun twoProvidersCannotShareAnApp() {
+        ProviderRegistry(listOf(provider("a1", ProviderType.BANK, packageName = "a.b"), provider("b1", ProviderType.WALLET, packageName = "a.b")))
+    }
+
+    @Test(expected = ProviderRegistryException::class)
+    fun anSmsSenderCannotPoseAsAnAppNotification() {
+        ProviderRegistry(listOf(provider("a1", ProviderType.BANK, setOf("APP.KHALTI"))))
     }
 }
