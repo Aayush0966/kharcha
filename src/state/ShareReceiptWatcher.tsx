@@ -18,7 +18,7 @@ export function ShareReceiptWatcher() {
   const check = useCallback(async () => {
     try {
       const payload = await PdfText?.getSharedReceipt?.();
-      if (payload && (payload.uris.length > 0 || payload.text)) {
+      if (payload && (payload.uris.length > 0 || payload.images.length > 0 || payload.text)) {
         setPendingSharedReceipt(payload);
       }
       if (hasPendingSharedReceipt() && onboarded) {

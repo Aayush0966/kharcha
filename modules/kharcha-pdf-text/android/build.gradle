@@ -21,4 +21,7 @@ android {
 dependencies {
   // Apache PDFBox ported to Android (Apache-2.0): reads statement text offline.
   implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
+  // Text recognition with its model inside the APK (about 4 MB), so it works
+  // offline. plugins/withShareReceipt.js removes its usage-reporting service.
+  implementation 'com.google.mlkit:text-recognition:16.0.1'
 }

@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException
@@ -13,6 +17,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ExecutionException
 
 /**
  * Reads the text of a PDF the user picked (a bank or wallet statement) so
@@ -20,7 +25,7 @@ import java.io.IOException
  * is returned to JavaScript only for that preview and is never stored here.
  *
  * Also receives receipts shared into Kharcha (ACTION_SEND /
- * ACTION_SEND_MULTIPLE for application/pdf and text/plain, declared by
+ * ACTION_SEND_MULTIPLE for PDF, images and plain text, declared by
  * plugins/withShareReceipt.js): shared files are copied into the app cache
  * while Android's URI grant is alive, then JavaScript pulls them once via
  * getSharedReceipt and shows the review screen. Nothing is saved here.
@@ -39,12 +44,36 @@ class KharchaPdfTextModule : Module() {
       captureShare(intent)
     }
 
-    /** The pending shared receipt ({ uris, text, mimeType }), or null. Cleared once read. */
+    /** The pending shared receipt ({ uris, images, text }), or null. Cleared once read. */
     AsyncFunction("getSharedReceipt") {
       synchronized(pendingLock) {
         val payload = pendingShare
         pendingShare = null
         payload
+      }
+    }
+
+    /**
+     * The lines of text on a picture, with their place in it. Recognised on
+     * the phone. JavaScript puts them back into rows (src/import/screenshot.ts).
+     */
+    AsyncFunction("extractImageText") { uri: String ->
+      val ctx = appContext.reactContext?.applicationContext
+        ?: throw CodedException("ERR_NO_CONTEXT", "No app context.", null)
+      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+      try {
+        val text = Tasks.await(recognizer.process(InputImage.fromFilePath(ctx, Uri.parse(uri))))
+        text.textBlocks.flatMap { it.lines }.mapNotNull { line ->
+          line.boundingBox?.let {
+            mapOf("text" to line.text, "left" to it.left, "top" to it.top, "right" to it.right, "bottom" to it.bottom)
+          }
+        }
+      } catch (e: IOException) {
+        throw CodedException("ERR_IMAGE_READ", "This picture could not be opened.", e)
+      } catch (e: ExecutionException) {
+        throw CodedException("ERR_IMAGE_READ", "The text on this picture could not be read.", e)
+      } finally {
+        recognizer.close()
       }
     }
 
@@ -79,22 +108,26 @@ class KharchaPdfTextModule : Module() {
   private fun captureShare(intent: Intent) {
     if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
     val ctx = appContext.reactContext?.applicationContext ?: appContext.currentActivity ?: return
-    val mimeType = intent.type
     val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
-    val uris = sharedUris(intent).take(MAX_SHARED_FILES)
-    val copied = uris.mapNotNull { copyToCache(ctx, it) }
-    if (copied.isEmpty() && text == null) return
+    val (images, documents) = sharedUris(intent).take(MAX_SHARED_FILES).partition { isImage(ctx, it, intent.type) }
+    val copiedDocuments = documents.mapNotNull { copyToCache(ctx, it) }
+    val copiedImages = images.mapNotNull { copyToCache(ctx, it) }
+    if (copiedDocuments.isEmpty() && copiedImages.isEmpty() && text == null) return
     synchronized(pendingLock) {
       pendingShare = mapOf(
-        "uris" to copied,
+        "uris" to copiedDocuments,
+        "images" to copiedImages,
         "text" to text,
-        "mimeType" to mimeType,
       )
     }
     // Consume the intent so a recreation does not import the same share twice.
     appContext.currentActivity?.intent = Intent(Intent.ACTION_MAIN)
     runCatching { sendEvent(EVENT_SHARED_RECEIPT, mapOf<String, Any?>()) }
   }
+
+  /** By the file's own type; the intent may only give a mixed one for several files. */
+  private fun isImage(ctx: Context, uri: Uri, intentType: String?): Boolean =
+    (runCatching { ctx.contentResolver.getType(uri) }.getOrNull() ?: intentType)?.startsWith("image/") == true
 
   @Suppress("DEPRECATION")
   private fun sharedUris(intent: Intent): List<Uri> {
@@ -117,7 +150,7 @@ class KharchaPdfTextModule : Module() {
   /** Copies a shared file into the cache; returns its file URI, or null if unreadable/oversized. */
   private fun copyToCache(ctx: Context, uri: Uri): String? = runCatching {
     val dir = File(ctx.cacheDir, "shared-receipts").apply { mkdirs() }
-    val out = File(dir, "receipt-${System.currentTimeMillis()}-${uri.hashCode()}.pdf")
+    val out = File(dir, "receipt-${System.currentTimeMillis()}-${uri.hashCode()}")
     val input = ctx.contentResolver.openInputStream(uri) ?: return null
     input.use { stream ->
       out.outputStream().use { sink ->
