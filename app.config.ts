@@ -58,7 +58,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   platforms: ['android'],
   android: {
     package: IS_PRODUCTION ? 'np.kharcha.app' : 'np.kharcha.app.dev',
-    versionCode: 13,
+    versionCode: 14,
     allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#FEF7E8',
