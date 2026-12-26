@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -23,7 +23,8 @@ import { EmptyState, LoadingRows } from '../ui/States';
 import { haptic } from '../ui/Tap';
 import { Txt } from '../ui/Text';
 
-type EntryType = 'expense' | 'income' | 'transfer';
+const ENTRY_TYPES = ['expense', 'income', 'transfer'] as const;
+type EntryType = (typeof ENTRY_TYPES)[number];
 
 /** Manual entry (Phase 1 behaviour, Phase 2 design). All rules live in the ledger service. */
 export default function AddScreen() {
@@ -31,7 +32,9 @@ export default function AddScreen() {
   const snack = useSnack();
   const act = useLedgerAction();
   const q = useLedgerQuery(loadLookups, [], 'lookups');
-  const [type, setType] = useState<EntryType>('expense');
+  // The Quick add widget opens this screen on the right type.
+  const params = useLocalSearchParams<{ type?: string }>();
+  const [type, setType] = useState<EntryType>(() => ENTRY_TYPES.find((t) => t === params.type) ?? 'expense');
   const [amount, setAmount] = useState('');
   const [fee, setFee] = useState('');
   const [accountId, setAccountId] = useState<Id | null>(null);

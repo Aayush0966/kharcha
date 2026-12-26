@@ -14,6 +14,10 @@ build does not even ask for internet access.
   and shown to you to check first.
 - **Knows transfers from spending.** Loading your wallet from your bank is not
   an expense.
+- **Keeps savings goals.** Set an amount and a date, and see what to put aside
+  each month. The money stays in your account.
+- **Home screen widgets:** what is left of your budget, the last 7 days, a
+  savings goal, and quick add.
 - **Imports statements** from PDF or CSV and exports to CSV.
 - **Shows where money goes:** categories, monthly budget, trends, balances.
 - **Asks when unsure.** Unclear payments wait in Review.

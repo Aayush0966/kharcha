@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="kharcha_widget_loading">Kharcha</string>
+  <string name="kharcha_widget_budget">Budget</string>
+  <string name="kharcha_widget_budget_about">What is left this month. The sun sets as you spend.</string>
+  <string name="kharcha_widget_week">Last 7 days</string>
+  <string name="kharcha_widget_week_about">What you spent each day.</string>
+  <string name="kharcha_widget_goal">Savings goal</string>
+  <string name="kharcha_widget_goal_about">Your boat crosses the lake as you save.</string>
+  <string name="kharcha_widget_quick">Quick add</string>
+  <string name="kharcha_widget_quick_about">Add a payment in one tap.</string>
+</resources>

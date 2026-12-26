@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <ImageView
+    android:id="@+id/kharcha_tray"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="no"
+    android:scaleType="fitXY" />
+  <LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="horizontal"
+    android:padding="10dp">
+    <ImageView
+      android:id="@+id/kharcha_spent"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_marginEnd="8dp"
+      android:layout_weight="1"
+      android:contentDescription="@string/kharcha_widget_loading"
+      android:scaleType="fitXY" />
+    <ImageView
+      android:id="@+id/kharcha_received"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_marginEnd="8dp"
+      android:layout_weight="1"
+      android:contentDescription="@string/kharcha_widget_loading"
+      android:scaleType="fitXY" />
+    <ImageView
+      android:id="@+id/kharcha_moved"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1"
+      android:contentDescription="@string/kharcha_widget_loading"
+      android:scaleType="fitXY" />
+  </LinearLayout>
+</FrameLayout>

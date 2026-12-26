@@ -138,3 +138,14 @@ approved. The original checklist:
   as formulas.
 - Neither needs a permission: the system file picker and share sheet grant
   access to the one file involved.
+
+## 9. Home screen widgets
+
+- A widget can be seen by anyone who sees the home screen. None is added unless
+  the user adds it. "Hide amounts" hides every figure on them, and evens out
+  the bars, so their shape gives nothing away.
+- The finished words are kept in one file, encrypted with a Keystore key,
+  outside backups. No payee, account or message text is in it. Erasing local
+  data removes the file and the key.
+- The SMS module tells the widgets how many alerts are waiting: a count, sent
+  inside the app only.

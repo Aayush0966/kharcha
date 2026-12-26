@@ -55,6 +55,9 @@ notifications as a second source into the same queue and engine
 | `src/ui/` | Components: text, buttons, fields, chips, rules, transaction row, pickers, states, snackbar, icons, tab bar. |
 | `src/state/` | Ledger provider (injectable backend), app settings (including the app-wide hide-amounts choice, `amountVisibility.tsx`), onboarding gate, query hooks, launch hand-off (`launch.tsx`). |
 | `src/engine/cashflow.ts` | Activity's per-day money in and out: refunds count as in, transfer fees as out, transfers between own accounts and excluded rows never. |
+| `src/services/goals.ts` | Savings goals. A count of money put aside; the ledger, balances and spending never read it. |
+| `src/services/widgets.ts`, `src/state/WidgetSync.tsx` | Works out what the home screen widgets say for each of the next 35 days, and hands it over after every change. |
+| `modules/kharcha-widgets` | Draws the widgets. `WidgetArt.kt` has no Android types; `AndroidPen.kt` puts it on a bitmap. It never opens the ledger: it shows today's ready-made words, and asks the user to open the app when they run out. |
 | `modules/kharcha-appearance` | Stores the app's own night mode (Android 12+) so the system launch screen matches the theme chosen in Kharcha. |
 
 ### Migration 3 (`phones_and_settings`)

@@ -292,6 +292,8 @@ export const SETTING = {
   notificationDisclosureAt: 'notification_disclosure_at',
   /** '1' while amounts are hidden across the app (Activity still shows them). */
   hideAmounts: 'hide_amounts',
+  /** Id of the savings goal the home screen widget shows. */
+  widgetGoal: 'widget_goal',
 } as const;
 
 export async function getSetting(ctx: EngineContext, key: string): Promise<string | null> {
