@@ -9,7 +9,6 @@ declare const minorBrand: unique symbol;
 export type Minor = number & { readonly [minorBrand]: true };
 
 export type CurrencyCode = 'NPR';
-export const DEFAULT_CURRENCY: CurrencyCode = 'NPR';
 export const MINOR_PER_MAJOR = 100;
 
 export class MoneyError extends Error {
@@ -24,10 +23,6 @@ export function minor(value: number): Minor {
 }
 
 export const ZERO = minor(0);
-
-export function addMinor(a: Minor, b: Minor): Minor {
-  return minor(a + b);
-}
 
 export function subMinor(a: Minor, b: Minor): Minor {
   return minor(a - b);

@@ -49,8 +49,8 @@ describe.each([
     const latin = StyleSheet.flatten(screen.getByTestId('latin').props.style);
     const nepali = StyleSheet.flatten(screen.getByTestId('nepali').props.style);
     const amount = StyleSheet.flatten(screen.getByTestId('amount').props.style);
-    // Titles use Fraunces while row amounts stay in Jakarta.
-    expect(latin.fontFamily).toBe('Fraunces-SemiBold');
+    // The Kharcha theme sets titles and amounts in Jakarta.
+    expect(latin.fontFamily).toBe('Jakarta-Bold');
     expect(nepali.fontFamily).toBe('NotoDeva-SemiBold');
     expect(amount.fontFamily).toBe('Jakarta-SemiBold');
     expect(amount.fontVariant).toContain('tabular-nums');

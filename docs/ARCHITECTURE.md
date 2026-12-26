@@ -86,6 +86,22 @@ observations behind a transaction and is filled for existing rows. Indexes on
 `transactions.source = 'sms'` keeps meaning "created from an automatic
 observation"; `capture` says which kind.
 
+### Migrations 13 and 14 (`shared_receipts`, `receipt_sources`)
+
+`shared_receipts` maps each code on a receipt to its payment, so a receipt is
+saved once. `receipt_sources` keeps the receipt's text, what was parsed from it
+and the outcome.
+
+### Shared receipts (`import/receipt.ts`, `services/receipts.ts`)
+
+1. Labelled fields are read into payer, payee, amount, charge, date and codes.
+2. Direction comes from the user's saved number matching one side. A merchant
+   scan is money out. Anything else asks.
+3. A known code is a duplicate. A captured alert for the same account, amount
+   and direction within 10 minutes is completed, not counted again. A less
+   certain match (30 minutes, or typed by hand that day) asks.
+4. A clear receipt saves without a tap and returns to the app it came from.
+
 ### Navigation
 
 - `src/app/_layout.tsx` loads fonts, sets up the theme and gesture root, and

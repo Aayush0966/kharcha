@@ -88,21 +88,6 @@ export const FAMILIES: readonly ThemeFamily[] = [
 
 export const DEFAULT_FAMILY: FamilyId = 'editorial';
 
-export const VARIANT_NAME: Record<SchemeName, string> = {
-  ivory: 'Editorial Ivory',
-  graphite: 'Graphite Night',
-  porcelain: 'Porcelain & Ink',
-  midnight: 'Midnight Ink',
-  sage: 'Sage & Linen',
-  forest: 'Forest After Dark',
-  sandstone: 'Sandstone & Clay',
-  ember: 'Ember & Espresso',
-  arctic: 'Arctic White',
-  navy: 'Deep Navy',
-  day: 'Kharcha Day',
-  night: 'Kharcha Night',
-};
-
 const BY_ID = new Map(FAMILIES.map((f) => [f.id, f]));
 const BY_VARIANT = new Map<SchemeName, { family: ThemeFamily; mode: Mode }>(
   FAMILIES.flatMap((f) => [
@@ -110,10 +95,6 @@ const BY_VARIANT = new Map<SchemeName, { family: ThemeFamily; mode: Mode }>(
     [f.dark, { family: f, mode: 'dark' as const }],
   ]),
 );
-
-export function isFamilyId(v: unknown): v is FamilyId {
-  return typeof v === 'string' && BY_ID.has(v as FamilyId);
-}
 
 export function family(id: FamilyId): ThemeFamily {
   return BY_ID.get(id)!;
