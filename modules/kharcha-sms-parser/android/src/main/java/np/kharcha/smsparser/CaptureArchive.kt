@@ -9,6 +9,7 @@ import android.security.keystore.KeyProperties
 import np.kharcha.smsparser.core.Gates
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.TextNormalizer
+import np.kharcha.smsparser.providers.Providers
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -150,13 +151,42 @@ internal object CaptureArchive {
   fun count(ctx: Context, state: String): Int =
     db(ctx).rawQuery("SELECT COUNT(*) FROM captures WHERE state=?", arrayOf(state)).use { it.moveToFirst(); it.getInt(0) }
 
+  /** Set-aside alerts as (id, decrypted record), oldest first. Damaged rows are skipped. */
+  @Synchronized
+  fun setAside(ctx: Context): List<Pair<String, JSONObject>> {
+    val rows = mutableListOf<Pair<String, JSONObject>>()
+    db(ctx).rawQuery("SELECT id,payload FROM captures WHERE state='review' ORDER BY rowid", null).use {
+      while (it.moveToNext()) {
+        val id = it.getString(0)
+        try {
+          rows.add(id to open(id, it.getBlob(1)))
+        } catch (bad: Exception) {
+          if (bad !is javax.crypto.AEADBadTagException && bad !is org.json.JSONException) throw bad
+        }
+      }
+    }
+    return rows
+  }
+
+  /** Queues a set-aside alert that can now be read. Does nothing if the user reviewed it meanwhile. */
+  @Synchronized
+  fun release(ctx: Context, id: String, record: JSONObject, envelope: JSONObject) {
+    val values = ContentValues().apply {
+      put("state", "pending")
+      put("payload", seal(id, record.put("envelope", envelope)))
+    }
+    db(ctx).update("captures", values, "id=? AND state='review'", arrayOf(id))
+  }
+
   @Synchronized
   fun nextReview(ctx: Context): Map<String, Any>? =
     db(ctx).rawQuery("SELECT id,payload FROM captures WHERE state='review' ORDER BY rowid LIMIT 1", null).use {
       if (!it.moveToFirst()) return@use null
       val id = it.getString(0)
       val record = open(id, it.getBlob(1))
-      mapOf("id" to id, "at" to record.getLong("at"), "source" to record.getString("sender"), "body" to record.getString("body"))
+      val sender = record.getString("sender")
+      val provider = ProviderApps.entry(sender)?.first ?: Providers.REGISTRY.providerForSender(sender)
+      mapOf("id" to id, "at" to record.getLong("at"), "source" to (provider?.displayName ?: sender), "body" to record.getString("body"))
     }
 
   @Synchronized

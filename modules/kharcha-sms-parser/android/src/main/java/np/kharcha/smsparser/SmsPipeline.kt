@@ -118,13 +118,24 @@ internal object SmsPipeline {
       CaptureArchive.save(context, id, original.put("reason", reason?.wire), null)
       return@synchronized reason
     }
-    val envelope = JSONObject()
-      .put("source", if (source == "recovery") "import" else source)
-      .put("subscriptionId", subscriptionId ?: JSONObject.NULL)
-      .put("providerId", providerId ?: JSONObject.NULL)
-      .put("event", JSONObject().apply { for ((k, v) in event) put(k, v ?: JSONObject.NULL) })
-    CaptureArchive.save(context, id, original, envelope, manual = source == "import")
+    CaptureArchive.save(context, id, original, envelope(source, subscriptionId, providerId, event), manual = source == "import")
     null
+  }
+
+  private fun envelope(source: String, subscriptionId: Int?, providerId: String?, event: Map<String, Any?>) = JSONObject()
+    .put("source", if (source == "recovery") "import" else source)
+    .put("subscriptionId", subscriptionId ?: JSONObject.NULL)
+    .put("providerId", providerId ?: JSONObject.NULL)
+    .put("event", JSONObject().apply { for ((k, v) in event) put(k, v ?: JSONObject.NULL) })
+
+  /** Reads an archived SMS again with this build's layouts. Null if it still cannot be read or its account is gone. */
+  fun reread(context: Context, record: JSONObject): JSONObject? {
+    val sender = record.getString("sender")
+    if (TextNormalizer.normalizeSender(sender) !in SmsSettingsStore(context).allowedSenders) return null
+    var event: Map<String, Any?>? = null
+    SmsIntake(parser) { event = it }.onMessage(sender, record.getString("body"), record.getLong("at"))
+    val subscriptionId = if (record.has("subscriptionId")) record.getInt("subscriptionId") else null
+    return event?.let { envelope(record.getString("source"), subscriptionId, Providers.REGISTRY.providerForSender(sender)?.id, it) }
   }
 
   /** Logs a failure class only; message content and fields never reach logcat. */

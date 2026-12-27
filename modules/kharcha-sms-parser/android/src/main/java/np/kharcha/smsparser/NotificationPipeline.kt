@@ -4,9 +4,14 @@ import android.app.Notification
 import android.content.Context
 import android.os.Process
 import android.service.notification.StatusBarNotification
+import np.kharcha.smsparser.core.BridgeMapper
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.NotificationIntake
+import np.kharcha.smsparser.core.NotificationObservation
+import np.kharcha.smsparser.core.ParseOutcome
 import np.kharcha.smsparser.core.RawNotification
+import np.kharcha.smsparser.core.RawSms
+import np.kharcha.smsparser.core.notificationSender
 import org.json.JSONObject
 import java.util.concurrent.Executors
 
@@ -113,13 +118,7 @@ internal object NotificationPipeline {
           val original = JSONObject().put("source", "notification").put("at", at)
             .put("sender", raw.packageName).put("postedAt", raw.postedAt)
             .put("body", body).put("reason", ignored?.wire)
-          val envelope = obs?.let {
-            JSONObject().put("source", "notification").put("subscriptionId", JSONObject.NULL)
-              .put("providerId", it.providerId).put("packageName", it.packageName)
-              .put("sourceFingerprint", it.sourceFingerprint)
-              .put("event", JSONObject().apply { for ((k, v) in it.event) put(k, v ?: JSONObject.NULL) })
-          }
-          val added = CaptureArchive.save(context, id, original, envelope)
+          val added = CaptureArchive.save(context, id, original, obs?.let(::envelope))
           if (!added) repeats++ else if (obs != null) queued++ else unmatched++
         }
         val reason = intake.onNotification(raw) {}
@@ -149,6 +148,25 @@ internal object NotificationPipeline {
         }
       }
     }
+  }
+
+  private fun envelope(obs: NotificationObservation) = JSONObject()
+    .put("source", "notification").put("subscriptionId", JSONObject.NULL)
+    .put("providerId", obs.providerId).put("packageName", obs.packageName)
+    .put("sourceFingerprint", obs.sourceFingerprint)
+    .put("event", JSONObject().apply { for ((k, v) in obs.event) put(k, v ?: JSONObject.NULL) })
+
+  /**
+   * Reads an archived notification again with this build's layouts. Null if it
+   * still cannot be read or its app is no longer approved. The archive [id] is
+   * a keyed hash of the same posting, so it stands in for the fingerprint.
+   */
+  fun reread(context: Context, id: String, record: JSONObject): JSONObject? {
+    val pkg = record.getString("sender")
+    val providerId = NotificationSettingsStore(context).approvedProviderFor(pkg) ?: return null
+    val raw = RawSms(notificationSender(providerId), record.getString("body"), record.getLong("at"))
+    val read = SmsPipeline.parser.parse(raw) as? ParseOutcome.Accepted ?: return null
+    return envelope(NotificationObservation(providerId, pkg, id, BridgeMapper.toMap(read.event)))
   }
 
   private fun outcomeFor(reason: IgnoreReason?): String = when (reason) {
