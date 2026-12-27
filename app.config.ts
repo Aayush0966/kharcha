@@ -49,7 +49,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   name: IS_PRODUCTION ? 'Kharcha' : 'Kharcha (dev)',
   slug: 'kharcha',
   scheme: 'kharcha',
-  version: '0.1.12',
+  version: '0.1.13',
   orientation: 'portrait',
   icon: './assets/kharcha-launcher.png',
   // Light and dark both exist; the native launch screen follows the system (or, from
