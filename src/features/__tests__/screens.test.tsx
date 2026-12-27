@@ -373,6 +373,25 @@ test('wallet expense shows category, recipient and complete reference without pa
   expect(screen.queryByTestId('category-drag')).toBeNull();
 });
 
+test('a question about whose account it was is answered where it is asked', async () => {
+  await createAccount(ctx, { name: 'Global IME', kind: 'bank_account', institutionId: 'gibl' });
+  await createAccount(ctx, { name: 'eSewa', kind: 'wallet', institutionId: 'esewa' });
+  const result = await ingestEvent(ctx, {
+    schemaVersion: 2, parserVersion: '1.2.0', templateId: 'esewa.received', templateVersion: 1,
+    contentFingerprint: 'b'.repeat(64), receivedAt: stamp, sender: 'APP.ESEWA', kind: 'credit',
+    direction: 'credit', amountMinor: 100_000, currency: 'NPR', counterparty: 'Demo Person Global IME', confidence: 95,
+  }, { source: 'notification', providerId: 'esewa', packageName: 'com.f1soft.esewa', sourceFingerprint: 'c'.repeat(64) });
+  if (result.status !== 'linked') throw Error(result.status);
+  mockTxId = result.transactionId;
+  await mount(<TransactionScreen />);
+  expect(await screen.findByText(/^Rs 1,000 came in mentioning Global IME Bank/)).toBeTruthy();
+  expect(screen.getByText('Someone else')).toBeTruthy();
+  expect(screen.queryByTestId('confirm-tx')).toBeNull();
+  await fireEvent.press(screen.getByTestId('named-question'));
+  expect(await screen.findByText('Transfer')).toBeTruthy();
+  expect((await repos(ctx.db).transactions.get(mockTxId))?.flow).toBe('internal_transfer');
+});
+
 test('island exposes four tabs around the add button and honors prevented tab presses', async () => {
   const routes = ['index', 'activity', 'accounts', 'review', 'settings'].map(name => ({ name, key: name }));
   const emit = jest.fn(() => ({ defaultPrevented: false }));

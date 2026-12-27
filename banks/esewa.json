@@ -9,5 +9,20 @@
       "package": "com.f1soft.esewa",
       "source": "Google Play listing, via store trackers, checked 2026-12-12"
     }
+  ],
+  "formats": [
+    {
+      "id": "received",
+      "kind": "credit",
+      "channel": "wallet",
+      "message": "{skip}. Dear {skip}, You have received NPR {amount} from {payee} in your eSewa account. Thank you. eSewa"
+    }
+  ],
+  "samples": [
+    {
+      "via": "app",
+      "message": "GLOBAL IME BANK LTD. Dear Demo,\nYou have received NPR. 1000.0 from GLOBAL IME BANK LTD. in your eSewa account.\nThank you.\neSewa",
+      "expect": { "format": "received", "amount": "1000.00", "payee": "GLOBAL IME BANK LTD" }
+    }
   ]
 }

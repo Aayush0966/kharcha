@@ -115,6 +115,11 @@ Fonepay, connectIPS and NCHL IPS are **payment networks**
   People pay other people's wallets. The engine infers the other leg only when
   the message itself is a wallet load (`kind = wallet_load`) and the user owns
   exactly one account at the named wallet.
+- Money that reaches a wallet **from the bank itself** ("received Rs 1,000 from
+  GLOBAL IME BANK LTD.") is a wallet load too: a person's transfer carries
+  their name. If the user has exactly one account there, the bank's side is
+  inferred (`probable`) and Review asks to confirm. If that bank already
+  reported the same amount going elsewhere, Kharcha asks instead.
 - Any other mention of an owned institution keeps the transaction as spending
   or income, marks it `needs_review` (out of confirmed spending), and opens
   `possible_wallet_topup` or `unmatched_transfer`. A later counterpart message
@@ -127,7 +132,8 @@ Fonepay, connectIPS and NCHL IPS are **payment networks**
 | Global IME −5,000 (wallet load), owned eSewa +5,000 | One internal transfer; neither leg is spending. |
 | eSewa −800 to a merchant | Confirmed spending 800. |
 | Bank → owned Khalti, bank side only | Inferred Khalti credit (`probable`), Review asks to confirm. |
-| Wallet side only, bank side never arrives | Transfer-in held for review (`unmatched_transfer`), not income. |
+| Wallet side only, sender is the bank itself | Inferred bank debit (`probable`), Review asks to confirm. Its own message completes it later, with a small fee if there was one. |
+| Wallet side only, sender merely mentions the bank | Held for review (`unmatched_transfer`). |
 | Bank → merchant via Fonepay | Merchant payment; Fonepay is ignored as a destination. |
 | Bank → another person's wallet or bank | Spending, unconfirmed, Review asks "someone else or yours?". |
 | Same amount several times | Each distinct message is a distinct transaction; transfer pairing picks the closest leg in time. |

@@ -26,6 +26,8 @@ import {
   unlinkOffset,
   unlinkTransfer,
 } from '../../services/ledger';
+import { asksWhoseAccount } from '../../engine/links';
+import { TransferAnswer } from '../../features/TransferAnswer';
 import { confirmTransaction, correctAmount, linkRefund } from '../../services/manage';
 import { useMoney, useSignedMoney } from '../../state/amountVisibility';
 import { useLedgerAction, useLedgerQuery } from '../../state/useLedgerQuery';
@@ -48,6 +50,8 @@ import { Txt } from '../../ui/Text';
 import { TransactionRow } from '../../ui/TransactionRow';
 import { TransferLink } from '../../ui/TransferLink';
 
+const TRANSFER_SAVED = 'Recorded as a transfer between your accounts';
+
 type Editing = null | 'category' | 'amount' | 'transfer' | 'refund';
 
 export default function TransactionScreen() {
@@ -63,6 +67,8 @@ export default function TransactionScreen() {
   const [amountText, setAmountText] = useState('');
   const [amountError, setAmountError] = useState<string | null>(null);
   const [transferTo, setTransferTo] = useState<string | null>(null);
+  /** The account list is open under the question, not under "Correct". */
+  const [pickingHere, setPickingHere] = useState(false);
   const q = useLedgerQuery((ctx) => loadTransaction(ctx, id), [id], `transaction:${id}`);
   const candidates = useLedgerQuery(
     async (ctx) => (editing === 'refund' && q.data ? loadRefundCandidates(ctx, q.data.tx) : []),
@@ -146,6 +152,29 @@ export default function TransactionScreen() {
   const toAccount = tx.direction === 'debit' ? otherAccount : account;
   const sentTo = [toAccount?.name ?? (walletRemark ? null : tx.counterparty), recipient].filter(Boolean).join(' · ');
 
+  /** The question above has its own answers, so "Correct" does not repeat them. */
+  const asked = d.reviews.some((r) => asksWhoseAccount(r.kind));
+  const accountPicker = (
+    <Animated.View entering={m.enter} style={styles.inline}>
+      <Txt variant="body" tone="inkSoft">
+        {tx.direction === 'debit' ? 'Which account received it?' : 'Which account sent it?'}
+      </Txt>
+      <AccountPicker
+        label="Other account"
+        accounts={[...l.accounts.values()]}
+        institutions={l.institutions}
+        exclude={tx.accountId}
+        value={transferTo}
+        onChange={setTransferTo}
+      />
+      <Button
+        label="Make it a transfer"
+        disabled={!transferTo}
+        onPress={() => run((ctx) => markAsTransfer(ctx, tx.id, transferTo!), TRANSFER_SAVED, 'confirm')}
+      />
+    </Animated.View>
+  );
+
   return (
     <Screen header={<TopBar title="Transaction" />} testID="transaction-screen">
       <View style={styles.head}>
@@ -201,6 +230,16 @@ export default function TransactionScreen() {
           <Txt variant="body" tone="inkSoft">
             {r.message}
           </Txt>
+          {asksWhoseAccount(r.kind) ? (
+            <TransferAnswer
+              named={d.namedAccount}
+              onAccount={(own) => run((ctx) => markAsTransfer(ctx, tx.id, own.id), TRANSFER_SAVED, 'confirm')}
+              onPick={() => setPickingHere((p) => !p)}
+              onSomeoneElse={() => run((ctx) => confirmTransaction(ctx, tx.id), tx.direction === 'debit' ? 'Counted as spending' : 'Counted as income', 'confirm')}
+              testID="question"
+            />
+          ) : null}
+          {asksWhoseAccount(r.kind) && pickingHere ? accountPicker : null}
         </View>
       ))}
 
@@ -311,7 +350,7 @@ export default function TransactionScreen() {
       ) : null}
 
       <SectionHead title="Correct" />
-      {status.needsReview ? (
+      {status.needsReview && !asked ? (
         <Button kind="secondary" icon="check" label="It’s right as recorded" onPress={() => run((ctx) => confirmTransaction(ctx, tx.id), 'Marked as checked', 'confirm')} testID="confirm-tx" />
       ) : null}
 
@@ -343,7 +382,7 @@ export default function TransactionScreen() {
         </Animated.View>
       ) : null}
 
-      {(tx.flow === 'expense' || tx.flow === 'income') && !tx.transferId ? (
+      {(tx.flow === 'expense' || tx.flow === 'income') && !tx.transferId && !asked ? (
         <>
           <Button
             kind="quiet"
@@ -356,24 +395,7 @@ export default function TransactionScreen() {
             testID="mark-transfer"
           />
           {editing === 'transfer' ? (
-            <Animated.View entering={m.enter} style={styles.inline}>
-              <Txt variant="body" tone="inkSoft">
-                {tx.direction === 'debit' ? 'Which account received it?' : 'Which account sent it?'}
-              </Txt>
-              <AccountPicker
-                label="Other account"
-                accounts={[...l.accounts.values()]}
-                institutions={l.institutions}
-                exclude={tx.accountId}
-                value={transferTo}
-                onChange={setTransferTo}
-              />
-              <Button
-                label="Make it a transfer"
-                disabled={!transferTo}
-                onPress={() => run((ctx) => markAsTransfer(ctx, tx.id, transferTo!), 'Recorded as a transfer; it no longer counts as spending', 'confirm')}
-              />
-            </Animated.View>
+            accountPicker
           ) : null}
         </>
       ) : null}
@@ -399,7 +421,7 @@ const styles = StyleSheet.create({
   head: { gap: space.xs, paddingTop: space.sm },
   amountRow: { alignSelf: 'flex-start', marginHorizontal: -space.xs, paddingHorizontal: space.xs },
   struck: { textDecorationLine: 'line-through' },
-  notice: { borderTopWidth: 1, borderBottomWidth: 1, paddingVertical: space.md, marginTop: space.lg },
+  notice: { borderTopWidth: 1, borderBottomWidth: 1, paddingVertical: space.md, marginTop: space.lg, gap: space.md },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.md },
   inline: { gap: space.sm, paddingBottom: space.md },
   gap: { marginVertical: space.lg },

@@ -5,11 +5,13 @@ import type {
   Confidence,
   Flow,
   Id,
+  Institution,
   ObservationSource,
   SmsObservation,
   Transaction,
   TransactionKind,
 } from '../domain/models';
+import { minor } from '../domain/money';
 import { DAY, HOUR, MINUTE } from '../domain/time';
 import { institutionForSenderId } from '../institutions/profiles';
 import { parseSanitizedEvent, type SanitizedSmsEvent } from '../parser/contract';
@@ -27,6 +29,7 @@ import {
   tryMatchTransfer,
   type Ops,
 } from './links';
+import { FLAT_FEE_ALLOWANCE_MINOR } from './transferMatcher';
 import { walletDestination, type Destination } from './walletRecipient';
 import { hintsMatch, institutionsMentioned } from './text';
 
@@ -223,19 +226,15 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
   const destination = await walletDestination(r, obs, institutions);
 
   // 3. Merge with a leg the engine inferred earlier --------------------------
-  const inferred = (
-    await r.transactions.find({
-      accountId: account.id,
-      direction: obs.direction,
-      amountMinor: obs.amountMinor,
-      sources: ['inferred'],
-      from: obs.receivedAt - INFERRED_MATCH_WINDOW,
-      to: obs.receivedAt + INFERRED_MATCH_WINDOW,
-    })
-  )[0];
+  const inferred = await inferredLeg(r, obs, account, institutions);
   if (inferred && destination?.own !== false) {
     await r.transactions.update(inferred.id, { source: 'sms', confidence: 'confirmed', occurredAt: obs.receivedAt }, at);
     if (inferred.transferId) {
+      const fee = obs.amountMinor - inferred.amountMinor;
+      if (fee > 0) {
+        await r.transactions.update(inferred.id, { amountMinor: obs.amountMinor }, at);
+        await r.transfers.setAmounts(inferred.transferId, inferred.amountMinor, minor(fee));
+      }
       await r.transfers.setStatus(inferred.transferId, 'matched');
       const t = await r.transfers.get(inferred.transferId);
       const otherLeg = t && (t.debitTransactionId === inferred.id ? t.creditTransactionId : t.debitTransactionId);
@@ -379,6 +378,33 @@ export async function processObservation(o: Ops, obs: SmsObservation, account: A
 
   const final = await r.transactions.get(tx.id);
   return { status: 'linked', observationId: obs.id, transactionId: tx.id, flow: final?.flow ?? flow, mergedWith: null };
+}
+
+/**
+ * The leg the engine added earlier for the payment this message reports. The
+ * sending bank may include a small flat fee the other side never saw; that
+ * counts only if the message names where the money went.
+ */
+async function inferredLeg(r: Repos, obs: SmsObservation, account: Account, institutions: Institution[]): Promise<Transaction | undefined> {
+  const legs = await r.transactions.find({
+    accountId: account.id,
+    direction: obs.direction,
+    sources: ['inferred'],
+    from: obs.receivedAt - INFERRED_MATCH_WINDOW,
+    to: obs.receivedAt + INFERRED_MATCH_WINDOW,
+  });
+  const exact = legs.find((l) => l.amountMinor === obs.amountMinor);
+  if (exact || obs.direction !== 'debit') return exact;
+  const named = institutionsMentioned(obs.counterparty, institutions);
+  const withFee: Transaction[] = [];
+  for (const leg of legs) {
+    const fee = obs.amountMinor - leg.amountMinor;
+    if (fee <= 0 || fee > FLAT_FEE_ALLOWANCE_MINOR || !leg.transferId) continue;
+    const transfer = await r.transfers.get(leg.transferId);
+    const to = transfer && (await r.accounts.get(transfer.toAccountId));
+    if (to && named.some((i) => i.id === to.institutionId)) withFee.push(leg);
+  }
+  return withFee.length === 1 ? withFee[0] : undefined;
 }
 
 async function linkWallet(o: Ops, debit: Transaction, destination: Destination) {

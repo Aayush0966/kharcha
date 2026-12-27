@@ -1,10 +1,10 @@
 import { CATEGORY } from '../domain/categories';
-import type { Account, CategorySource, Confidence, Id, Transaction, TransferStatus } from '../domain/models';
-import { minor } from '../domain/money';
+import type { Account, CategorySource, Confidence, Id, Institution, ReviewKind, Transaction, TransferStatus } from '../domain/models';
+import { formatMinor, minor } from '../domain/money';
 import { DAY, HOUR } from '../domain/time';
 import type { Repos } from '../storage/repositories';
 import { categorizeByKeywords } from './categorizer';
-import { normalizeLabel, institutionsMentioned } from './text';
+import { institutionsMentioned, isInstitutionItself, normalizeLabel } from './text';
 import { pickBest, scoreTransferPair, type LegContext } from './transferMatcher';
 
 export interface Ops {
@@ -14,7 +14,7 @@ export interface Ops {
 }
 
 export function shortAmount(m: number): string {
-  return `Rs ${(m / 100).toFixed(m % 100 === 0 ? 0 : 2)}`;
+  return formatMinor(minor(m));
 }
 
 /** Turns two existing legs into a transfer between owned accounts. */
@@ -233,58 +233,75 @@ async function holdForReview(o: Ops, tx: Transaction, kind: 'possible_wallet_top
   });
 }
 
+/** Questions about whose account the other side of a payment is. */
+export const asksWhoseAccount = (kind: ReviewKind) => kind === 'possible_wallet_topup' || kind === 'unmatched_transfer';
+
+/** The user's one other account at a bank or wallet the message names, if there is exactly one. */
+export async function ownAccountNamed(r: Repos, tx: Transaction): Promise<{ inst: Institution; account: Account } | null> {
+  const institutions = await r.institutions.list();
+  const self = await r.accounts.get(tx.accountId);
+  for (const inst of institutionsMentioned(tx.counterparty, institutions)) {
+    // Payment rails hold no money, and a message naming its own institution says nothing about a transfer.
+    if (inst.kind === 'payment_network' || self?.institutionId === inst.id) continue;
+    const owned = (await r.accounts.listByInstitution(inst.id)).filter((a) => a.id !== tx.accountId);
+    if (owned.length === 1) return { inst, account: owned[0]! };
+  }
+  return null;
+}
+
 /**
  * If the observed leg names an institution where the user owns exactly one
  * other account, decide whether it moved money between the user's accounts.
  *
  * Naming a wallet or bank is NOT enough: people pay other people's eSewa or
  * Khalti IDs, and send to other people's bank accounts. The engine infers the
- * other leg only when the message itself is a wallet load / top-up. Any other
- * mention keeps the transaction as spending or income but marks it
+ * other leg only when the message itself is a wallet load, which it is when
+ * - it says so, or
+ * - money reached a wallet and the sender is the bank itself ("received Rs
+ *   1,000 from GLOBAL IME BANK LTD."). A person's transfer carries their name.
+ *   Someone else could still load the wallet from their account at the same
+ *   bank, so the user is asked to confirm or undo.
+ * Any other mention keeps the transaction as spending or income but marks it
  * unconfirmed and asks the user. If the other side's message arrives later,
  * the transfer matcher links the two and closes the question.
- * Payment rails (Fonepay, connectIPS) never count as a mention.
  * Returns true if the transaction was handled here.
  */
 export async function tryInferOwnedTransfer(o: Ops, tx: Transaction): Promise<boolean> {
   if (tx.flow !== 'expense' && tx.flow !== 'income' && !(tx.flow === 'internal_transfer' && tx.transferId === null)) return false;
   if (tx.externalRecipient) return false;
-  const institutions = await o.r.institutions.list();
+  const named = await ownAccountNamed(o.r, tx);
+  if (!named) return false;
+  const { inst, account: target } = named;
+  const out = tx.direction === 'debit';
   const self = await o.r.accounts.get(tx.accountId);
-  const mentioned = institutionsMentioned(tx.counterparty, institutions).filter((i) => i.kind !== 'payment_network');
-  for (const inst of mentioned) {
-    // A message naming its own institution says nothing about a transfer.
-    if (self?.institutionId === inst.id) continue;
-    const owned = (await o.r.accounts.listByInstitution(inst.id)).filter((a) => a.id !== tx.accountId);
-    if (owned.length !== 1) continue;
-    const target = owned[0]!;
-    if (tx.kind !== 'wallet_load') {
-      const out = tx.direction === 'debit';
-      await holdForReview(
-        o,
-        tx,
-        out && inst.kind === 'wallet' ? 'possible_wallet_topup' : 'unmatched_transfer',
-        out
-          ? `${shortAmount(tx.amountMinor)} mentions ${inst.name}. Did it go to your ${target.name}, or to someone else?`
-          : `${shortAmount(tx.amountMinor)} came in mentioning ${inst.name}. Was it from your ${target.name}, or from someone else?`,
-      );
-      return true;
-    }
-    await inferCounterpart(o, tx, target, `alias:${inst.id}`);
-    await o.r.reviews.open({
-      id: o.newId(),
-      kind: 'inferred_transfer',
-      transactionId: tx.id,
-      observationId: null,
-      relatedTransactionId: null,
-      message: `Treated ${shortAmount(tx.amountMinor)} as a transfer ${
-        tx.direction === 'debit' ? 'to' : 'from'
-      } your ${target.name} account. Confirm or undo.`,
-      createdAt: o.now(),
-    });
+  const loadedByBank = !out && self?.kind === 'wallet' && inst.kind === 'bank' && isInstitutionItself(tx.counterparty, inst) &&
+    // The bank already reported this amount leaving, and the matcher found it went elsewhere.
+    (await o.r.transactions.find({
+      accountId: target.id, direction: 'debit', amountMinor: tx.amountMinor, withoutTransfer: true,
+      from: tx.occurredAt - 3 * HOUR, to: tx.occurredAt + 3 * HOUR,
+    })).length === 0;
+  if (tx.kind !== 'wallet_load' && !loadedByBank) {
+    await holdForReview(
+      o,
+      tx,
+      out && inst.kind === 'wallet' ? 'possible_wallet_topup' : 'unmatched_transfer',
+      out
+        ? `${shortAmount(tx.amountMinor)} mentions ${inst.name}. Did it go to your ${target.name}, or to someone else?`
+        : `${shortAmount(tx.amountMinor)} came in mentioning ${inst.name}. Was it from your ${target.name}, or from someone else?`,
+    );
     return true;
   }
-  return false;
+  await inferCounterpart(o, { ...tx, kind: 'wallet_load' }, target, `alias:${inst.id}`);
+  await o.r.reviews.open({
+    id: o.newId(),
+    kind: 'inferred_transfer',
+    transactionId: tx.id,
+    observationId: null,
+    relatedTransactionId: null,
+    message: `Treated ${shortAmount(tx.amountMinor)} as a transfer ${out ? 'to' : 'from'} your ${target.name} account. Confirm or undo.`,
+    createdAt: o.now(),
+  });
+  return true;
 }
 
 /**

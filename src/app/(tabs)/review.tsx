@@ -10,6 +10,8 @@ import type { Category, Id, ReviewKind, Transaction } from '../../domain/models'
 import { UnknownAccount } from '../../features/accounts/UnknownAccount';
 import { loadReview, type Lookups, type ReviewData, type ReviewEntry } from '../../features/loaders';
 import { accountLabel } from '../../features/present';
+import { TransferAnswer } from '../../features/TransferAnswer';
+import { asksWhoseAccount } from '../../engine/links';
 import {
   assignObservationAccount,
   closeReview,
@@ -177,11 +179,15 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
         {item.kind === 'possible_duplicate' && !item.observationId && !e.related && tx ? (
           <Button disabled={busy} kind="secondary" icon="link" label="Link to an account" onPress={() => setPicking((p) => !p)} />
         ) : null}
-        {(item.kind === 'possible_wallet_topup' || item.kind === 'unmatched_transfer') && tx ? (
-          <>
-            <Button disabled={busy} label="Someone else" onPress={() => run((ctx) => confirmTransaction(ctx, tx.id), 'Counted as spending', 'confirm')} testID={`others-${item.id}`} />
-            <Button disabled={busy} kind="secondary" icon="link" label="My own account" onPress={() => setPicking((p) => !p)} testID={`mine-${item.id}`} />
-          </>
+        {asksWhoseAccount(item.kind) && tx ? (
+          <TransferAnswer
+            named={e.namedAccount}
+            busy={busy}
+            onAccount={(account) => run((ctx) => markAsTransfer(ctx, tx.id, account.id), 'Linked as a transfer', 'confirm')}
+            onPick={() => setPicking((p) => !p)}
+            onSomeoneElse={() => run((ctx) => confirmTransaction(ctx, tx.id), tx.direction === 'debit' ? 'Counted as spending' : 'Counted as income', 'confirm')}
+            testID={item.id}
+          />
         ) : null}
         {item.kind === 'low_confidence' && tx ? (
           <Button disabled={busy} label="It’s right" icon="check" onPress={() => run((ctx) => confirmTransaction(ctx, tx.id), 'Marked as checked', 'confirm')} />
@@ -190,7 +196,7 @@ function EntryCard({ e, lookups: l, now }: { e: ReviewEntry; lookups: Lookups; n
           <Button disabled={busy} kind="secondary" icon="link" label="Link to purchase" onPress={() => router.push(`/transaction/${tx.id}`)} />
         ) : null}
         {/* Transfer questions need an answer: dismissing would leave the payment unconfirmed for good. */}
-        {item.kind !== 'inferred_transfer' && item.kind !== 'possible_wallet_topup' && item.kind !== 'unmatched_transfer' ? (
+        {item.kind !== 'inferred_transfer' && !asksWhoseAccount(item.kind) ? (
           <Button disabled={busy} kind="quiet" label="Dismiss" onPress={dismiss} />
         ) : null}
       </View>

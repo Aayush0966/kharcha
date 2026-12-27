@@ -158,8 +158,8 @@ All money columns are `INTEGER` minor units (paisa). Times are epoch ms.
 6. **Create the transaction**; resolve merchant and category for expenses.
 7. **Relationships**: refunds/reversals link to the expense they offset;
    otherwise try to match the other leg of a transfer; otherwise, if the message
-   names an institution where the user owns exactly one account, infer the
-   other leg; ATM withdrawals move to the Cash account if one exists.
+   is a wallet load from or to an institution where the user owns exactly one
+   account, infer the other leg, or ask when it only mentions one; ATM withdrawals move to the Cash account if one exists.
 
 ### Transfer matching (`engine/transferMatcher.ts`)
 
