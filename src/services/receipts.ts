@@ -115,7 +115,11 @@ export async function prepareReceipt(
   if (!receipt) {
     return { sourceId, receipt, direction: null, accountId: null, counterparty: '', categoryId: null, duplicate: false, auto: false };
   }
-  const direction = receiptDirection(receipt, await ownSides(ctx, receipt));
+  const own = await ownSides(ctx, receipt);
+  const direction = receiptDirection(receipt, own);
+  // A forwarded deposit may belong to another wallet. Preselect income but ask
+  // before saving when a named recipient number isn't one of the user's.
+  const checkRecipient = direction === 'credit' && !!receipt.payee.phone && !own.payee;
   const matching = receipt.provider ? active.filter((a) => a.institutionId === receipt.provider) : [];
   const account = receipt.provider
     ? (matching.length === 1 ? matching[0] : undefined)
@@ -131,7 +135,7 @@ export async function prepareReceipt(
     categoryId: direction ? receiptCategory(receipt, direction) : null,
     duplicate, transactionId,
     // A digit can be misread on a picture, so the user always checks it.
-    auto: !duplicate && source !== 'image' && canAutoSaveReceipt(receipt, direction, matching.length),
+    auto: !duplicate && !checkRecipient && source !== 'image' && canAutoSaveReceipt(receipt, direction, matching.length),
   };
 }
 

@@ -3,11 +3,12 @@ import { monthPeriodNpt } from '../../domain/time';
 import { spendingWithCertainty } from '../../engine/certainty';
 import type { EngineContext } from '../../engine/context';
 import { spendingForPeriod } from '../../engine/spending';
+import { loadLearningData } from '../rawCaptureExport';
 import { migrate } from '../../storage/migrations';
 import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
 import { bankAndWallet, ingest } from '../../test-support/seed';
-import { addExpense, addTransfer, LedgerError } from '../ledger';
+import { addExpense, addTransfer, correctDirection, LedgerError } from '../ledger';
 import {
   addPhone,
   confirmTransaction,
@@ -127,6 +128,8 @@ describe('review actions', () => {
     const r = repos(ctx.db);
     expect((await r.reviews.listOpen()).some((i) => i.kind === 'unlinked_refund')).toBe(true);
     await linkRefund(ctx, refund.transactionId, buy.transactionId);
+    await expect(correctDirection(ctx, buy.transactionId, 'credit')).rejects.toThrow('Unlink');
+    await expect(correctDirection(ctx, refund.transactionId, 'debit')).rejects.toThrow(LedgerError);
     expect((await r.transactions.get(refund.transactionId))?.linkedTransactionId).toBe(buy.transactionId);
     expect((await r.reviews.listOpen()).some((i) => i.kind === 'unlinked_refund')).toBe(false);
     expect((await spendingForPeriod(ctx.db, period)).totalMinor).toBe(100_000);
@@ -191,4 +194,18 @@ describe('activity queries', () => {
     expect((await r.transactions.find({ search: 'bhat' })).map((t) => t.counterparty)).toEqual(['Bhatbhateni']);
     expect((await r.transactions.find({ categoryId: 'groceries' })).length).toBe(1);
   });
+});
+
+test('a direction correction updates spending and the alert export, but never changes a transfer leg', async () => {
+  const ctx = await setup();
+  const { bank, wallet } = await bankAndWallet(ctx);
+  const result = await ingest(ctx, { sender: 'TEST-ESEWA', receivedAt: NOW, kind: 'payment', direction: 'debit', amountMinor: minor(25000), counterparty: 'Demo Store' });
+  if (result.status !== 'linked') throw new Error(result.status);
+  expect((await spendingForPeriod(ctx.db, period)).totalMinor).toBe(25000);
+  await correctDirection(ctx, result.transactionId, 'credit');
+  expect((await spendingForPeriod(ctx.db, period)).totalMinor).toBe(0);
+  expect((await loadLearningData(ctx.db)).corrections).toMatchObject([{ field: 'direction', previous: 'debit', corrected: 'credit' }]);
+  const { debit } = await addTransfer(ctx, { fromAccountId: bank.id, toAccountId: wallet.id, amountMinor: 5000, occurredAt: NOW });
+  await expect(correctDirection(ctx, debit.id, 'credit')).rejects.toThrow(LedgerError);
+  expect(await repos(ctx.db).transactions.get(debit.id)).toMatchObject({ direction: 'debit', flow: 'internal_transfer' });
 });

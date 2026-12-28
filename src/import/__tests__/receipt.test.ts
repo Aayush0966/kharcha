@@ -173,3 +173,39 @@ test('a Khalti wallet payment between people still needs direction, including sp
   expect(receipt).toMatchObject({ amountMinor: 25000, merchantPayment: false, status: 'complete' });
   expect(receiptDirection(receipt, { payer: false, payee: false })).toBeNull();
 });
+
+test('Khalti without enough party data never silently becomes spending', () => {
+  const missingPayer = parseReceiptText(KHALTI)!;
+  expect(receiptDirection(missingPayer, NOBODY)).toBeNull();
+  const person = parseReceiptText(KHALTI_SCAN.replace('Example Fuel Center Pvt. Ltd', 'Demo Receiver(98******01)'))!;
+  expect(receiptDirection(person, NOBODY)).toBeNull();
+  const missingReceiver = parseReceiptText(KHALTI_SCAN.replace('To Example Fuel Center Pvt. Ltd', ''))!;
+  expect(receiptDirection(missingReceiver, NOBODY)).toBeNull();
+});
+
+test('credit evidence wins over a payment heading, conflicts require a choice, and remarks are not evidence', () => {
+  const incoming = parseReceiptText(KHALTI_SCAN.replace('Scan and Pay', 'Payment received'))!;
+  expect(receiptDirection(incoming, NOBODY)).toBe('credit');
+  expect(receiptCounterparty(incoming, 'credit')).toBe('Example Payer');
+  expect(receiptDirection(incoming, { payer: true, payee: false })).toBeNull();
+  expect(receiptDirection(incoming, { payer: true, payee: true })).toBeNull();
+  expect(receiptDirection(parseReceiptText(KHALTI_SCAN.replace('Remarks petrol', 'Remarks Payment received'))!, NOBODY)).toBe('debit');
+});
+
+test('formatted Nepal numbers identify the recipient and stay out of the transaction label', () => {
+  const receipt = parseReceiptText(KHALTI_SCAN.replace('Example Fuel Center Pvt. Ltd', 'Demo Receiver (+97798000-00001)'))!;
+  expect(receipt.payee).toEqual({ name: 'Demo Receiver', phone: '9800000001' });
+  expect(receiptDirection(receipt, NOBODY)).toBeNull();
+  expect(receiptDirection(receipt, { payer: false, payee: true })).toBe('credit');
+});
+
+test('Khalti bank deposits with split labels are credits, and a service payment is still an expense', () => {
+  const deposit = parseReceiptText(['Khalti', 'User', 'Demo Receiver (9800000001)', 'Bank', 'Example Bank',
+    'Amount', 'Rs 100.0', 'Transaction Type', 'Bank deposit'].join('\n'))!;
+  expect(receiptDirection(deposit, NOBODY)).toBe('credit');
+  expect(receiptCounterparty(deposit, 'credit')).toBe('Example Bank');
+  const service = parseReceiptText(['Khalti', 'Service Name Demo Movies', 'Total Price Rs 250.0',
+    'Transaction Type Service payment', 'Transaction State Success'].join('\n'))!;
+  expect(receiptDirection(service, NOBODY)).toBe('debit');
+  expect(receiptCounterparty(service, 'debit')).toBe('Demo Movies');
+});

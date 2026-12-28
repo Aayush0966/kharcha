@@ -172,3 +172,9 @@ test('remarks are kept: CSV remarks column merges, PDF wrapped narration joins t
   expect(rows[0]?.description).toContain('IBFT/257174997/GLBBN');
   expect(rows[0]?.description).toContain('DEMO RENT FOR DECEMBER');
 });
+
+test('payment received is a credit hint unless the statement has a stronger marker', () => {
+  expect(rowsFromStatementText('05/12/2026 Payment received 250.00')).toMatchObject([{ direction: 'credit', uncertain: true }]);
+  expect(rowsFromStatementText('05/12/2026 Payment received 250.00 Dr')).toMatchObject([{ direction: 'debit', uncertain: false }]);
+  expect(rowsFromCsv('Date,Amount,Transaction Type\n2026-12-02,250.00,Payment received')).toMatchObject([{ direction: 'credit', uncertain: false }]);
+});
