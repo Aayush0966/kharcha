@@ -1,11 +1,12 @@
 import { CATEGORY, selectableCategory } from '../domain/categories';
-import type { Account, AccountKind, Category, CategorySource, Flow, Id, Transaction } from '../domain/models';
+import type { Account, AccountKind, Category, CategorySource, Direction, Flow, Id, Transaction } from '../domain/models';
 import { minor, ZERO, type Minor } from '../domain/money';
 import type { EngineContext } from '../engine/context';
 import { processObservation, reresolveUnknownAccounts, type IngestResult } from '../engine/ingest';
 import { inferCounterpart, linkTransfer, reconcileUnlinkedTransfers, resolveMerchant, tryMatchTransfer, type Ops } from '../engine/links';
 import { normalizeLabel } from '../engine/text';
 import { ownedStatementWallet } from '../engine/walletRecipient';
+import { parseReceiptText, receiptCounterparty } from '../import/receipt';
 import type { SqlExecutor } from '../storage/driver';
 import { repos } from '../storage/repositories';
 
@@ -352,6 +353,55 @@ export async function deleteTransaction(ctx: EngineContext, id: Id): Promise<voi
 // Corrections. Every correction is logged and marks the transaction
 // user_verified, so the engine never changes it again.
 // ---------------------------------------------------------------------------
+
+/** Correct the existing payment in place. Its receipt codes and original observations stay attached. */
+export function correctDirection(ctx: EngineContext, id: Id, direction: Direction): Promise<void> {
+  return inTx(ctx, async (o, x) => {
+    const { r } = o;
+    const tx = await r.transactions.get(id);
+    if (!tx || tx.deleted) throw new LedgerError('Payment not found.');
+    if (direction !== 'credit' && direction !== 'debit') throw new LedgerError('Choose income or expense.');
+    if (tx.transferId || tx.linkedTransactionId || (tx.flow !== 'income' && tx.flow !== 'expense')) {
+      throw new LedgerError('Only income or expenses can change direction.');
+    }
+    if (direction === tx.direction) return;
+    if ((await r.transactions.offsetsFor([id])).length) {
+      throw new LedgerError('Unlink the refund or reversal before changing this payment.');
+    }
+
+    // Only swap a label that came from the receipt. Preserve a name typed by the user.
+    let counterparty = tx.counterparty;
+    const source = await x.first<{ body: string; parsed_json: string }>(
+      "SELECT body, parsed_json FROM receipt_sources WHERE transaction_id = ? AND outcome IN ('saved','merged') ORDER BY received_at LIMIT 1",
+      [id],
+    );
+    const receipt = source && parseReceiptText(source.body);
+    if (source && receipt) {
+      // An older parser may have used a title like "Bank …" for both sides.
+      const original = JSON.parse(source.parsed_json) as { title?: string | null } | null;
+      if (!counterparty || counterparty === original?.title || counterparty === receiptCounterparty(receipt, tx.direction)) {
+        counterparty = receiptCounterparty(receipt, direction);
+      }
+    }
+    const income = direction === 'credit';
+    const merchant = !income && counterparty && normalizeLabel(counterparty) ? await resolveMerchant(o, counterparty) : null;
+    const at = o.now();
+    // The SQLite constraint requires flow and direction to change in one UPDATE.
+    await r.transactions.update(id, {
+      direction,
+      flow: income ? 'income' : 'expense',
+      kind: income ? 'income' : counterparty ? 'purchase' : 'other',
+      counterparty,
+      merchantId: merchant?.merchantId ?? null,
+      categoryId: income ? CATEGORY.otherIncome : merchant?.categoryId ?? null,
+      categorySource: merchant?.categorySource ?? 'fallback',
+      externalRecipient: false,
+      confidence: 'user_verified',
+    }, at);
+    await r.reviews.closeForTransaction(id, ['low_confidence', 'cash_withdrawal', 'possible_wallet_topup', 'unmatched_transfer'], at);
+    await r.corrections.record(o.newId(), id, 'direction', tx.direction, direction, at);
+  });
+}
 
 async function insertCustomCategory(o: Ops, label: string, kind: 'expense' | 'income'): Promise<Category> {
   const name = label.normalize('NFC').trim().replace(/\s+/g, ' ');

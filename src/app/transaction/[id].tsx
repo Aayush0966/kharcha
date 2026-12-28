@@ -19,6 +19,7 @@ import {
 import {
   confirmTransfer,
   correctCategory,
+  correctDirection,
   createCategoryForTransaction,
   deleteTransaction,
   markAsTransfer,
@@ -52,7 +53,7 @@ import { TransferLink } from '../../ui/TransferLink';
 
 const TRANSFER_SAVED = 'Recorded as a transfer between your accounts';
 
-type Editing = null | 'category' | 'amount' | 'transfer' | 'refund';
+type Editing = null | 'category' | 'direction' | 'amount' | 'transfer' | 'refund';
 
 export default function TransactionScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -102,6 +103,8 @@ export default function TransactionScreen() {
   const status = statusLabel(tx.confidence);
   const account = l.accounts.get(tx.accountId);
   const isTransfer = tx.flow === 'internal_transfer' && d.transfer;
+  const toIncome = tx.flow === 'expense';
+  const canSwitch = (toIncome || tx.flow === 'income') && !tx.deleted && !tx.transferId && !tx.linkedTransactionId && !d.refunds.length;
   const isOffset = tx.flow === 'refund' || tx.flow === 'reversal';
   const amountColor =
     tx.flow === 'internal_transfer' ? palette.transfer : tx.direction === 'credit' ? palette.income : tx.flow === 'excluded' ? palette.inkMuted : palette.ink;
@@ -184,7 +187,7 @@ export default function TransactionScreen() {
         <Txt variant="headline" numberOfLines={2}>
           {titleFor(tx, l)}
         </Txt>
-        <Highlight watch={tx.amountMinor} style={styles.amountRow}>
+        <Highlight watch={`${tx.direction}:${tx.amountMinor}`} style={styles.amountRow}>
           <Txt variant="display" color={amountColor} testID="tx-amount" style={tx.flow === 'excluded' ? styles.struck : undefined}>
             {signed(tx)}
           </Txt>
@@ -193,6 +196,35 @@ export default function TransactionScreen() {
 
       {tx.flow === 'expense' || tx.flow === 'income' ? (
         <>
+          {canSwitch ? (
+            <>
+              <Button
+                kind="quiet"
+                icon="edit"
+                label={editing === 'direction' ? 'Cancel change' : toIncome ? 'Change to income' : 'Change to expense'}
+                onPress={() => setEditing(editing === 'direction' ? null : 'direction')}
+                testID="edit-direction"
+              />
+              {editing === 'direction' ? (
+                <Animated.View entering={m.enter} style={styles.inline}>
+                  <Txt variant="body" tone="inkSoft">
+                    {toIncome
+                      ? `Count ${money(tx.amountMinor)} as money received instead of spent? It will move to Other income.`
+                      : `Count ${money(tx.amountMinor)} as money spent instead of received? The income category will be cleared.`}
+                  </Txt>
+                  <Button
+                    label={toIncome ? 'Save as income' : 'Save as expense'}
+                    onPress={() => run(
+                      (ctx) => correctDirection(ctx, tx.id, toIncome ? 'credit' : 'debit'),
+                      toIncome ? 'Saved as income' : 'Saved as expense',
+                      'confirm',
+                    )}
+                    testID="save-direction"
+                  />
+                </Animated.View>
+              ) : null}
+            </>
+          ) : null}
           <Button
             kind="quiet"
             icon="edit"

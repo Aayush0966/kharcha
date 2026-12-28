@@ -420,3 +420,20 @@ test('a previously saved SIM can be upgraded to exact matching without losing it
     id: sim.id, numberFingerprint: 'e'.repeat(64), numberHint: '0123', subscriptionId: 5,
   })]);
 });
+
+test('changing the direction requires confirmation and works both ways without creating a second entry', async () => {
+  await mount(<TransactionScreen />);
+  await fireEvent.press(await screen.findByText('Change to income'));
+  await fireEvent.press(screen.getByText('Cancel change'));
+  const txs = repos(ctx.db).transactions;
+  expect((await txs.get(mockTxId))?.direction).toBe('debit');
+  await fireEvent.press(screen.getByText('Change to income'));
+  await fireEvent.press(screen.getByText('Save as income'));
+  expect(await screen.findByText('Change to expense')).toBeTruthy();
+  expect(await txs.get(mockTxId)).toMatchObject({ direction: 'credit', flow: 'income', categoryId: 'other_income' });
+  await fireEvent.press(screen.getByText('Change to expense'));
+  await fireEvent.press(screen.getByText('Save as expense'));
+  expect(await screen.findByText('Change to income')).toBeTruthy();
+  expect(await txs.get(mockTxId)).toMatchObject({ direction: 'debit', flow: 'expense', categoryId: null });
+  expect(await txs.find({})).toHaveLength(2);
+});

@@ -429,6 +429,7 @@ export function transactionsRepo(x: SqlExecutor) {
       patch: Partial<
         Pick<
           Transaction,
+          | 'direction'
           | 'flow'
           | 'kind'
           | 'categoryId'
@@ -450,6 +451,7 @@ export function transactionsRepo(x: SqlExecutor) {
     ): Promise<void> {
       const cols: Record<string, string> = {
         amountMinor: 'amount_minor',
+        direction: 'direction',
         flow: 'flow',
         kind: 'kind',
         categoryId: 'category_id',
@@ -543,7 +545,7 @@ export function transactionsRepo(x: SqlExecutor) {
       const limit = q.limit !== undefined ? ` LIMIT ${Math.max(1, Math.floor(q.limit))}` : '';
       const offset = limit && q.offset ? ` OFFSET ${Math.max(0, Math.floor(q.offset))}` : '';
       const recipient = q.withRecipientHint ? `, (
-        SELECT o.counterparty_hint FROM sms_observations o WHERE o.transaction_id = transactions.id
+        SELECT o.counterparty_hint FROM sms_observations o WHERE o.transaction_id = transactions.id AND transactions.direction = 'debit'
         AND o.status IN ('linked','duplicate') AND o.counterparty_hint IS NOT NULL ORDER BY o.status DESC LIMIT 1
       ) AS recipient_hint` : '';
       const rows = await x.all<Row>(
