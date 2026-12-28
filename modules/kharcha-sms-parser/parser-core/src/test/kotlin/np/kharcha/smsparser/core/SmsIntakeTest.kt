@@ -24,4 +24,15 @@ class SmsIntakeTest {
         assertTrue(payload.values.none { it is String && it.contains("debited") })
         assertFalse(payload.containsKey("body"))
     }
+
+    @Test
+    fun samplesArePaymentMessagesNeverCodesPeopleOrAdvertisements() {
+        assertTrue(Gates.isSample("OTHER_BANK", "Your A/C ##1234 is debited by NPR 250 on 2026-01-01"))
+        assertTrue(Gates.isSample("OTHER_BANK", "Payment of Rs. 250 failed"))
+        assertTrue(Gates.isSample("APP", "Your payment of Rs 250 is pending"))
+        assertFalse(Gates.isSample("OTHER_BANK", "Your OTP is 000000 for a payment of NPR 250"))
+        assertFalse(Gates.isSample("9800000000", "I transferred Rs 250 to you"))
+        assertFalse(Gates.isSample("SHOP", "Hurry, 20% discount above Rs 250. Limited time offer"))
+        assertFalse(Gates.isSample("APP", "See you at 5"))
+    }
 }

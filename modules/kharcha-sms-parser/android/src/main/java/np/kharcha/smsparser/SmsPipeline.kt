@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.util.Log
+import np.kharcha.smsparser.core.Gates
 import np.kharcha.smsparser.core.IgnoreReason
 import np.kharcha.smsparser.core.SmsIntake
 import np.kharcha.smsparser.core.SmsParser
@@ -96,8 +97,10 @@ internal object SmsPipeline {
     if (source != "live" &&
       context.checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED
     ) throw SecurityException("READ_SMS is not granted")
-    // Only senders of the user's own accounts: anything else is dropped unparsed and leaves no trace.
+    // Only senders of the user's own accounts: anything else is dropped unparsed and
+    // leaves no trace, unless the user chose to keep samples.
     if (TextNormalizer.normalizeSender(sender) !in SmsSettingsStore(context).allowedSenders) {
+      sample(context, source, sender, body, sentAt, IgnoreReason.SOURCE_NOT_APPROVED)
       return@synchronized IgnoreReason.SOURCE_NOT_APPROVED
     }
     var queued: Map<String, Any?>? = null
@@ -109,7 +112,10 @@ internal object SmsPipeline {
     if (debugScan && stage != null) {
       Log.i("KharchaSmsScan", "parser provider=${providerId ?: "unknown"} outcome=${reason?.wire} stage=${stage?.name}")
     }
-    if (!CaptureArchive.eligible(sender, body)) return@synchronized reason ?: IgnoreReason.NOT_ELIGIBLE
+    if (!CaptureArchive.eligible(sender, body)) {
+      sample(context, source, sender, body, sentAt, reason)
+      return@synchronized reason ?: IgnoreReason.NOT_ELIGIBLE
+    }
     val id = CaptureArchive.id("sms", TextNormalizer.normalizeSender(sender), sentAt, body)
     val original = JSONObject().put("source", source).put("sender", sender).put("body", body)
       .put("at", sentAt).put("subscriptionId", subscriptionId).put("provider", providerId)
@@ -120,6 +126,13 @@ internal object SmsPipeline {
     }
     CaptureArchive.save(context, id, original, envelope(source, subscriptionId, providerId, event), manual = source == "import")
     null
+  }
+
+  private fun sample(context: Context, source: String, sender: String, body: String, sentAt: Long, reason: IgnoreReason?) {
+    if (!SmsSettingsStore(context).collectSamples || !Gates.isSample(sender, body)) return
+    val id = CaptureArchive.id("sms", TextNormalizer.normalizeSender(sender), sentAt, body)
+    CaptureArchive.saveSample(context, id, JSONObject().put("source", source).put("sender", sender).put("body", body)
+      .put("at", sentAt).put("reason", reason?.wire))
   }
 
   private fun envelope(source: String, subscriptionId: Int?, providerId: String?, event: Map<String, Any?>) = JSONObject()

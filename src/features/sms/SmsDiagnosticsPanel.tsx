@@ -1,11 +1,6 @@
 import { useState } from 'react';
-import { Alert } from 'react-native';
 import type { NativeSmsDiagnostics } from '../../../modules/kharcha-sms-parser';
-import { fileSystem, shareSheet } from '../../import/deviceFiles';
-import { clearNativeSmsDiagnostics, exportNativeRawCaptures, getNativePermissionSnapshot, getNativeSmsDiagnostics } from '../../parser/native';
-import { loadLearningData, rawCaptureExportFile } from '../../services/rawCaptureExport';
-import { useLedger } from '../../state/LedgerProvider';
-import { useSnack } from '../../ui/Snackbar';
+import { clearNativeSmsDiagnostics, getNativePermissionSnapshot, getNativeSmsDiagnostics } from '../../parser/native';
 import { useSms } from '../../state/SmsProvider';
 import { Button } from '../../ui/Button';
 import { Fact } from '../../ui/Facts';
@@ -27,8 +22,6 @@ function time(value?: number) {
 
 export function SmsDiagnosticsPanel() {
   const { tracking } = useSms();
-  const { ctx } = useLedger();
-  const snack = useSnack();
   const snapshot = getNativePermissionSnapshot();
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<NativeSmsDiagnostics | null>(null);
@@ -48,41 +41,6 @@ export function SmsDiagnosticsPanel() {
       setBusy(false);
     }
   };
-
-  const exportRaw = async () => {
-    setBusy(true);
-    try {
-      const json = await exportNativeRawCaptures();
-      if (json == null) return snack('Raw capture export needs a newer build of the app.');
-      const file = rawCaptureExportFile(json, await loadLearningData(ctx.db), Date.now());
-      if (!file.count) return snack('No raw captures saved yet.');
-      const { File, Paths } = await fileSystem();
-      const sharing = await shareSheet();
-      if (!await sharing.isAvailableAsync()) return snack('Sharing is unavailable on this phone.');
-      const out = new File(Paths.cache, file.name);
-      try {
-        out.create();
-        await out.write(file.contents);
-        await sharing.shareAsync(out.uri, { mimeType: 'application/json', dialogTitle: 'Export raw captures' });
-      } finally {
-        try { out.delete(); } catch { /* Already gone. */ }
-      }
-      snack(`Exported ${file.count} raw captures.`);
-    } catch (e) {
-      snack(e instanceof Error ? e.message : 'Raw capture export failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const confirmExportRaw = () => Alert.alert(
-    'Export raw captures?',
-    'This file contains the full text of every saved bank SMS, app notification and shared receipt, with your corrections. Anyone with the file can read your financial alerts. Share it only with someone you trust.',
-    [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Export', style: 'destructive', onPress: () => void exportRaw() },
-    ],
-  );
 
   return (
     <>
@@ -109,8 +67,6 @@ export function SmsDiagnosticsPanel() {
             <Txt variant="caption">{error ? 'Could not read diagnostics.' : 'This installed build does not include the diagnostics log.'}</Txt>
           ) : null}
           <Button kind="secondary" label="Refresh diagnostics" disabled={busy} onPress={() => void refresh()} />
-          <Button kind="secondary" label="Export raw captures" disabled={busy} onPress={confirmExportRaw} testID="export-raw-captures" />
-          <Txt variant="caption" tone="inkMuted">Saved SMS, notification and receipt text with your corrections, as JSON, for improving the parser. Sensitive: share carefully.</Txt>
           {data ? <Button kind="quiet" label="Clear diagnostics only" disabled={busy} onPress={() => void refresh(true)} /> : null}
         </>
       ) : null}

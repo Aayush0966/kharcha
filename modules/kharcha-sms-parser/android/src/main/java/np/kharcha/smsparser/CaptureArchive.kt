@@ -28,7 +28,8 @@ internal object CaptureArchive {
   private const val KEY = "kharcha.capture.v1"
   private var helper: Store? = null
   private var cachedKey: SecretKey? = null
-  private val money = Regex("""(?i)(?:\b(?:rs|npr|inr|usd)\.?\s*\d|रु\.?\s*\d|\d[\d,.]*\s*(?:NPR|रु)|\b(?:txn|transaction|debit|credit|payment|transfer)\b.*\d)""")
+  /** Bounds the extra samples; alerts of the user's own accounts are never dropped. */
+  private const val MAX_SAMPLES = 5000
 
   private class Store(context: Context) : SQLiteOpenHelper(
     context.applicationContext, File(context.noBackupFilesDir, "capture.db").absolutePath, null, 1
@@ -77,7 +78,7 @@ internal object CaptureArchive {
     val normalized = TextNormalizer.normalize(body)
     return when (Gates.check(normalized)) {
       null -> true
-      IgnoreReason.NOT_FINANCIAL -> money.containsMatchIn(normalized)
+      IgnoreReason.NOT_FINANCIAL -> Gates.mentionsMoney(normalized)
       else -> false
     }
   }
@@ -93,7 +94,8 @@ internal object CaptureArchive {
     }
     // Automatic checks never reopen a rejected or manually reviewed record.
     // A deliberate inbox rescan can re-parse with a newer parser.
-    if (old != null && (!manual || envelope == null || old == "pending")) return false
+    // A sample becomes a real alert once its bank or wallet is added.
+    if (old != null && old != "sample" && (!manual || envelope == null || old == "pending")) return false
     val data = source.put("version", 1).put("envelope", envelope)
     val values = ContentValues().apply {
       put("state", if (envelope == null) "review" else "pending")
@@ -107,6 +109,28 @@ internal object CaptureArchive {
     }
     return true
   }
+
+  /**
+   * Keeps an alert only so the parser can be improved: it never reaches the
+   * ledger or Review. Off unless the user switched it on. True if it was new.
+   */
+  @Synchronized
+  fun saveSample(ctx: Context, id: String, source: JSONObject): Boolean {
+    val db = db(ctx)
+    if (db.rawQuery("SELECT 1 FROM captures WHERE id=?", arrayOf(id)).use { it.moveToFirst() }) return false
+    db.insertOrThrow("captures", null, ContentValues().apply {
+      put("id", id)
+      put("state", "sample")
+      put("payload", seal(id, source.put("version", 1)))
+    })
+    db.execSQL("DELETE FROM captures WHERE state='sample' AND rowid NOT IN " +
+      "(SELECT rowid FROM captures WHERE state='sample' ORDER BY rowid DESC LIMIT $MAX_SAMPLES)")
+    return true
+  }
+
+  @Synchronized
+  fun total(ctx: Context): Int =
+    db(ctx).rawQuery("SELECT COUNT(*) FROM captures", null).use { it.moveToFirst(); it.getInt(0) }
 
   @Synchronized
   fun peek(ctx: Context, limit: Int): List<Pair<String,String>> {
