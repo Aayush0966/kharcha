@@ -65,6 +65,7 @@ internal object Recovery {
         scanning = true
         SmsPipeline.notifyListenerState()
         runCatching { KharchaNotificationListener.refresh(ctx) }.onFailure { failure(ctx) }
+        runCatching { rereadSetAside(ctx, epoch) }.onFailure { SmsPipeline.logFailure("reread", it) }
         if (SmsSettingsStore(ctx).trackingEnabled) scan(ctx, epoch, force)
         if (epoch == generation && !Thread.currentThread().isInterrupted) {
           prefs(ctx).edit().putBoolean("scanFailed", false).apply()
@@ -82,6 +83,19 @@ internal object Recovery {
         done()
       }
     }
+  }
+
+  /** Once after each app update: a new version may know the wording of alerts an older one set aside. */
+  private fun rereadSetAside(ctx: Context, epoch: Int) {
+    val build = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
+    if (prefs(ctx).getLong("reread", 0) == build) return
+    for ((id, record) in CaptureArchive.setAside(ctx)) {
+      if (epoch != generation || Thread.currentThread().isInterrupted) return
+      val envelope = if (record.getString("source") == "notification") NotificationPipeline.reread(ctx, id, record)
+        else SmsPipeline.reread(ctx, record)
+      if (envelope != null) CaptureArchive.release(ctx, id, record, envelope)
+    }
+    if (epoch == generation) prefs(ctx).edit().putLong("reread", build).apply()
   }
 
   private fun scan(ctx: Context, epoch: Int, force: Boolean) {
