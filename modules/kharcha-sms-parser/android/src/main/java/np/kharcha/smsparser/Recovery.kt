@@ -127,7 +127,7 @@ internal object Recovery {
       while (it.moveToNext()) {
         if (stopped()) return
         val sender = it.getString(address) ?: continue
-        if (TextNormalizer.normalizeSender(sender) !in allowed) continue
+        if (TextNormalizer.normalizeSender(sender) !in allowed && !store.collectSamples) continue
         val body = it.getString(text) ?: continue
         val received = it.getLong(date)
         val at = if (sent >= 0 && it.getLong(sent) > 0) it.getLong(sent) else received
@@ -163,6 +163,8 @@ internal object Recovery {
       "lastFailure" to p.getLong("failure", 0),
       "pending" to PendingEventQueue.size(ctx) + CaptureArchive.count(ctx, "pending"),
       "review" to CaptureArchive.count(ctx, "review"), "archived" to CaptureArchive.count(ctx, "saved"),
+      "total" to CaptureArchive.total(ctx), "samples" to CaptureArchive.count(ctx, "sample"),
+      "collectSamples" to SmsSettingsStore(ctx).collectSamples,
       "damaged" to CaptureArchive.count(ctx, "damaged"), "scheduled" to scheduled,
       "batteryOptimized" to (ctx.getSystemService(PowerManager::class.java)?.isIgnoringBatteryOptimizations(ctx.packageName) == false)
     )

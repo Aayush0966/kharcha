@@ -43,6 +43,13 @@ one is a bug, whatever else it fixes.
   After an app update they are read once more on the phone, because the new
   version may know their wording.
 
+- **Samples.** "Save alerts from every bank and app" (Automatic tracking) is
+  off by default. While it is on, payment messages from any other sender or
+  app, and failed or pending payments, are kept encrypted in the archive as
+  samples for improving the parser. They never reach the ledger or Review.
+  Messages from people, one-time codes and advertisements are still dropped.
+  At most 5,000 samples are kept.
+
 ## 4. What is kept from a financial alert
 
 Amount, currency, direction, date, sender ID, the kind of transaction, fee and

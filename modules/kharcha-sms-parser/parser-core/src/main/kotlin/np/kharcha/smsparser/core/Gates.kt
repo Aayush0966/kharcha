@@ -33,6 +33,27 @@ object Gates {
             "\\btransferred\\b|\\bloaded\\b|\\bsent\\b|\\bspent\\b|\\bpurchase\\b|\\bsuccessful(?:ly)?\\b|\\brefunded\\b|\\breversed\\b|जम्मा|डेबिट|क्रेडिट|भुक्तानी|निकासी)"
     )
 
+    private val MONEY = Regex(
+        """(?i)(?:\b(?:rs|npr|inr|usd)\.?\s*\d|रु\.?\s*\d|\d[\d,.]*\s*(?:NPR|रु)|""" +
+            """\b(?:txn|transaction|debit|credit|payment|transfer)\b.*\d)""",
+    )
+
+    fun mentionsMoney(normalizedText: String): Boolean = MONEY.containsMatchIn(normalizedText)
+
+    /**
+     * Whether an alert from outside the user's accounts may be kept as a
+     * sample, once the user has switched that on. Never a message from a
+     * person, a one-time code, an advertisement, or text without money in it.
+     */
+    fun isSample(sender: String, body: String): Boolean {
+        if (isPersonalSender(TextNormalizer.normalizeSender(sender))) return false
+        val text = TextNormalizer.normalize(body)
+        return when (check(text)) {
+            IgnoreReason.EMPTY, IgnoreReason.OTP_OR_CREDENTIAL, IgnoreReason.PROMOTIONAL -> false
+            else -> mentionsMoney(text)
+        }
+    }
+
     fun isPersonalSender(normalizedSender: String): Boolean =
         PERSONAL_NUMBER.matches(normalizedSender.replace(" ", "").replace("-", ""))
 
