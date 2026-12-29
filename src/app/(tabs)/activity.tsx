@@ -4,8 +4,6 @@ import { FlatList, ScrollView, StyleSheet, TextInput, View } from 'react-native'
 
 import { monthLabel, startOfDayNpt } from '../../domain/time';
 import type { Id } from '../../domain/models';
-import { ZERO } from '../../domain/money';
-import type { DayCashflow } from '../../engine/cashflow';
 import { loadActivity, type ActivityItem, type ActivityKind } from '../../features/loaders';
 import { AlertReview, useCaptureHealth } from '../../features/CaptureHealth';
 import { accountLabel } from '../../features/present';
@@ -28,11 +26,10 @@ import { Txt } from '../../ui/Text';
 import { TransactionRow } from '../../ui/TransactionRow';
 
 type Line =
-  | { key: string; type: 'day'; day: number; totals: DayCashflow | null }
+  | { key: string; type: 'day'; day: number }
   | { key: string; type: 'item'; item: ActivityItem; first: boolean; index: number };
 
-/** Rows grouped under day headings, newest first; each heading carries that day's totals when the view has them. */
-function withDays(items: readonly ActivityItem[], days: ReadonlyMap<number, DayCashflow>, totals: boolean): Line[] {
+function withDays(items: readonly ActivityItem[]): Line[] {
   const out: Line[] = [];
   let current: number | null = null;
   items.forEach((item, index) => {
@@ -44,7 +41,6 @@ function withDays(items: readonly ActivityItem[], days: ReadonlyMap<number, DayC
         key: `day-${day}`,
         type: 'day',
         day,
-        totals: totals ? days.get(day) ?? { day, inMinor: ZERO, spentMinor: ZERO, netMinor: ZERO } : null,
       });
     }
     out.push({ key: `${item.kind}-${item.tx.id}`, type: 'item', item, first, index });
@@ -87,12 +83,10 @@ export default function ActivityScreen() {
   const pending = (q.data?.pending.total ?? 0) + pendingAlerts;
   const accounts = q.data ? [...q.data.lookups.accounts.values()].filter((a) => !a.archived) : [];
   const lookups = q.data?.lookups;
-  // Transfers and Needs review are not money in or out, so their day headings carry no totals.
-  const showTotals = kind !== 'transfers' && kind !== 'review';
-  const lines = useMemo(() => (q.data ? withDays(q.data.items, q.data.days, showTotals) : []), [q.data, showTotals]);
+  const lines = useMemo(() => q.data ? withDays(q.data.items) : [], [q.data]);
   const renderItem = useCallback(
     ({ item: line }: { item: Line }) => {
-      if (line.type === 'day') return <DayHeader day={line.day} now={month.now} totals={line.totals} />;
+      if (line.type === 'day') return <DayHeader day={line.day} now={month.now} />;
       if (!lookups) return null;
       const { item, first, index } = line;
       return (

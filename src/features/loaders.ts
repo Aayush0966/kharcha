@@ -20,9 +20,8 @@ import type {
 import { asksWhoseAccount, ownAccountNamed } from '../engine/links';
 import { ownedStatementWallet } from '../engine/walletRecipient';
 import { sumMinor, type Minor } from '../domain/money';
-import { DAY, startOfDayNpt, type Period } from '../domain/time';
+import type { Period } from '../domain/time';
 import { monthReport, type MonthReport } from '../engine/analytics';
-import { dailyCashflow, type CashflowEntry, type DayCashflow } from '../engine/cashflow';
 import { UNCATEGORISED_EXPENSES, type SpendingSummary } from '../engine/spending';
 import type { EngineContext } from '../engine/context';
 import { getNativeParserInfo } from '../parser/native';
@@ -84,14 +83,9 @@ export async function loadOverview(ctx: EngineContext, period: Period): Promise<
 
 export type ActivityKind = 'all' | 'spending' | 'income' | 'transfers' | 'refunds' | 'review';
 
-/**
- * What each Activity chip lists. "All" is real money only: income from
- * outside, spending to outside, refunds, and the fee part of a transfer
- * between the user's own accounts. Those transfers themselves are listed only
- * under Transfers, one row each. Needs review lists every flagged row.
- */
+// All includes one row per transfer with its fee inline. Spending lists only the fee.
 const ACTIVITY_VIEW: Record<ActivityKind, Pick<TransactionQuery, 'realFlows' | 'withTransferFees' | 'transferRows' | 'confidences'>> = {
-  all: { realFlows: ['expense', 'income', 'refund', 'reversal', 'excluded'], withTransferFees: true },
+  all: { transferRows: 'include' },
   spending: { realFlows: ['expense'], withTransferFees: true },
   income: { realFlows: ['income'] },
   transfers: { transferRows: true },
@@ -147,17 +141,6 @@ function activityQuery(f: ActivityFilter): TransactionQuery {
   };
 }
 
-function cashflowEntry(tx: Transaction, transfers: Map<Id, Transfer>): CashflowEntry {
-  const transfer = tx.transferId ? transfers.get(tx.transferId) : undefined;
-  return {
-    flow: tx.flow,
-    direction: tx.direction,
-    amountMinor: tx.amountMinor,
-    occurredAt: tx.occurredAt,
-    transferFeeMinor: transfer && transfer.debitTransactionId === tx.id ? transfer.feeMinor : undefined,
-  };
-}
-
 export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page = 0) {
   const r = repos(ctx.db);
   const query = activityQuery(f);
@@ -179,25 +162,7 @@ export async function loadActivity(ctx: EngineContext, f: ActivityFilter, page =
     return { kind: 'transfer', tx, transfer };
   });
 
-  // Day totals cover each listed day in full, even when it runs onto the next page.
-  // Transfers between own accounts are not money in or out, and Needs review is
-  // a mixed queue, so those two views list days without totals.
-  let days = new Map<number, DayCashflow>();
-  if (rows.length && query.realFlows) {
-    const newest = startOfDayNpt(rows[0]!.occurredAt) + DAY;
-    const oldest = startOfDayNpt(rows[rows.length - 1]!.occurredAt);
-    const inDays = await r.transactions.find({
-      ...query,
-      from: Math.max(oldest, f.period?.from ?? oldest),
-      to: Math.min(newest, f.period?.to ?? newest),
-    });
-    const fees = new Map(
-      (await r.transfers.getMany(inDays.flatMap((tx) => (tx.flow === 'internal_transfer' && tx.transferId ? [tx.transferId] : []))))
-        .map((t) => [t.id, t]),
-    );
-    days = dailyCashflow(inDays.map((tx) => cashflowEntry(tx, fees)));
-  }
-  return { lookups, items, days, hasMore: found.length > ACTIVITY_PAGE_SIZE, pending };
+  return { lookups, items, hasMore: found.length > ACTIVITY_PAGE_SIZE, pending };
 }
 
 // -- Transaction detail ----------------------------------------------------------
