@@ -5,6 +5,13 @@ payment alerts from your bank and wallet, takes receipts you share from
 eSewa and Khalti, and keeps everything encrypted on your phone. The release
 build does not even ask for internet access.
 
+## Download
+
+Android (arm64): **[Download the latest APK](https://github.com/Aayush0966/kharcha/releases/latest/download/Kharcha-Android-arm64.apk)**
+(v0.1.15, also at [dl.lowkeybuilds.dev/kharcha-v0.1.15.apk](https://dl.lowkeybuilds.dev/kharcha-v0.1.15.apk)).
+All versions are on the [Releases page](https://github.com/Aayush0966/kharcha/releases/latest).
+Install over the existing app to keep your data; do not uninstall first.
+
 ## What it does
 
 - **Records payments for you** from bank SMS and from bank and wallet
