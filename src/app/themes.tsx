@@ -13,6 +13,7 @@ import { Chip } from '../ui/Chip';
 import { Icon } from '../ui/Icon';
 import { SectionHead } from '../ui/Rule';
 import { Screen, TopBar } from '../ui/Screen';
+import { useSnack } from '../ui/Snackbar';
 import { Tap } from '../ui/Tap';
 import { Txt } from '../ui/Text';
 
@@ -61,6 +62,7 @@ function ThemeCard({ theme, selected, onPress }: { theme: AccentTheme; selected:
 
 export default function ThemesScreen() {
   const motion = useMotion();
+  const snack = useSnack();
   const { preference, accent } = useTheme();
   const { setAppearance, setThemeAccent } = useAppState();
   return (
@@ -68,14 +70,14 @@ export default function ThemesScreen() {
       <SectionHead title="Mode" />
       <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Appearance">
         {APPEARANCE.map((a) => (
-          <Chip key={a.value} label={a.label} selected={preference === a.value} onPress={() => void setAppearance(a.value)} testID={`appearance-${a.value}`} />
+          <Chip key={a.value} label={a.label} selected={preference === a.value} onPress={() => void setAppearance(a.value).catch(() => snack('Theme could not be saved'))} testID={`appearance-${a.value}`} />
         ))}
       </View>
       <SectionHead title="Colour" />
       <View style={styles.grid} accessibilityRole="radiogroup" accessibilityLabel="Colour theme">
         {ACCENTS.map((t, i) => (
           <Animated.View key={t.id} entering={motion.rise(i)} style={styles.cell}>
-            <ThemeCard theme={t} selected={accent === t.id} onPress={() => void setThemeAccent(t.id)} />
+            <ThemeCard theme={t} selected={accent === t.id} onPress={() => void setThemeAccent(t.id).catch(() => snack('Colour could not be saved'))} />
           </Animated.View>
         ))}
       </View>

@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, StyleSheet, ToastAndroid, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import PdfText, { type SharedReceiptPayload } from '../../modules/kharcha-pdf-text';
+import { noteAppEvent } from '../diagnostics/appLog';
 import type { Id, Transaction } from '../domain/models';
-import { formatMinor, minor, sumMinor } from '../domain/money';
+import { formatMinor, minor } from '../domain/money';
 import { clockTime, shortDate } from '../domain/time';
 import { loadLookups } from '../features/loaders';
 import { discardCached } from '../import/deviceFiles';
@@ -22,8 +23,7 @@ import { Field } from '../ui/Field';
 import { AccountPicker, CategoryPicker } from '../ui/Pickers';
 import { SectionHead } from '../ui/Rule';
 import { Screen, TopBar } from '../ui/Screen';
-import { useSnack } from '../ui/Snackbar';
-import { EmptyState, LoadingRows } from '../ui/States';
+import { EmptyState, ErrorState, LoadingRows } from '../ui/States';
 import { Txt } from '../ui/Text';
 
 type ItemState = 'review' | 'saved' | 'merged' | 'duplicate';
@@ -42,7 +42,6 @@ const DONE_TEXT: Record<Exclude<ItemState, 'review'>, string> = {
   merged: 'Added to the payment Kharcha had already recorded.',
   duplicate: 'Already in Kharcha, so it was not saved again.',
 };
-const TOAST_MS = 700;
 
 const providerName = (item: Item) => (item.receipt?.provider ? PROVIDER_NAME[item.receipt.provider] : 'Payment');
 
@@ -62,16 +61,21 @@ const choiceOf = (item: Item, match?: ReceiptChoice['match']): ReceiptChoice => 
 });
 
 const settled = (item: Item, result: ReceiptResult): Item =>
-  result.status === 'ask' ? { ...item, similar: result.similar } : { ...item, state: result.status, similar: null, error: null };
+  result.status === 'ask' ? { ...item, similar: result.similar } : { ...item, state: result.status, transactionId: result.transactionId, similar: null, error: null };
 
 /** Reads every shared file or text. The cached copy is deleted as soon as it has been read. */
-async function readShared({ uris, images, text }: SharedReceiptPayload) {
+async function readShared({ uris, images, text, failed = false }: SharedReceiptPayload) {
   const texts: { source: ReceiptSource; text: string }[] = [];
-  const errors: string[] = [];
+  const errors: string[] = failed ? ['Some files could not be opened. Share the receipt again or send a screenshot.'] : [];
   for (const uri of uris) {
     try {
       if (!PdfText) throw new Error('PDF reading is not available in this build.');
-      texts.push({ source: 'pdf', text: (await PdfText.extractText(uri, null)).text });
+      const pdf = await PdfText.extractText(uri, null);
+      if (pdf.text.trim()) texts.push({ source: 'pdf', text: pdf.text });
+      else if (pdf.pages === 1 && PdfText.extractReceiptPage) {
+        // Keep OCR on the manual confirmation path even for a PDF.
+        texts.push({ source: 'image', text: screenshotText(await PdfText.extractReceiptPage(uri)) });
+      } else errors.push('No readable PDF text. Share a screenshot of the receipt.');
     } catch (e) {
       errors.push(e instanceof Error && /password/i.test(e.message)
         ? 'This receipt PDF is password-protected, so Kharcha cannot read it.'
@@ -90,25 +94,11 @@ async function readShared({ uris, images, text }: SharedReceiptPayload) {
       discardCached(uri);
     }
   }
-  if (text) texts.push({ source: 'text', text });
+  if (text && !uris.length && !images.length && !failed) texts.push({ source: 'text', text });
   return { texts, errors };
 }
 
-/** Returns to the wallet app, leaving Home behind instead of a finished receipt. */
-function leave() {
-  if (router.canGoBack()) router.back();
-  else router.replace('/');
-  if (Platform.OS === 'android') BackHandler.exitApp();
-}
-
-/**
- * Receipts shared from a wallet or bank app. A clear, complete receipt is
- * saved straight away and the app closes back to where the user came from.
- * Anything unclear stays here: money in or out, a payment that may already
- * be recorded, or a receipt that could not be read.
- */
 export default function ShareReceiptScreen() {
-  const snack = useSnack();
   const act = useLedgerAction();
   const { ctx } = useLedger();
   const q = useLedgerQuery(loadLookups, [], 'lookups');
@@ -129,7 +119,11 @@ export default function ShareReceiptScreen() {
       for (const [index, { source, text }] of texts.entries()) {
         const key = `receipt-${index}`;
         const prepared = await prepareReceipt(ctx, source, text, [...q.data.accounts.values()]).catch(() => null);
-        if (!prepared?.receipt) {
+        if (!prepared) {
+          next.push(unreadable(key, 'Could not prepare this payment. Check Activity before sharing it again.'));
+          continue;
+        }
+        if (!prepared.receipt) {
           next.push(unreadable(key, 'Kharcha could not find an amount on this receipt. Add it manually instead.'));
           continue;
         }
@@ -142,22 +136,19 @@ export default function ShareReceiptScreen() {
       }
       next.push(...errors.map((error, index) => unreadable(`error-${index}`, error)));
 
-      const saved = next.filter((i) => i.state === 'saved');
-      const message = saved.length
-        ? `Added ${formatMinor(sumMinor(saved.map((i) => i.receipt!.amountMinor)))} to Kharcha`
-        : next.some((i) => i.state === 'merged') ? 'Matched to a payment already in Kharcha' : 'Already in Kharcha';
-      if (next.length > 0 && next.every((i) => i.state !== 'review')) {
-        if (Platform.OS === 'android') ToastAndroid.showWithGravity(message, ToastAndroid.LONG, ToastAndroid.BOTTOM);
-        else snack(message);
-        setTimeout(leave, TOAST_MS);
-        return;
-      }
-      if (saved.length) snack(message);
+      for (const item of next) noteAppEvent(item.error ? 'receipt_error' : `receipt_${item.state}`);
       setItems(next);
-    })();
+    })().catch(() => {
+      noteAppEvent('receipt_error');
+      setItems([unreadable('error', 'Receipt import stopped. Check Activity before sharing again.')]);
+    });
     // Runs once, when account lookups are ready.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q.status]);
+
+  if (q.status === 'error') {
+    return <Screen header={<TopBar title="Shared receipt" />}><ErrorState message={q.error} onRetry={q.reload} /></Screen>;
+  }
 
   if (q.status !== 'ready' || items === null) {
     return (
@@ -196,6 +187,7 @@ export default function ShareReceiptScreen() {
     if (!item.receipt || !item.accountId || !item.direction) return;
     setBusyKey(item.key);
     const result = await act((c) => saveReceipt(c, choiceOf(item, match)));
+    noteAppEvent(!result.ok ? 'receipt_error' : result.value.status === 'ask' ? 'receipt_review' : `receipt_${result.value.status}`);
     setBusyKey(null);
     patch(item.key, (i) => (result.ok ? settled(i, result.value) : { ...i, error: result.error }));
   };
@@ -228,8 +220,16 @@ export default function ShareReceiptScreen() {
             </Txt>
             {receipt.remarks ? <Txt variant="caption" tone="inkMuted">{receipt.remarks}</Txt> : null}
 
+            {item.state === 'review' && !blocked && !similar && direction && accounts.length > 0 ? (
+              <Txt variant="caption" tone="review">Check the amount and account, then tap Save.</Txt>
+            ) : null}
             {item.state !== 'review' ? (
-              <Txt variant="bodyStrong" accessibilityRole="alert">{DONE_TEXT[item.state]}</Txt>
+              <>
+                <Txt variant="bodyStrong" accessibilityRole="alert">{DONE_TEXT[item.state]}</Txt>
+                {item.transactionId ? (
+                  <Button label="View payment" onPress={() => router.push(`/transaction/${item.transactionId}`)} />
+                ) : null}
+              </>
             ) : blocked ? (
               <Txt variant="body" tone="danger" accessibilityRole="alert">
                 This payment is {receipt.status}, so it is not saved.
@@ -265,6 +265,7 @@ export default function ShareReceiptScreen() {
                       testID={`${item.key}-counterparty`}
                     />
                     <SectionHead title="Account" />
+                    {!item.accountId ? <Txt variant="caption">Select the account used for this payment.</Txt> : null}
                     <AccountPicker
                       label="Account"
                       accounts={accounts}

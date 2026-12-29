@@ -62,6 +62,7 @@ const LABELS: Record<string, readonly string[]> = {
   payeePhone: ['receiver esewa id', 'receiver id', 'recipient id'],
   type: ['transaction type', 'payment type'],
   title: ['title', 'service', 'payment for', 'description'],
+  product: ['product name', 'product id'],
   purpose: ['purpose'],
   remarks: ['remarks', 'remark'],
   ignored: ['request unique id', 'payment method', 'payment network', 'channel', 'discount', 'cashback', 'balance', 'signature'],
@@ -198,6 +199,7 @@ const NOT_TITLE =
 
 function cleanLabel(raw: string): string | null {
   const label = raw
+    .replace(/\s*\([^()\s]+@[^()\s]+\)\s*$/, '')
     .replace(/\(?(?:\+?977[\s-]?)?\b9\d{9}\b\)?/g, '') // never keep a phone number as the counterparty
     .replace(/\s+/g, ' ')
     .replace(/^[\s:\-–—·]+|[\s:\-–—·]+$/g, '')
@@ -206,7 +208,7 @@ function cleanLabel(raw: string): string | null {
   return label.length >= 3 && /\p{L}/u.test(label) ? label : null;
 }
 
-const phoneOf = (value: string | undefined) => value?.match(/(?<!\d)9[678]\d{8}(?!\d)/)?.[0] ?? null;
+const phoneOf = (value: string | undefined) => value?.match(/(?:^|[^\d])(9[678]\d{8})(?!\d)/)?.[1] ?? null;
 
 function partyOf(name: string | undefined, phone: string | undefined): ReceiptParty {
   return { name: name ? cleanLabel(name) : null, phone: phoneOf(phone) ?? phoneOf(name) };
@@ -229,13 +231,22 @@ function titleOf(fields: Map<Field, string>, lines: string[]): string | null {
 export function parseReceiptText(raw: string): SharedReceipt | null {
   const text = normalizeDigits(raw).replace(/\r\n?/g, '\n');
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const fields = fieldsOf(lines);
+  // PDF text extraction can place a field's value immediately below its label.
+  const fields = fieldsOf(lines.map((line, i) => {
+    const next = lines[i + 1];
+    return isReceiptLabel(line) && next && !isReceiptLabel(next) && !LINE_FIELD.test(next)
+      ? line + '  ' + next : line;
+  }));
   const amountMinor = amountOf(fields, lines);
   if (amountMinor === null) return null;
   const date = dateOf(fields, text);
   const references = [codeOf(fields.get('reference')), codeOf(fields.get('otherReference'))].filter((r): r is string => r !== null);
   const payer = partyOf(fields.get('payer'), fields.get('payerPhone'));
   const payee = partyOf(fields.get('payee'), fields.get('payeePhone'));
+  // Khalti checkout receipts also include a payer. Never infer direction
+  // from "Wallet payment" alone on a person-to-person transfer.
+  const checkout = providerOf(text) === 'khalti' && /^wallet payment$/i.test(fields.get('type') ?? '') &&
+    fields.has('product') && !!payee.name && !payee.phone;
   return {
     provider: providerOf(text),
     amountMinor,
@@ -247,7 +258,7 @@ export function parseReceiptText(raw: string): SharedReceipt | null {
     status: statusOf(fields, text),
     payer,
     payee,
-    merchantPayment: /\bscan\b|\bmerchant\b|\bqr\b/i.test(fields.get('type') ?? '') || (!payer.name && !payer.phone && !payee.phone),
+    merchantPayment: checkout || /\bscan\b|\bmerchant\b|\bqr\b/i.test(fields.get('type') ?? '') || (!payer.name && !payer.phone && !payee.phone),
     remarks: cleanLabel(fields.get('remarks') ?? ''),
     title: payer.name || payee.name ? null : titleOf(fields, lines) ?? cleanLabel(fields.get('purpose') ?? ''),
   };
