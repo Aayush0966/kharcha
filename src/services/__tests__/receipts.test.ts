@@ -5,8 +5,9 @@ import { repos } from '../../storage/repositories';
 import { NodeSqliteDriver } from '../../storage/testing/nodeSqliteDriver';
 import { bankAndWallet, ingest } from '../../test-support/seed';
 import { minor } from '../../domain/money';
-import { addExpense, deleteTransaction } from '../ledger';
+import { accountBalance, addExpense, correctDirection, createAccount, deleteTransaction } from '../ledger';
 import { addPhone } from '../manage';
+import { loadLearningData } from '../rawCaptureExport';
 import { prepareReceipt, saveReceipt, type PreparedReceipt, type ReceiptChoice } from '../receipts';
 
 const PAID_AT = Date.UTC(2026, 11, 20, 8, 20); // 14:05 in Nepal
@@ -129,4 +130,72 @@ test('failed payments are refused and every receipt keeps its text and outcome',
   expect(await prepareReceipt(ctx, 'text', 'Thank you', [wallet])).toMatchObject({ receipt: null, auto: false });
   await prepare(RECEIPT.replace('COMPLETE', 'FAILED')); // Shared again: still one copy.
   expect((await outcome()).map((r) => r.outcome)).toEqual(['review', 'unreadable']);
+});
+
+test('correcting a saved receipt keeps the payment, swaps the party, updates the export and survives re-sharing', async () => {
+  const account = await createAccount(ctx, { name: 'Khalti', kind: 'wallet', institutionId: 'khalti' });
+  const text = ['Khalti', 'Transaction Id TEST91023', 'Transaction Date 2026-12-20 14:05',
+    'From Demo Sender(9800000000)', 'To Demo Receiver(9800000001)', 'Amount Rs 100.0',
+    'Transaction Type Wallet payment', 'Transaction State Completed'].join('\n');
+  const read = () => prepareReceipt(ctx, 'pdf', text, [account]);
+  const p = await read();
+  await saveReceipt(ctx, choice(p, { counterparty: 'Demo Receiver', categoryId: 'fuel' }));
+  const r = repos(ctx.db);
+  const [tx] = await r.transactions.find({ accountId: account.id });
+  expect(await accountBalance(ctx, account.id)).toBe(-10000);
+  await correctDirection(ctx, tx!.id, 'credit');
+  await correctDirection(ctx, tx!.id, 'credit');
+  expect(await accountBalance(ctx, account.id)).toBe(10000);
+  expect(await r.transactions.get(tx!.id)).toMatchObject({
+    amountMinor: 10000, occurredAt: PAID_AT, note: tx!.note, direction: 'credit', flow: 'income',
+    kind: 'income', confidence: 'user_verified', counterparty: 'Demo Sender', merchantId: null, categoryId: 'other_income',
+  });
+  expect(await r.insights.correctionCount(tx!.id)).toBe(1);
+  expect((await loadLearningData(ctx.db)).receipts).toMatchObject([{ final: { direction: 'credit', amountMinor: 10000 } }]);
+  expect(await read()).toMatchObject({ duplicate: true, transactionId: tx!.id, auto: false });
+  await correctDirection(ctx, tx!.id, 'debit');
+  expect(await r.transactions.find({ accountId: account.id })).toMatchObject([
+    { id: tx!.id, direction: 'debit', flow: 'expense', counterparty: 'Demo Receiver', merchantId: expect.any(String) },
+  ]);
+});
+
+// Redacted Khalti bank deposit layout. All identifiers and parties here are synthetic.
+const DEPOSIT = [
+  'Date: Dec 20, 2026 PAYMENT RECEIPT', 'TRANSACTION INFO',
+  'Transaction Id SYNTH00123', 'Transaction Date Sunday December 20, 2026 02:05 PM',
+  'User Demo Receiver (9800000001)', 'Bank Example Bank Ltd', 'Bank Reference DEMO-111',
+  'Amount Rs 100.0', 'Transaction Type Bank deposit', 'Transaction State Completed',
+  'Contact Support: support@khalti.com',
+].join('\n');
+
+test('a Khalti bank deposit credits the wallet, keeps the bank as sender and cannot be counted twice', async () => {
+  const account = await createAccount(ctx, { name: 'Khalti', kind: 'wallet', institutionId: 'khalti' });
+  const read = () => prepareReceipt(ctx, 'pdf', DEPOSIT, [account]);
+  expect(await read()).toMatchObject({ direction: 'credit', auto: false });
+  await ownNumber('9800000001');
+  const p = await read();
+  expect(p).toMatchObject({
+    direction: 'credit', counterparty: 'Example Bank Ltd', categoryId: null, auto: true,
+    receipt: { merchantPayment: false, payee: { name: 'Demo Receiver', phone: '9800000001' }, reference: 'SYNTH00123' },
+  });
+  await saveReceipt(ctx, choice(p));
+  expect(await read()).toMatchObject({ duplicate: true, auto: false });
+  expect(await accountBalance(ctx, account.id)).toBe(10000);
+  expect(await repos(ctx.db).transactions.find({ accountId: account.id })).toMatchObject([
+    { direction: 'credit', flow: 'income', counterparty: 'Example Bank Ltd', categoryId: 'other_income', merchantId: null },
+  ]);
+});
+
+test('an old misclassified deposit can be fixed without deleting the receipt or reference', async () => {
+  const account = await createAccount(ctx, { name: 'Khalti', kind: 'wallet', institutionId: 'khalti' });
+  const p = await prepareReceipt(ctx, 'pdf', DEPOSIT, [account]);
+  const title = 'Bank Example Bank Ltd';
+  await saveReceipt(ctx, choice(p, { direction: 'debit', counterparty: title }));
+  await ctx.db.run('UPDATE receipt_sources SET parsed_json = ? WHERE id = ?', [JSON.stringify({ title }), p.sourceId]);
+  const [tx] = await repos(ctx.db).transactions.find({ accountId: account.id });
+  await correctDirection(ctx, tx!.id, 'credit');
+  expect(await repos(ctx.db).transactions.get(tx!.id)).toMatchObject({
+    flow: 'income', direction: 'credit', note: 'Ref SYNTH00123', counterparty: 'Example Bank Ltd', merchantId: null,
+  });
+  expect(await prepareReceipt(ctx, 'pdf', DEPOSIT, [account])).toMatchObject({ transactionId: tx!.id, duplicate: true });
 });

@@ -179,7 +179,7 @@ function mapHeader(cells: string[]): Partial<Record<Column, number>> | null {
 function directionWord(v: string): 'debit' | 'credit' | null {
   const s = v.trim().toLowerCase();
   if (/^(?:debit|dr|d|out|expense|withdrawal|payment)$/.test(s)) return 'debit';
-  if (/^(?:credit|cr|c|in|income|deposit|refund)$/.test(s)) return 'credit';
+  if (/^(?:credit|cr|c|in|income|deposit|refund|received|money in|payment received)$/.test(s)) return 'credit';
   return null;
 }
 
@@ -411,6 +411,10 @@ export function rowsFromStatementText(text: string): ImportRow[] {
     else if (raw < 0) direction = 'debit';
     else if (prevBalance !== null && balance !== null && Math.abs(balance - prevBalance) === value) {
       direction = balance < prevBalance ? 'debit' : 'credit';
+    } else if (/\b(?:payment|money|funds?) received\b/i.test(description)) {
+      // The word "payment" alone is weaker than the complete description.
+      direction = 'credit';
+      uncertain = true;
     } else if (/\b(?:withdraw\w*|debit\w*|purchase|payment|paid|transfer to|fee|charge)\b/i.test(description)) {
       direction = 'debit';
       uncertain = true;

@@ -36,6 +36,8 @@ export interface SharedReceipt {
   payee: ReceiptParty;
   /** Paid by scanning or at a merchant: money out even when the user's own number is not on the receipt. */
   merchantPayment: boolean;
+  /** Explicit direction on the receipt, independent of inferred ownership. */
+  statedDirection: ReceiptDirection | 'conflict' | null;
   /** The note the payer typed, e.g. "petrol". */
   remarks: string | null;
   /** What the payment is for, on receipts that name no other party (a top-up, a bill). */
@@ -48,7 +50,7 @@ const MONTHS: Record<string, number> = {
 
 /** Label spellings seen on receipts, longest first so "Transaction Date" wins over "Transaction". */
 const LABELS: Record<string, readonly string[]> = {
-  amount: ['total amount', 'paid amount', 'transaction amount', 'payment amount', 'amount paid', 'amount'],
+  amount: ['total price', 'total amount', 'paid amount', 'transaction amount', 'payment amount', 'amount paid', 'amount'],
   fee: ['service charge', 'charge', 'fee'],
   reference: ['reference code', 'reference number', 'reference no', 'reference id', 'transaction id', 'transaction code',
     'transaction number', 'transaction no', 'txn id', 'txn code', 'txn no', 'reference'],
@@ -56,16 +58,18 @@ const LABELS: Record<string, readonly string[]> = {
   date: ['transaction date', 'payment date', 'date & time', 'date/time', 'date'],
   time: ['time'],
   status: ['transaction state', 'transaction status', 'payment status', 'status'],
-  payer: ['initiator name', 'sender name', 'paid by', 'from'],
+  payer: ['received from', 'initiator name', 'sender name', 'paid by', 'from'],
   payerPhone: ['sender esewa id', 'initiator esewa id', 'sender id'],
-  payee: ['receiver name', 'recipient name', 'merchant name', 'paid to', 'merchant', 'receiver', 'recipient', 'to'],
+  payee: ['sent to', 'receiver name', 'recipient name', 'merchant name', 'paid to', 'merchant', 'receiver', 'recipient', 'to'],
   payeePhone: ['receiver esewa id', 'receiver id', 'recipient id'],
   type: ['transaction type', 'payment type'],
-  title: ['title', 'service', 'payment for', 'description'],
+  user: ['user'],
+  bank: ['bank'],
+  title: ['title', 'service name', 'service', 'payment for', 'description'],
   product: ['product name', 'product id'],
   purpose: ['purpose'],
   remarks: ['remarks', 'remark'],
-  ignored: ['request unique id', 'payment method', 'payment network', 'channel', 'discount', 'cashback', 'balance', 'signature'],
+  ignored: ['bank reference', 'request unique id', 'payment method', 'payment network', 'channel', 'discount', 'cashback', 'balance', 'signature'],
 };
 
 type Field = keyof typeof LABELS;
@@ -94,7 +98,7 @@ function fieldsOf(lines: string[]): Map<Field, string> {
   return out;
 }
 
-const AMOUNT = /^(?:npr|rs\.?)?\s*-?([\d,]+(?:\.\d{1,2})?)(?![\d.])/i;
+const AMOUNT = /^(?:npr|rs\.?)?\s*[+-]?([\d,]+(?:\.\d{1,2})?)(?![\d.])/i;
 
 function moneyOf(value: string | undefined): Minor | null {
   const m = value ? AMOUNT.exec(value) : null;
@@ -113,7 +117,7 @@ function amountOf(fields: Map<Field, string>, lines: string[]): Minor | null {
   if (labelled !== null) return labelled;
   for (const line of lines) {
     if (/\b(?:balance|charge|fee|discount|cashback)\b/i.test(line)) continue;
-    const m = /(?:^|[\s:-])(?:npr|rs\.?)\s*-?([\d,]+(?:\.\d{1,2})?)/i.exec(line);
+    const m = /(?:^|[\s:-])(?:npr|rs\.?)\s*[+-]?([\d,]+(?:\.\d{1,2})?)/i.exec(line);
     const value = m ? parseAmountToMinor(m[1]!) : null;
     if (value !== null) return value;
   }
@@ -195,12 +199,12 @@ function dateOf(fields: Map<Field, string>, text: string): { at: number; hasTime
 }
 
 const NOT_TITLE =
-  /^(?:e-?sewa|khalti|send\s+money|(?:transaction|payment)\s+(?:receipt|info|successful|details)|receipt|npr|rs\.?|customer\s+support|contact\s+support|thank\s+you)\b/i;
+  /^(?:e-?sewa|khalti|send\s+money|(?:transaction|payment)\s+(?:receipt|info|successful|details)|(?:money|payment|funds?) (?:received|sent)|receipt|npr|rs\.?|customer\s+support|contact\s+support|thank\s+you)\b/i;
 
 function cleanLabel(raw: string): string | null {
   const label = raw
     .replace(/\s*\([^()\s]+@[^()\s]+\)\s*$/, '')
-    .replace(/\(?(?:\+?977[\s-]?)?\b9\d{9}\b\)?/g, '') // never keep a phone number as the counterparty
+    .replace(/\(?(?:\+?977[\s-]?)?9\d(?:[ -]?\d){8}\b\)?/g, '') // never keep a phone number as the counterparty
     .replace(/\s+/g, ' ')
     .replace(/^[\s:\-–—·]+|[\s:\-–—·]+$/g, '')
     .trim()
@@ -208,7 +212,8 @@ function cleanLabel(raw: string): string | null {
   return label.length >= 3 && /\p{L}/u.test(label) ? label : null;
 }
 
-const phoneOf = (value: string | undefined) => value?.match(/(?:^|[^\d])(9[678]\d{8})(?!\d)/)?.[1] ?? null;
+const phoneOf = (value: string | undefined) =>
+  value?.match(/(?:^|\D)(?:\+?977[ -]?)?(9[678](?:[ -]?\d){8})(?!\d)/)?.[1]?.replace(/\D/g, '') ?? null;
 
 function partyOf(name: string | undefined, phone: string | undefined): ReceiptParty {
   return { name: name ? cleanLabel(name) : null, phone: phoneOf(phone) ?? phoneOf(name) };
@@ -232,23 +237,47 @@ export function parseReceiptText(raw: string): SharedReceipt | null {
   const text = normalizeDigits(raw).replace(/\r\n?/g, '\n');
   const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
   // PDF text extraction can place a field's value immediately below its label.
-  const fields = fieldsOf(lines.map((line, i) => {
+  const rows: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
     const next = lines[i + 1];
-    return isReceiptLabel(line) && next && !isReceiptLabel(next) && !LINE_FIELD.test(next)
-      ? line + '  ' + next : line;
-  }));
+    // "Bank deposit" is the value of Transaction Type, not a second Bank field.
+    const depositType = /^(?:transaction|payment) type\s*[:#-]?$/i.test(line) && /^bank deposit$/i.test(next ?? '');
+    if (next && isReceiptLabel(line) && !isReceiptLabel(next) && (depositType || !LINE_FIELD.test(next))) {
+      rows.push(line + '  ' + next);
+      i++;
+    } else rows.push(line);
+  }
+  const fields = fieldsOf(rows);
   const amountMinor = amountOf(fields, lines);
   if (amountMinor === null) return null;
   const date = dateOf(fields, text);
   const references = [codeOf(fields.get('reference')), codeOf(fields.get('otherReference'))].filter((r): r is string => r !== null);
-  const payer = partyOf(fields.get('payer'), fields.get('payerPhone'));
-  const payee = partyOf(fields.get('payee'), fields.get('payeePhone'));
-  // Khalti checkout receipts also include a payer. Never infer direction
-  // from "Wallet payment" alone on a person-to-person transfer.
-  const checkout = providerOf(text) === 'khalti' && /^wallet payment$/i.test(fields.get('type') ?? '') &&
-    fields.has('product') && !!payee.name && !payee.phone;
+  const provider = providerOf(text);
+  const type = fields.get('type') ?? '';
+  // On a Khalti bank deposit, User is the wallet receiving the money. Bank is
+  // the source. Neither is labelled From or To on the exported PDF.
+  const deposit = provider === 'khalti' && /^bank deposit$/i.test(type);
+  const payer = partyOf(fields.get('payer') ?? (deposit ? fields.get('bank') : undefined), fields.get('payerPhone'));
+  const payee = partyOf(fields.get('payee') ?? (deposit ? fields.get('user') : undefined), fields.get('payeePhone'));
+  // Use explicit directions, never keywords from a remark, name or product description.
+  const incoming = deposit || /^(?:credit(?:ed)?|income|money in|(?:money |payment |funds? )?received)$/i.test(type) ||
+    rows.some((l) => /^(?:(?:money|payment|funds?) received|received from\b.+)$/i.test(l));
+  const outgoing = /^(?:debit(?:ed)?|expense|money out|(?:money |payment |funds? )?sent)$/i.test(type) ||
+    rows.some((l) => /^(?:(?:money|payment|funds?) sent|sent to\b.+)$/i.test(l));
+  const statedDirection = incoming && outgoing ? 'conflict' : incoming ? 'credit' : outgoing ? 'debit' : null;
+
+  // A wallet transfer can be shared by either party. Missing fields and a product ID
+  // alone don't prove a Khalti checkout. Keep known shop and scan layouts working.
+  const checkout = provider === 'khalti' && /^wallet payment$/i.test(type) &&
+    fields.has('product') && /@/.test(fields.get('payee') ?? '');
+  const scan = /\bscan\b|\bmerchant\b|\bqr\b/i.test(type);
+  const service = /^service payment$/i.test(type) && fields.has('title') && !fields.has('user');
+  const merchantPayment = provider === 'khalti'
+    ? service || (!!payee.name && !payee.phone && !/[x*•]{3,}/i.test(fields.get('payee') ?? '') && (checkout || scan))
+    : scan || (!payer.name && !payer.phone && !payee.phone);
   return {
-    provider: providerOf(text),
+    provider,
     amountMinor,
     feeMinor: moneyOf(fields.get('fee')) ?? ZERO,
     occurredAt: date?.at ?? null,
@@ -258,9 +287,10 @@ export function parseReceiptText(raw: string): SharedReceipt | null {
     status: statusOf(fields, text),
     payer,
     payee,
-    merchantPayment: checkout || /\bscan\b|\bmerchant\b|\bqr\b/i.test(fields.get('type') ?? '') || (!payer.name && !payer.phone && !payee.phone),
+    merchantPayment,
+    statedDirection,
     remarks: cleanLabel(fields.get('remarks') ?? ''),
-    title: payer.name || payee.name ? null : titleOf(fields, lines) ?? cleanLabel(fields.get('purpose') ?? ''),
+    title: payer.name || payee.name ? null : titleOf(fields, rows) ?? cleanLabel(fields.get('purpose') ?? ''),
   };
 }
 
@@ -271,9 +301,11 @@ export type ReceiptDirection = 'debit' | 'credit';
  * a wallet transfer get the same receipt, so the user's own number decides.
  */
 export function receiptDirection(receipt: SharedReceipt, isOwn: { payer: boolean; payee: boolean }): ReceiptDirection | null {
-  if (isOwn.payer !== isOwn.payee) return isOwn.payer ? 'debit' : 'credit';
-  if (isOwn.payer) return null; // Between the user's own wallets.
-  return receipt.merchantPayment ? 'debit' : null;
+  if (isOwn.payer && isOwn.payee) return null; // Between the user's own wallets.
+  const own = isOwn.payer ? 'debit' : isOwn.payee ? 'credit' : null;
+  const stated = receipt.statedDirection;
+  if (stated === 'conflict' || (own && stated && own !== stated)) return null;
+  return own ?? stated ?? (receipt.merchantPayment ? 'debit' : null);
 }
 
 /** Who the money went to or came from. */

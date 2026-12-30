@@ -146,3 +146,18 @@ test('failed attachment copy is visible and does not record a caption', async ()
   expect(await screen.findByText(/Some files could not be opened/)).toBeTruthy();
   expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
 });
+
+test('an ambiguous Khalti wallet PDF asks first and lets the receiver record income', async () => {
+  await createAccount(ctx, { name: 'Khalti', kind: 'wallet', institutionId: 'khalti' });
+  mockExtractPdf.mockResolvedValueOnce({ text: checkout.join('\n').replace('Example Shop(shop@example.invalid)', 'Demo Receiver'), pages: 1 });
+  setPendingSharedReceipt(pdf);
+  await show();
+  expect(await screen.findByText(/Demo Buyer → Demo Receiver/)).toBeTruthy();
+  expect(await repos(ctx.db).transactions.find({})).toHaveLength(0);
+  await fireEvent.press(screen.getByTestId('receipt-0-in'));
+  await fireEvent.press(screen.getByTestId('receipt-0-save'));
+  expect(await screen.findByText('Saved.')).toBeTruthy();
+  expect(await repos(ctx.db).transactions.find({})).toMatchObject([
+    { flow: 'income', direction: 'credit', amountMinor: 41500, counterparty: 'Demo Buyer' },
+  ]);
+});
