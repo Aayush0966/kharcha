@@ -300,6 +300,7 @@ export interface MerchantAlias {
 // ---------------------------------------------------------------------------
 
 export type CorrectionField =
+  | 'direction'
   | 'category'
   | 'flow'
   | 'merchant'
